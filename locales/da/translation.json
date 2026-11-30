@@ -160,6 +160,8 @@
   "settings": {
     "general": {
       "shortcut": {
+        "add": "Tilføj genvej",
+        "remove": "Fjern denne genvej",
         "bindings": {
           "transcribe": {
             "name": "Transskriptionsgenvej",
@@ -187,6 +189,7 @@
           }
         },
         "errors": {
+          "remove": "Genvejen kunne ikke fjernes: {{error}}",
           "restore": "Kunne ikke gendanne den oprindelige genvej",
           "set": "Kunne ikke indstille genvej: {{error}}",
           "reset": "Kunne ikke nulstille genvej til oprindelig indstilling",

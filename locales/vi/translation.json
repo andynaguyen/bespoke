@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Thêm phím tắt",
+        "remove": "Xóa phím tắt này",
         "bindings": {
           "transcribe": {
             "name": "Phím tắt chuyển đổi",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "Không thể xóa phím tắt: {{error}}",
           "restore": "Không thể khôi phục phím tắt gốc",
           "set": "Không thể đặt phím tắt: {{error}}",
           "reset": "Không thể đặt lại phím tắt về giá trị gốc",

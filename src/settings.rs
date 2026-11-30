@@ -81,6 +81,79 @@ pub struct ShortcutBinding {
     pub description: String,
     pub default_binding: String,
     pub current_binding: String,
+    /// More shortcuts that run the same action as `current_binding`. Only bindings that
+    /// `allows_extra_bindings` names keep any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_bindings: Vec<String>,
+}
+
+/// The most shortcuts one action can have, counting `current_binding`.
+pub const MAX_SHORTCUTS_PER_BINDING: usize = 3;
+
+const SLOT_SEPARATOR: char = '#';
+
+impl ShortcutBinding {
+    /// Every shortcut of this binding: `current_binding`, then the extras.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.current_binding.as_str())
+            .chain(self.extra_bindings.iter().map(String::as_str))
+    }
+
+    /// One single-shortcut binding per shortcut, to register with a listener that holds one
+    /// shortcut per id. `current_binding` keeps `id`, and each extra gets `slot_id(id, key)`.
+    pub fn slots(&self) -> Vec<ShortcutBinding> {
+        let mut slots = vec![ShortcutBinding {
+            extra_bindings: Vec::new(),
+            ..self.clone()
+        }];
+        slots.extend(self.extra_bindings.iter().map(|key| self.slot(key)));
+        slots
+    }
+
+    /// This binding without shortcut `key`. Removing `current_binding` moves the first extra
+    /// into its place. `None` when `key` is the only shortcut.
+    pub fn without(&self, key: &str) -> Option<ShortcutBinding> {
+        let mut keys = self.keys().filter(|k| *k != key).map(str::to_string);
+        let current_binding = keys.next()?;
+        Some(ShortcutBinding {
+            current_binding,
+            extra_bindings: keys.collect(),
+            ..self.clone()
+        })
+    }
+
+    /// The single-shortcut binding that registers extra shortcut `key`.
+    pub fn slot(&self, key: &str) -> ShortcutBinding {
+        ShortcutBinding {
+            id: slot_id(&self.id, key),
+            current_binding: key.to_string(),
+            extra_bindings: Vec::new(),
+            ..self.clone()
+        }
+    }
+}
+
+pub fn slot_id(id: &str, key: &str) -> String {
+    format!("{id}{SLOT_SEPARATOR}{key}")
+}
+
+/// The binding a registered shortcut belongs to: `id` itself, or the binding of a `slot_id`.
+pub fn base_binding_id(registered_id: &str) -> &str {
+    registered_id
+        .split_once(SLOT_SEPARATOR)
+        .map_or(registered_id, |(id, _)| id)
+}
+
+/// Whether binding `id` can have more than one shortcut: Dictate's, Annotate's record and
+/// paste shortcuts. The cancel shortcuts stay single.
+pub fn allows_extra_bindings(id: &str) -> bool {
+    matches!(
+        id,
+        "transcribe"
+            | "transcribe_with_post_process"
+            | crate::annotate::RECORD_BINDING
+            | crate::annotate::PASTE_BINDING
+    )
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -704,6 +777,7 @@ pub fn get_default_settings() -> AppSettings {
             description: "Converts your speech into text.".to_string(),
             default_binding: default_shortcut.to_string(),
             current_binding: default_shortcut.to_string(),
+            extra_bindings: Vec::new(),
         },
     );
     let default_post_process_shortcut = "option+shift+space";
@@ -717,6 +791,7 @@ pub fn get_default_settings() -> AppSettings {
                 .to_string(),
             default_binding: default_post_process_shortcut.to_string(),
             current_binding: default_post_process_shortcut.to_string(),
+            extra_bindings: Vec::new(),
         },
     );
     for (id, name, description, default) in [
@@ -747,6 +822,7 @@ pub fn get_default_settings() -> AppSettings {
                 description: description.to_string(),
                 default_binding: default.to_string(),
                 current_binding: default.to_string(),
+                extra_bindings: Vec::new(),
             },
         );
     }
@@ -758,6 +834,7 @@ pub fn get_default_settings() -> AppSettings {
             description: "Cancels the current recording.".to_string(),
             default_binding: "escape".to_string(),
             current_binding: "escape".to_string(),
+            extra_bindings: Vec::new(),
         },
     );
 
@@ -896,6 +973,14 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
                     debug!("Adding missing binding: {}", entry.key());
                     entry.insert(value);
                 }
+            }
+            for (id, binding) in settings.bindings.iter_mut() {
+                if !allows_extra_bindings(id) {
+                    binding.extra_bindings.clear();
+                }
+                binding
+                    .extra_bindings
+                    .truncate(MAX_SHORTCUTS_PER_BINDING.saturating_sub(1));
             }
 
             settings
@@ -1114,6 +1199,59 @@ mod tests {
         let result = get_stored_binding(&settings, "unknown");
 
         assert_eq!(result.unwrap_err(), "Binding with id 'unknown' not found");
+    }
+
+    #[test]
+    fn extra_shortcuts_register_under_ids_that_lead_back_to_their_binding() {
+        let mut binding = get_stored_binding(&get_default_settings(), "transcribe").unwrap();
+        binding.extra_bindings = vec!["f13".into(), "ctrl+mousex1".into()];
+
+        let slots = binding.slots();
+
+        let ids: Vec<_> = slots.iter().map(|slot| slot.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["transcribe", "transcribe#f13", "transcribe#ctrl+mousex1"]
+        );
+        let keys: Vec<_> = slots.iter().map(|s| s.current_binding.as_str()).collect();
+        assert_eq!(keys, binding.keys().collect::<Vec<_>>());
+        assert!(slots.iter().all(|slot| slot.extra_bindings.is_empty()));
+        for slot in &slots {
+            assert_eq!(base_binding_id(&slot.id), "transcribe");
+        }
+    }
+
+    #[test]
+    fn removing_the_first_shortcut_moves_the_next_one_up() {
+        let mut binding = get_stored_binding(&get_default_settings(), "transcribe").unwrap();
+        binding.extra_bindings = vec!["f13".into(), "f14".into()];
+
+        let first_gone = binding.without("option+space").unwrap();
+        assert_eq!(first_gone.current_binding, "f13");
+        assert_eq!(first_gone.extra_bindings, ["f14"]);
+
+        let extra_gone = binding.without("f13").unwrap();
+        assert_eq!(extra_gone.current_binding, "option+space");
+        assert_eq!(extra_gone.extra_bindings, ["f14"]);
+
+        binding.extra_bindings.clear();
+        assert!(binding.without("option+space").is_none());
+    }
+
+    #[test]
+    fn a_store_without_extra_shortcuts_parses_and_writes_none() {
+        let mut stored = default_settings_json();
+        assert!(
+            stored["bindings"]["transcribe"]
+                .get("extra_bindings")
+                .is_none()
+        );
+        stored["bindings"]["annotate"]["extra_bindings"] = serde_json::json!(["f14"]);
+
+        let settings: AppSettings = serde_json::from_value(stored).unwrap();
+
+        assert!(settings.bindings["transcribe"].extra_bindings.is_empty());
+        assert_eq!(settings.bindings["annotate"].extra_bindings, ["f14"]);
     }
 
     fn default_settings_json() -> serde_json::Value {

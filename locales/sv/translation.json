@@ -160,6 +160,8 @@
   "settings": {
     "general": {
       "shortcut": {
+        "add": "Lägg till kortkommando",
+        "remove": "Ta bort det här kortkommandot",
         "bindings": {
           "transcribe": {
             "name": "Kortkommando för transkribering",
@@ -187,6 +189,7 @@
           }
         },
         "errors": {
+          "remove": "Det gick inte att ta bort kortkommandot: {{error}}",
           "restore": "Misslyckades med att återställa ursprungligt kortkommando",
           "set": "Misslyckades med att ställa in kortkommando: {{error}}",
           "reset": "Misslyckades med att återställa kortkommando till ursprungsvärdet",

@@ -17,6 +17,7 @@ pub struct SettingContainer {
     description: Option<SharedString>,
     layout: SettingLayout,
     disabled: bool,
+    top_aligned: bool,
     children: Vec<AnyElement>,
 }
 
@@ -27,6 +28,7 @@ impl SettingContainer {
             description: None,
             layout: SettingLayout::Horizontal,
             disabled: false,
+            top_aligned: false,
             children: Vec::new(),
         }
     }
@@ -43,6 +45,13 @@ impl SettingContainer {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Lines the controls up with the title instead of the row's middle, for controls that
+    /// grow taller than the title and description.
+    pub fn top_aligned(mut self, top_aligned: bool) -> Self {
+        self.top_aligned = top_aligned;
         self
     }
 }
@@ -74,7 +83,13 @@ impl RenderOnce for SettingContainer {
             SettingLayout::Horizontal => div()
                 .w_full()
                 .flex()
-                .items_center()
+                .map(|row| {
+                    if self.top_aligned {
+                        row.items_start()
+                    } else {
+                        row.items_center()
+                    }
+                })
                 .justify_between()
                 .row_dir()
                 .gap_4()

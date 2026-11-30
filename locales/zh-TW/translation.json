@@ -160,6 +160,8 @@
   "settings": {
     "general": {
       "shortcut": {
+        "add": "新增快捷鍵",
+        "remove": "移除此快捷鍵",
         "bindings": {
           "transcribe": {
             "name": "轉錄快捷鍵",
@@ -187,6 +189,7 @@
           }
         },
         "errors": {
+          "remove": "無法移除快捷鍵：{{error}}",
           "restore": "無法還原原始快捷鍵",
           "set": "無法設定快捷鍵: {{error}}",
           "reset": "無法將快捷鍵重設為原始值",

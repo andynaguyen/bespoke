@@ -160,6 +160,8 @@
   "settings": {
     "general": {
       "shortcut": {
+        "add": "단축키 추가",
+        "remove": "이 단축키 제거",
         "bindings": {
           "transcribe": {
             "name": "음성 텍스트 변환 단축키",
@@ -187,6 +189,7 @@
           }
         },
         "errors": {
+          "remove": "단축키를 제거하지 못했습니다: {{error}}",
           "restore": "원래 단축키 복원에 실패했습니다",
           "set": "단축키 설정 실패: {{error}}",
           "reset": "단축키를 원래 값으로 재설정하는데 실패했습니다",

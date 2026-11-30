@@ -160,6 +160,8 @@
   "settings": {
     "general": {
       "shortcut": {
+        "add": "Adicionar atalho",
+        "remove": "Remover este atalho",
         "bindings": {
           "transcribe": {
             "name": "Atalho de Transcrição",
@@ -187,6 +189,7 @@
           }
         },
         "errors": {
+          "remove": "Não foi possível remover o atalho: {{error}}",
           "restore": "Falha ao restaurar atalho original",
           "set": "Falha ao definir atalho: {{error}}",
           "reset": "Falha ao redefinir atalho para o valor original",

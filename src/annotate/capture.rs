@@ -154,6 +154,7 @@ impl ShortcutKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shortcuts {
     pub record: ShortcutConfig,
+    pub record_extra: Vec<ShortcutConfig>,
     pub paste: ShortcutConfig,
     pub cancel: ShortcutConfig,
 }
@@ -634,6 +635,7 @@ pub struct SharedCaptureTelemetry {
     pub shift_held: AtomicBool,
     pub capture_mode: AtomicU64,
     pub shortcut: Mutex<ShortcutConfig>,
+    pub extra_shortcuts: Mutex<Vec<ShortcutConfig>>,
     pub paste_shortcut: Mutex<ShortcutConfig>,
     pub cancel_shortcut: Mutex<ShortcutConfig>,
     pub record_press_flags: AtomicU64,
@@ -674,6 +676,7 @@ impl SharedCaptureTelemetry {
             shift_held: AtomicBool::new(false),
             capture_mode: AtomicU64::new(0),
             shortcut: Mutex::new(ShortcutConfig::default_record()),
+            extra_shortcuts: Mutex::new(Vec::new()),
             paste_shortcut: Mutex::new(ShortcutConfig::default_paste()),
             cancel_shortcut: Mutex::new(ShortcutConfig::default_cancel()),
             record_press_flags: AtomicU64::new(0),
@@ -722,6 +725,10 @@ impl SharedCaptureTelemetry {
         set(&self.shortcut, shortcuts.record);
         set(&self.paste_shortcut, shortcuts.paste);
         set(&self.cancel_shortcut, shortcuts.cancel);
+        *self
+            .extra_shortcuts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = shortcuts.record_extra;
     }
 
     pub fn matches_cancel(&self, keycode: u16, flags: u64) -> bool {
@@ -807,7 +814,14 @@ impl SharedCaptureTelemetry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        is_capture_shortcut(&cfg, layout_s_keycode(), keycode, cmd, ctrl, alt, shift)
+        let layout_code = layout_s_keycode();
+        is_capture_shortcut(&cfg, layout_code, keycode, cmd, ctrl, alt, shift)
+            || self
+                .extra_shortcuts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .any(|cfg| is_capture_shortcut(cfg, layout_code, keycode, cmd, ctrl, alt, shift))
     }
 
     pub fn set_capture_mode(&self, mode: CaptureMode) {

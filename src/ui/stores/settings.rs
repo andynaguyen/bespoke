@@ -290,6 +290,77 @@ impl SettingsStore {
         );
     }
 
+    /// Adds `binding` to binding `id`'s shortcuts, or with `previous`, puts it in place of that
+    /// extra shortcut.
+    pub fn set_extra_binding(
+        &mut self,
+        id: String,
+        previous: Option<String>,
+        binding: String,
+        on_done: impl FnOnce(Result<(), String>, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let key = format!("binding_{id}");
+        let app = self.app.clone();
+        let (shown_id, shown_previous, shown) = (id.clone(), previous.clone(), binding.clone());
+        self.update_async_then(
+            &key,
+            move |settings| {
+                let Some(entry) = settings.bindings.get_mut(&shown_id) else {
+                    return;
+                };
+                match shown_previous.and_then(|p| entry.extra_bindings.iter().position(|k| *k == p))
+                {
+                    Some(position) => entry.extra_bindings[position] = shown,
+                    None => entry.extra_bindings.push(shown),
+                }
+            },
+            async move {
+                binding_outcome(
+                    crate::runtime::spawn_blocking(move || {
+                        crate::shortcut::set_extra_binding(app, id, previous, binding)
+                    })
+                    .await,
+                )
+            },
+            on_done,
+            cx,
+        );
+    }
+
+    /// Removes shortcut `binding` from binding `id`. Removing the first moves the next one up.
+    pub fn remove_shortcut(
+        &mut self,
+        id: String,
+        binding: String,
+        on_done: impl FnOnce(Result<(), String>, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let key = format!("binding_{id}");
+        let app = self.app.clone();
+        let (shown_id, shown) = (id.clone(), binding.clone());
+        self.update_async_then(
+            &key,
+            move |settings| {
+                if let Some(entry) = settings.bindings.get_mut(&shown_id)
+                    && let Some(updated) = entry.without(&shown)
+                {
+                    *entry = updated;
+                }
+            },
+            async move {
+                binding_outcome(
+                    crate::runtime::spawn_blocking(move || {
+                        crate::shortcut::remove_shortcut(app, id, binding)
+                    })
+                    .await,
+                )
+            },
+            on_done,
+            cx,
+        );
+    }
+
     pub fn reset_binding(&mut self, id: String, cx: &mut Context<Self>) {
         let key = format!("binding_{id}");
         let app = self.app.clone();

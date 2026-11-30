@@ -29,6 +29,7 @@ struct PendingRelease {
 
 struct PendingPress {
     binding_id: String,
+    source: String,
     pressed_at: Instant,
     locked: bool,
 }
@@ -52,6 +53,42 @@ enum Remembered {
 struct Hold {
     pressed_at: Instant,
     locked: bool,
+}
+
+/// The shortcuts of the recording binding that are down. A hold ends when the last one is
+/// released.
+#[derive(Default)]
+struct HeldShortcuts {
+    sources: Vec<String>,
+    partly_released: bool,
+}
+
+impl HeldShortcuts {
+    /// A press of a shortcut already down, or any press after a partial release, starts over
+    /// from `source`. Otherwise a release that never arrived would keep the recording going.
+    fn press(&mut self, source: &str) {
+        if self.partly_released || self.sources.iter().any(|s| s == source) {
+            self.start(source);
+        } else {
+            self.sources.push(source.to_string());
+        }
+    }
+
+    /// Whether another shortcut is still down after `source` is released.
+    fn release(&mut self, source: &str) -> bool {
+        self.sources.retain(|s| s != source);
+        self.partly_released = !self.sources.is_empty();
+        self.partly_released
+    }
+
+    fn start(&mut self, source: &str) {
+        self.sources = vec![source.to_string()];
+        self.partly_released = false;
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +124,8 @@ enum Stage {
 
 struct InputEvent {
     binding_id: String,
+    /// The id the pressed shortcut registered under. Each shortcut of a binding has its own.
+    source: String,
     is_pressed: bool,
     mode: ShortcutActivation,
     hold_threshold: Duration,
@@ -146,6 +185,7 @@ struct CoordinatorState {
     pending_release: Option<PendingRelease>,
     pending_press: Option<PendingPress>,
     swallow_until_release: Option<String>,
+    held: HeldShortcuts,
 }
 
 impl CoordinatorState {
@@ -157,6 +197,7 @@ impl CoordinatorState {
             pending_release: None,
             pending_press: None,
             swallow_until_release: None,
+            held: HeldShortcuts::default(),
         }
     }
 
@@ -177,6 +218,14 @@ impl CoordinatorState {
             debug!(
                 "Ignoring input for '{}': key still held after voice submit",
                 input.binding_id
+            );
+            return None;
+        }
+
+        if self.another_shortcut_still_held(&input) {
+            debug!(
+                "Ignoring release of '{}': another shortcut of '{}' is held",
+                input.source, input.binding_id
             );
             return None;
         }
@@ -246,6 +295,7 @@ impl CoordinatorState {
                     self.pending_press = Some(PendingPress {
                         locked: input.mode == ShortcutActivation::Toggle,
                         binding_id: input.binding_id,
+                        source: input.source,
                         pressed_at: now,
                     });
                 }
@@ -264,7 +314,7 @@ impl CoordinatorState {
             match &self.stage {
                 Stage::Idle => {
                     let locked = input.mode == ShortcutActivation::Toggle;
-                    return Some(self.begin_recording(input.binding_id, now, locked));
+                    return Some(self.begin_recording(input.binding_id, input.source, now, locked));
                 }
                 Stage::Recording(id) if id == &input.binding_id => {
                     if self.is_locked() || input.mode == ShortcutActivation::Toggle {
@@ -361,8 +411,23 @@ impl CoordinatorState {
         Some(self.begin_processing(binding_id))
     }
 
+    /// True for the release of one of the recording binding's shortcuts while another is still
+    /// down, which must not end the recording.
+    fn another_shortcut_still_held(&mut self, input: &InputEvent) -> bool {
+        let recording_it = matches!(&self.stage, Stage::Recording(id) if *id == input.binding_id);
+        if !recording_it || input.external {
+            return false;
+        }
+        if input.is_pressed {
+            self.held.press(&input.source);
+            return false;
+        }
+        self.held.release(&input.source)
+    }
+
     fn on_cancel(&mut self, recording_was_active: bool) {
         self.swallow_until_release = None;
+        self.held.clear();
         self.pending_release = None;
         self.pending_press = None;
         if !matches!(self.stage, Stage::Processing)
@@ -381,25 +446,43 @@ impl CoordinatorState {
             "Pipeline drained; starting remembered press for '{}'",
             pending.binding_id
         );
-        Some(self.begin_recording(pending.binding_id, pending.pressed_at, pending.locked))
+        Some(self.begin_recording(
+            pending.binding_id,
+            pending.source,
+            pending.pressed_at,
+            pending.locked,
+        ))
     }
 
     fn on_start_result(&mut self, binding_id: &str, started: bool) {
         if !started && matches!(&self.stage, Stage::Recording(id) if id == binding_id) {
             self.stage = Stage::Idle;
             self.hold = None;
+            self.held.clear();
         }
     }
 
-    fn begin_recording(&mut self, binding_id: String, pressed_at: Instant, locked: bool) -> Effect {
+    fn begin_recording(
+        &mut self,
+        binding_id: String,
+        source: String,
+        pressed_at: Instant,
+        locked: bool,
+    ) -> Effect {
         self.stage = Stage::Recording(binding_id.clone());
         self.hold = Some(Hold { pressed_at, locked });
+        if locked {
+            self.held.clear();
+        } else {
+            self.held.start(&source);
+        }
         Effect::Start { binding_id }
     }
 
     fn begin_processing(&mut self, binding_id: String) -> Effect {
         self.stage = Stage::Processing;
         self.hold = None;
+        self.held.clear();
         Effect::Stop { binding_id }
     }
 }
@@ -477,18 +560,21 @@ impl TranscriptionCoordinator {
         Self { tx }
     }
 
+    /// Sends a press or release of shortcut `source`, one of binding `binding_id`'s shortcuts.
     pub fn send_input(
         &self,
         binding_id: &str,
+        source: &str,
         is_pressed: bool,
         mode: ShortcutActivation,
         hold_threshold: Duration,
     ) {
-        self.send(binding_id, is_pressed, mode, hold_threshold, false);
+        self.send(binding_id, source, is_pressed, mode, hold_threshold, false);
     }
 
     pub fn send_external_input(&self, binding_id: &str) {
         self.send(
+            binding_id,
             binding_id,
             true,
             ShortcutActivation::Toggle,
@@ -500,6 +586,7 @@ impl TranscriptionCoordinator {
     fn send(
         &self,
         binding_id: &str,
+        source: &str,
         is_pressed: bool,
         mode: ShortcutActivation,
         hold_threshold: Duration,
@@ -509,6 +596,7 @@ impl TranscriptionCoordinator {
             .tx
             .send(Command::Input(InputEvent {
                 binding_id: binding_id.to_string(),
+                source: source.to_string(),
                 is_pressed,
                 mode,
                 hold_threshold,
@@ -717,6 +805,7 @@ mod tests {
     fn ptt_input(is_pressed: bool) -> InputEvent {
         InputEvent {
             binding_id: BINDING.to_string(),
+            source: BINDING.to_string(),
             is_pressed,
             mode: ShortcutActivation::PushToTalk,
             hold_threshold: Duration::ZERO,
@@ -831,6 +920,7 @@ mod tests {
             state.on_input(
                 InputEvent {
                     binding_id: BINDING.to_string(),
+                    source: BINDING.to_string(),
                     is_pressed: true,
                     mode: ShortcutActivation::Toggle,
                     hold_threshold: Duration::ZERO,
@@ -890,6 +980,7 @@ mod tests {
     fn toggle_input_for(binding_id: &str, external: bool) -> InputEvent {
         InputEvent {
             binding_id: binding_id.to_string(),
+            source: binding_id.to_string(),
             is_pressed: true,
             mode: ShortcutActivation::Toggle,
             hold_threshold: Duration::ZERO,
@@ -998,6 +1089,7 @@ mod tests {
     fn input(mode: ShortcutActivation, is_pressed: bool) -> InputEvent {
         InputEvent {
             binding_id: BINDING.to_string(),
+            source: BINDING.to_string(),
             is_pressed,
             mode,
             hold_threshold: HOLD_THRESHOLD,
@@ -1007,6 +1099,111 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    fn shortcut_input(source: &str, mode: ShortcutActivation, is_pressed: bool) -> InputEvent {
+        InputEvent {
+            source: source.to_string(),
+            ..input(mode, is_pressed)
+        }
+    }
+
+    #[test]
+    fn a_hold_lasts_while_any_shortcut_of_the_binding_is_down() {
+        for mode in [
+            ShortcutActivation::PushToTalk,
+            ShortcutActivation::HoldOrToggle,
+        ] {
+            let mut state = CoordinatorState::new();
+            let t0 = Instant::now();
+            let (f13, f14) = ("transcribe", "transcribe#f14");
+            assert!(matches!(
+                state.on_input(shortcut_input(f13, mode, true), t0),
+                Some(Effect::Start { .. })
+            ));
+            assert_eq!(
+                state.on_input(shortcut_input(f14, mode, true), t0 + ms(400)),
+                None
+            );
+            assert_eq!(
+                state.on_input(shortcut_input(f14, mode, false), t0 + ms(500)),
+                None
+            );
+            assert_eq!(state.on_grace_expired(), None);
+            assert!(matches!(state.stage, Stage::Recording(_)));
+
+            assert_eq!(
+                state.on_input(shortcut_input(f13, mode, false), t0 + ms(900)),
+                None
+            );
+            assert!(matches!(
+                state.on_grace_expired(),
+                Some(Effect::Stop { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn letting_go_of_the_first_shortcut_keeps_recording_while_the_second_is_down() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        let mode = ShortcutActivation::PushToTalk;
+        let (f13, f14) = ("transcribe", "transcribe#f14");
+        state.on_input(shortcut_input(f13, mode, true), t0);
+        state.on_input(shortcut_input(f14, mode, true), t0 + ms(400));
+
+        assert_eq!(
+            state.on_input(shortcut_input(f13, mode, false), t0 + ms(500)),
+            None
+        );
+        assert_eq!(state.on_grace_expired(), None);
+        assert!(matches!(state.stage, Stage::Recording(_)));
+
+        assert_eq!(
+            state.on_input(shortcut_input(f14, mode, false), t0 + ms(900)),
+            None
+        );
+        assert!(matches!(
+            state.on_grace_expired(),
+            Some(Effect::Stop { .. })
+        ));
+    }
+
+    #[test]
+    fn pressing_a_shortcut_again_forgets_a_release_that_never_came() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        let mode = ShortcutActivation::PushToTalk;
+        let (f13, f14) = ("transcribe", "transcribe#f14");
+        state.on_input(shortcut_input(f13, mode, true), t0);
+        state.on_input(shortcut_input(f14, mode, true), t0 + ms(400));
+        state.on_input(shortcut_input(f13, mode, false), t0 + ms(500));
+
+        state.on_input(shortcut_input(f13, mode, true), t0 + ms(900));
+        assert_eq!(
+            state.on_input(shortcut_input(f13, mode, false), t0 + ms(1200)),
+            None
+        );
+        assert!(matches!(
+            state.on_grace_expired(),
+            Some(Effect::Stop { .. })
+        ));
+    }
+
+    #[test]
+    fn in_toggle_mode_any_shortcut_stops_the_recording() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        let mode = ShortcutActivation::Toggle;
+        assert!(matches!(
+            state.on_input(shortcut_input("transcribe", mode, true), t0),
+            Some(Effect::Start { .. })
+        ));
+        state.on_input(shortcut_input("transcribe", mode, false), t0 + ms(100));
+        assert!(matches!(
+            state.on_input(shortcut_input("transcribe#f14", mode, true), t0 + ms(900)),
+            Some(Effect::Stop { .. })
+        ));
     }
 
     #[test]

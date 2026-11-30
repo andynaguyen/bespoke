@@ -468,7 +468,10 @@ fn settings(app: &AppHandle) -> Vec<String> {
     let mut bindings: Vec<_> = s
         .bindings
         .values()
-        .map(|b| format!("{} = `{}`", b.id, b.current_binding))
+        .map(|b| {
+            let keys: Vec<_> = b.keys().map(|key| format!("`{key}`")).collect();
+            format!("{} = {}", b.id, keys.join(" or "))
+        })
         .collect();
     bindings.sort();
     vec![

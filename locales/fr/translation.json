@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Ajouter un raccourci",
+        "remove": "Supprimer ce raccourci",
         "bindings": {
           "transcribe": {
             "name": "Raccourci de Transcription",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "Impossible de supprimer le raccourci : {{error}}",
           "restore": "Échec de la restauration du raccourci original",
           "set": "Échec de la définition du raccourci : {{error}}",
           "reset": "Échec de la réinitialisation du raccourci à sa valeur d'origine",

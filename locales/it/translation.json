@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Aggiungi scorciatoia",
+        "remove": "Rimuovi questa scorciatoia",
         "bindings": {
           "transcribe": {
             "name": "Scorciatoia Trascrizione",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "Impossibile rimuovere la scorciatoia: {{error}}",
           "restore": "Errore nel ripristino della scorciatoia originale",
           "set": "Errore nella configurazione della scorciatoia: {{error}}",
           "reset": "Errore nella reinizializzazione della scorciatoia al valore originale",

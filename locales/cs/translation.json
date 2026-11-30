@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Přidat zkratku",
+        "remove": "Odebrat tuto zkratku",
         "bindings": {
           "transcribe": {
             "name": "Zkratka přepisu",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "Zkratku se nepodařilo odebrat: {{error}}",
           "restore": "Nepodařilo se obnovit původní zkratku",
           "set": "Nepodařilo se nastavit zkratku: {{error}}",
           "reset": "Nepodařilo se vrátit zkratku na původní hodnotu",

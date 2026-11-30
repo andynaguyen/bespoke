@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "添加快捷键",
+        "remove": "移除此快捷键",
         "bindings": {
           "transcribe": {
             "name": "转录快捷键",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "无法移除快捷键：{{error}}",
           "restore": "无法恢复原始快捷键",
           "set": "无法设置快捷键: {{error}}",
           "reset": "无法将快捷键重置为原始值",

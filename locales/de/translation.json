@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Tastenkürzel hinzufügen",
+        "remove": "Dieses Tastenkürzel entfernen",
         "bindings": {
           "transcribe": {
             "name": "Transkriptions-Tastenkürzel",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "Tastenkürzel konnte nicht entfernt werden: {{error}}",
           "restore": "Ursprüngliches Tastenkürzel konnte nicht wiederhergestellt werden",
           "set": "Tastenkürzel konnte nicht gesetzt werden: {{error}}",
           "reset": "Tastenkürzel konnte nicht auf Originalwert zurückgesetzt werden",

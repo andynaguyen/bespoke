@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Añadir atajo",
+        "remove": "Quitar este atajo",
         "bindings": {
           "transcribe": {
             "name": "Atajo de transcripción",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "No se pudo quitar el atajo: {{error}}",
           "restore": "Error al restaurar el atajo original",
           "set": "Error al configurar el atajo: {{error}}",
           "reset": "Error al restablecer el atajo al valor original",

@@ -7,7 +7,10 @@ use crate::managers::audio::AudioRecordingManager;
 use crate::settings::get_settings;
 use crate::transcription_coordinator::is_transcribe_binding;
 
-pub fn handle_shortcut_event(app: &AppHandle, binding_id: &str, is_pressed: bool) {
+/// Runs the action of the binding that `registered_id` belongs to. An extra shortcut registers
+/// under its own id, so every shortcut of a binding runs the same action.
+pub fn handle_shortcut_event(app: &AppHandle, registered_id: &str, is_pressed: bool) {
+    let binding_id = crate::settings::base_binding_id(registered_id);
     if crate::annotate::is_annotate_binding(binding_id) {
         crate::annotate::handle_shortcut(binding_id, is_pressed);
         return;
@@ -19,6 +22,7 @@ pub fn handle_shortcut_event(app: &AppHandle, binding_id: &str, is_pressed: bool
         if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
             coordinator.send_input(
                 binding_id,
+                registered_id,
                 is_pressed,
                 settings.shortcut_activation,
                 std::time::Duration::from_millis(settings.hold_threshold_ms),

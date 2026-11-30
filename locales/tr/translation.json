@@ -178,6 +178,8 @@
     },
     "general": {
       "shortcut": {
+        "add": "Kısayol ekle",
+        "remove": "Bu kısayolu kaldır",
         "bindings": {
           "transcribe": {
             "name": "Transkripsiyon Kısayolu",
@@ -205,6 +207,7 @@
           }
         },
         "errors": {
+          "remove": "Kısayol kaldırılamadı: {{error}}",
           "restore": "Orijinal kısayol geri yüklenemedi",
           "set": "Kısayol ayarlanamadı: {{error}}",
           "reset": "Kısayol orijinal değerine sıfırlanamadı",

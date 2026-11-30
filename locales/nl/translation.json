@@ -160,6 +160,8 @@
   "settings": {
     "general": {
       "shortcut": {
+        "add": "Sneltoets toevoegen",
+        "remove": "Deze sneltoets verwijderen",
         "bindings": {
           "transcribe": {
             "name": "Sneltoets voor dicteren",
@@ -187,6 +189,7 @@
           }
         },
         "errors": {
+          "remove": "Sneltoets verwijderen mislukt: {{error}}",
           "restore": "Herstellen van originele sneltoets mislukt",
           "set": "Instellen van sneltoets mislukt: {{error}}",
           "reset": "Sneltoets terugzetten naar standaardwaarde mislukt",

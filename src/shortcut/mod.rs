@@ -85,6 +85,24 @@ pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<
     }
 }
 
+fn register_all(app: &AppHandle, binding: &ShortcutBinding) {
+    for slot in binding.slots() {
+        let slot_id = slot.id.clone();
+        if let Err(e) = register_shortcut(app, slot) {
+            debug!("Could not register '{slot_id}': {e}");
+        }
+    }
+}
+
+fn unregister_all(app: &AppHandle, binding: &ShortcutBinding) {
+    for slot in binding.slots() {
+        let slot_id = slot.id.clone();
+        if let Err(e) = unregister_shortcut(app, slot) {
+            debug!("Could not unregister '{slot_id}': {e}");
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct BindingResponse {
     pub success: bool,
@@ -112,16 +130,13 @@ pub fn change_binding(
     };
 
     validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)?;
-    if handy_keys::is_mouse_shortcut(&binding) {
-        let requested = binding.parse::<keys::Hotkey>().ok();
-        if settings.bindings.iter().any(|(other_id, other)| {
-            other_id != &id && other.current_binding.parse::<keys::Hotkey>().ok() == requested
-        }) {
-            return Err(format!("Shortcut '{}' is already in use", binding));
-        }
-    }
-
-    if crate::annotate::clashes_with_cancel(&settings, &id, &binding) {
+    if shortcut_in_use(
+        &settings,
+        &id,
+        Some(&binding_to_modify.current_binding),
+        &binding,
+    ) || crate::annotate::clashes_with_cancel(&settings, &id, &binding)
+    {
         return Err(format!("Shortcut '{}' is already in use", binding));
     }
 
@@ -193,6 +208,210 @@ pub fn change_binding(
     })
 }
 
+fn shortcut_in_use(
+    settings: &settings::AppSettings,
+    id: &str,
+    replacing: Option<&str>,
+    requested: &str,
+) -> bool {
+    settings
+        .bindings
+        .iter()
+        .filter(|(other_id, _)| can_clash(other_id, requested))
+        .any(|(other_id, other)| {
+            other
+                .keys()
+                .filter(|key| !(other_id == id && replacing == Some(*key)))
+                .any(|key| same_shortcut(key, requested))
+        })
+}
+
+fn can_clash(other_id: &str, requested: &str) -> bool {
+    registers_globally(other_id) || handy_keys::is_mouse_shortcut(requested)
+}
+
+fn same_shortcut(a: &str, b: &str) -> bool {
+    match (a.parse::<keys::Hotkey>(), b.parse::<keys::Hotkey>()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a.trim().eq_ignore_ascii_case(b.trim()),
+    }
+}
+
+/// Adds `binding` to binding `id`'s shortcuts, or with `previous`, puts it in place of that
+/// extra shortcut. The first shortcut changes through `change_binding`.
+pub fn set_extra_binding(
+    app: AppHandle,
+    id: String,
+    previous: Option<String>,
+    binding: String,
+) -> Result<BindingResponse, String> {
+    let binding = binding.trim().to_string();
+    if binding.is_empty() {
+        return Err("Binding cannot be empty".to_string());
+    }
+    if !settings::allows_extra_bindings(&id) {
+        return Err(format!("'{id}' takes one shortcut"));
+    }
+
+    let mut settings = settings::get_settings(&app);
+    let Some(existing) = settings.bindings.get(&id).cloned() else {
+        return Ok(BindingResponse {
+            success: false,
+            error: Some(format!("Binding with id '{}' not found", id)),
+        });
+    };
+    let position = match &previous {
+        Some(previous) => Some(
+            existing
+                .extra_bindings
+                .iter()
+                .position(|key| key == previous)
+                .ok_or_else(|| format!("'{previous}' is not a shortcut of '{id}'"))?,
+        ),
+        None if existing.keys().count() >= settings::MAX_SHORTCUTS_PER_BINDING => {
+            return Err(format!(
+                "An action can have at most {} shortcuts",
+                settings::MAX_SHORTCUTS_PER_BINDING
+            ));
+        }
+        None => None,
+    };
+    if previous.as_deref() == Some(binding.as_str()) {
+        return Ok(BindingResponse {
+            success: true,
+            error: None,
+        });
+    }
+
+    validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)?;
+    if shortcut_in_use(&settings, &id, previous.as_deref(), &binding)
+        || crate::annotate::clashes_with_cancel(&settings, &id, &binding)
+    {
+        return Err(format!("Shortcut '{}' is already in use", binding));
+    }
+
+    if registers_with(&id, &settings) {
+        if let Some(previous) = &previous
+            && let Err(e) = unregister_shortcut(&app, existing.slot(previous))
+        {
+            error!("set_extra_binding: failed to unregister '{previous}': {e}");
+        }
+        if let Err(e) = register_shortcut(&app, existing.slot(&binding)) {
+            let error_msg = format!("Failed to register shortcut: {}", e);
+            error!("set_extra_binding error: {}", error_msg);
+            if let Some(previous) = &previous {
+                restore_registration(&app, &existing.slot(previous));
+            }
+            return Ok(BindingResponse {
+                success: false,
+                error: Some(error_msg),
+            });
+        }
+    }
+
+    let mut updated = existing;
+    match position {
+        Some(position) => updated.extra_bindings[position] = binding,
+        None => updated.extra_bindings.push(binding),
+    }
+    settings.bindings.insert(id.clone(), updated.clone());
+    if crate::annotate::is_annotate_binding(&id) {
+        crate::annotate::sync_shortcuts(&settings);
+    }
+    settings::update(&app, |settings| {
+        settings.bindings.insert(id, updated);
+    });
+    crate::secure_input::reconcile_fallback(&app);
+
+    Ok(BindingResponse {
+        success: true,
+        error: None,
+    })
+}
+
+/// Removes shortcut `binding` from binding `id`. Removing the first shortcut moves the next one
+/// into its place. A binding keeps at least one shortcut, so removing its only one fails.
+pub fn remove_shortcut(
+    app: AppHandle,
+    id: String,
+    binding: String,
+) -> Result<BindingResponse, String> {
+    let settings = settings::get_settings(&app);
+    let Some(existing) = settings.bindings.get(&id).cloned() else {
+        return Err(format!("Binding with id '{}' not found", id));
+    };
+    if !existing.keys().any(|key| key == binding) {
+        return Ok(BindingResponse {
+            success: true,
+            error: None,
+        });
+    }
+    let Some(updated) = existing.without(&binding) else {
+        return Err("An action needs at least one shortcut".to_string());
+    };
+
+    if registers_with(&id, &settings)
+        && let Err(e) = replace_registrations(&app, &existing, &updated)
+    {
+        error!("remove_shortcut error: {e}");
+        return Ok(BindingResponse {
+            success: false,
+            error: Some(e),
+        });
+    }
+
+    let settings = settings::update(&app, |settings| {
+        settings.bindings.insert(id.clone(), updated);
+        settings.clone()
+    });
+    if crate::annotate::is_annotate_binding(&id) {
+        crate::annotate::sync_shortcuts(&settings);
+    }
+    crate::secure_input::reconcile_fallback(&app);
+
+    Ok(BindingResponse {
+        success: true,
+        error: None,
+    })
+}
+
+fn replace_registrations(
+    app: &AppHandle,
+    before: &ShortcutBinding,
+    after: &ShortcutBinding,
+) -> Result<(), String> {
+    let same = |a: &ShortcutBinding, b: &ShortcutBinding| {
+        a.id == b.id && a.current_binding == b.current_binding
+    };
+    let (before, after) = (before.slots(), after.slots());
+    let stale: Vec<_> = before
+        .iter()
+        .filter(|old| !after.iter().any(|new| same(old, new)))
+        .collect();
+    let fresh: Vec<_> = after
+        .iter()
+        .filter(|new| !before.iter().any(|old| same(old, new)))
+        .collect();
+
+    for slot in &stale {
+        if let Err(e) = unregister_shortcut(app, (*slot).clone()) {
+            error!("Failed to unregister '{}': {e}", slot.id);
+        }
+    }
+    for (registered, slot) in fresh.iter().enumerate() {
+        if let Err(e) = register_shortcut(app, (*slot).clone()) {
+            for slot in &fresh[..registered] {
+                let _ = unregister_shortcut(app, (*slot).clone());
+            }
+            for slot in &stale {
+                restore_registration(app, slot);
+            }
+            return Err(format!("Failed to register shortcut: {e}"));
+        }
+    }
+    Ok(())
+}
+
 fn restore_registration(app: &AppHandle, binding: &ShortcutBinding) {
     if let Err(e) = register_shortcut(app, binding.clone()) {
         error!(
@@ -213,28 +432,23 @@ fn startup_bindings(app: &AppHandle) -> Vec<(String, ShortcutBinding)> {
         .bindings
         .into_iter()
         .filter(|(id, _)| registers_with(id, &user_settings))
-        .map(|(id, default_binding)| {
-            let binding = user_settings
+        .flat_map(|(id, default_binding)| {
+            user_settings
                 .bindings
                 .get(&id)
                 .cloned()
-                .unwrap_or(default_binding);
-            (id, binding)
+                .unwrap_or(default_binding)
+                .slots()
         })
+        .map(|slot| (slot.id.clone(), slot))
         .collect()
 }
 
 pub fn suspend_all_shortcuts(app: &AppHandle) {
     crate::annotate::capture::pause_shortcuts(true);
     for (id, binding) in settings::get_bindings(app) {
-        if !registers_globally(&id) {
-            continue;
-        }
-        if let Err(e) = unregister_shortcut(app, binding) {
-            debug!(
-                "suspend_all_shortcuts: could not unregister '{}': {}",
-                id, e
-            );
+        if registers_globally(&id) {
+            unregister_all(app, &binding);
         }
     }
 }
@@ -243,11 +457,8 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
     crate::annotate::capture::pause_shortcuts(false);
     let settings = get_settings(app);
     for (id, binding) in &settings.bindings {
-        if !registers_with(id, &settings) {
-            continue;
-        }
-        if let Err(e) = register_shortcut(app, binding.clone()) {
-            debug!("resume_all_shortcuts: could not register '{}': {}", id, e);
+        if registers_with(id, &settings) {
+            register_all(app, binding);
         }
     }
 }
@@ -340,16 +551,16 @@ fn unregister_all_shortcuts(app: &AppHandle, implementation: KeyboardImplementat
             continue;
         }
 
-        let result = match implementation {
-            KeyboardImplementation::Tauri => hotkey_impl::unregister_shortcut(app, binding),
-            KeyboardImplementation::HandyKeys => handy_keys::unregister_shortcut(app, binding),
-        };
+        for slot in binding.slots() {
+            let slot_id = slot.id.clone();
+            let result = match implementation {
+                KeyboardImplementation::Tauri => hotkey_impl::unregister_shortcut(app, slot),
+                KeyboardImplementation::HandyKeys => handy_keys::unregister_shortcut(app, slot),
+            };
 
-        if let Err(e) = result {
-            warn!(
-                "Failed to unregister shortcut '{}' during switch: {}",
-                id, e
-            );
+            if let Err(e) = result {
+                warn!("Failed to unregister shortcut '{slot_id}' during switch: {e}");
+            }
         }
     }
 }
@@ -388,16 +599,34 @@ fn register_all_shortcuts_for_implementation(
             reset_bindings.push(id.clone());
         }
 
-        let result = match implementation {
-            KeyboardImplementation::Tauri => hotkey_impl::register_shortcut(app, binding),
-            KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, binding),
-        };
+        let extras = binding.extra_bindings.len();
+        binding.extra_bindings.retain(|key| {
+            let valid = validate_shortcut_for_implementation(key, implementation).is_ok()
+                && !same_shortcut(key, &binding.current_binding);
+            if !valid {
+                info!("Extra shortcut '{key}' of '{id}' is invalid for {implementation:?}. Removing it.");
+            }
+            valid
+        });
+        if binding.extra_bindings.len() != extras {
+            current_settings
+                .bindings
+                .insert(id.clone(), binding.clone());
+            if !reset_bindings.contains(id) {
+                reset_bindings.push(id.clone());
+            }
+        }
 
-        if let Err(e) = result {
-            error!(
-                "Failed to register shortcut '{}' for {:?}: {}",
-                id, implementation, e
-            );
+        for slot in binding.slots() {
+            let slot_id = slot.id.clone();
+            let result = match implementation {
+                KeyboardImplementation::Tauri => hotkey_impl::register_shortcut(app, slot),
+                KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, slot),
+            };
+
+            if let Err(e) = result {
+                error!("Failed to register shortcut '{slot_id}' for {implementation:?}: {e}");
+            }
         }
     }
 
@@ -784,9 +1013,9 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
 
     if let Some(binding) = binding {
         if enabled {
-            let _ = register_shortcut(&app, binding);
+            register_all(&app, &binding);
         } else {
-            let _ = unregister_shortcut(&app, binding);
+            unregister_all(&app, &binding);
         }
     }
 
@@ -1075,6 +1304,49 @@ pub async fn get_available_accelerators() -> crate::managers::transcription::Ava
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_extra_shortcut_cannot_reuse_any_shortcut_of_a_listening_binding() {
+        use super::shortcut_in_use;
+        let mut settings = crate::settings::get_default_settings();
+        if let Some(transcribe) = settings.bindings.get_mut("transcribe") {
+            transcribe.extra_bindings.push("f13".into());
+        }
+
+        assert!(shortcut_in_use(&settings, "annotate", None, "f13"));
+        assert!(shortcut_in_use(&settings, "annotate", None, "option+space"));
+        assert!(shortcut_in_use(&settings, "transcribe", None, "f13"));
+        assert!(shortcut_in_use(
+            &settings,
+            "transcribe",
+            None,
+            "option+space"
+        ));
+        assert!(!shortcut_in_use(
+            &settings,
+            "transcribe",
+            Some("f13"),
+            "f13"
+        ));
+        assert!(!shortcut_in_use(&settings, "transcribe", None, "f14"));
+    }
+
+    #[test]
+    fn the_cancel_shortcuts_only_block_mouse_shortcuts() {
+        use super::shortcut_in_use;
+        let mut settings = crate::settings::get_default_settings();
+        if let Some(cancel) = settings.bindings.get_mut("cancel") {
+            cancel.current_binding = "mousemiddle".into();
+        }
+
+        assert!(!shortcut_in_use(&settings, "transcribe", None, "escape"));
+        assert!(shortcut_in_use(
+            &settings,
+            "transcribe",
+            None,
+            "mousemiddle"
+        ));
+    }
+
     #[test]
     fn keyword_needs_a_letter_or_digit_per_word() {
         use super::normalize_keyword;

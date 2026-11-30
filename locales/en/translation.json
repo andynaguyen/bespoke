@@ -258,6 +258,8 @@
     "general": {
       "shortcut": {
         "pressKeysOrMouse": "Press keys or a mouse button...",
+        "add": "Add shortcut",
+        "remove": "Remove this shortcut",
         "bindings": {
           "transcribe": {
             "name": "Transcribe Shortcut",
@@ -285,6 +287,7 @@
           }
         },
         "errors": {
+          "remove": "Failed to remove shortcut: {{error}}",
           "restore": "Failed to restore original shortcut",
           "set": "Failed to set shortcut: {{error}}",
           "reset": "Failed to reset shortcut to original value",

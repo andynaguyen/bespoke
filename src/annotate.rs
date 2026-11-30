@@ -189,8 +189,8 @@ pub fn shortcut_behavior() -> hold::ShortcutBehavior {
     )
 }
 
-/// Whether setting binding `id` to `binding` gives Annotate's record and cancel bindings the
-/// same combo.
+/// Whether giving binding `id` the shortcut `binding` gives Annotate's cancel binding the same
+/// combo as one of the record binding's shortcuts.
 pub fn clashes_with_cancel(settings: &AppSettings, id: &str, binding: &str) -> bool {
     let other = match id {
         RECORD_BINDING => CANCEL_BINDING,
@@ -204,7 +204,7 @@ pub fn clashes_with_cancel(settings: &AppSettings, id: &str, binding: &str) -> b
     let Some(other) = settings.bindings.get(other) else {
         return false;
     };
-    combo(binding).is_some_and(|this| Some(this) == combo(&other.current_binding))
+    combo(binding).is_some_and(|this| other.keys().any(|key| Some(this) == combo(key)))
 }
 
 pub fn sync_shortcuts(settings: &AppSettings) {
@@ -212,18 +212,30 @@ pub fn sync_shortcuts(settings: &AppSettings) {
 }
 
 fn shortcuts(settings: &AppSettings) -> Shortcuts {
-    let config = |id: &str, kind: ShortcutKind| {
-        let Some(binding) = settings.bindings.get(id) else {
-            return kind.default_config();
-        };
-        crate::annotate::capture::shortcut_from_binding(&binding.current_binding).unwrap_or_else(
-            || ShortcutConfig {
-                key_code: u32::MAX,
-                carbon_modifiers: 0,
-                label: crate::ui::keyboard::key_labels(&binding.current_binding).concat(),
-            },
-        )
+    let combo = |key: &str| {
+        crate::annotate::capture::shortcut_from_binding(key).unwrap_or_else(|| ShortcutConfig {
+            key_code: u32::MAX,
+            carbon_modifiers: 0,
+            label: crate::ui::keyboard::key_labels(key).concat(),
+        })
     };
+    let config = |id: &str, kind: ShortcutKind| {
+        settings
+            .bindings
+            .get(id)
+            .map_or_else(|| kind.default_config(), |b| combo(&b.current_binding))
+    };
+    let record_extra = settings
+        .bindings
+        .get(RECORD_BINDING)
+        .map(|binding| {
+            binding
+                .extra_bindings
+                .iter()
+                .map(|key| combo(key))
+                .collect()
+        })
+        .unwrap_or_default();
     let cancel = settings.bindings.get(CANCEL_BINDING).map_or_else(
         ShortcutConfig::default_cancel,
         |binding| {
@@ -233,6 +245,7 @@ fn shortcuts(settings: &AppSettings) -> Shortcuts {
     );
     Shortcuts {
         record: config(RECORD_BINDING, ShortcutKind::Record),
+        record_extra,
         paste: config(PASTE_BINDING, ShortcutKind::Paste),
         cancel,
     }
@@ -253,5 +266,29 @@ mod tests {
         ));
         assert!(!clashes_with_cancel(&settings, CANCEL_BINDING, "ctrl+x"));
         assert!(!clashes_with_cancel(&settings, PASTE_BINDING, "escape"));
+    }
+
+    #[test]
+    fn cancel_cannot_take_an_extra_record_shortcut() {
+        let mut settings = crate::settings::get_default_settings();
+        if let Some(record) = settings.bindings.get_mut(RECORD_BINDING) {
+            record.extra_bindings.push("f14".into());
+        }
+        assert!(clashes_with_cancel(&settings, CANCEL_BINDING, "f14"));
+        assert!(!clashes_with_cancel(&settings, CANCEL_BINDING, "f15"));
+    }
+
+    #[test]
+    fn extra_record_shortcuts_reach_the_key_tap() {
+        let mut settings = crate::settings::get_default_settings();
+        if let Some(record) = settings.bindings.get_mut(RECORD_BINDING) {
+            record.extra_bindings.push("ctrl+f14".into());
+        }
+        let shortcuts = shortcuts(&settings);
+        assert_eq!(shortcuts.record_extra.len(), 1);
+        assert_eq!(
+            shortcuts.record_extra[0].carbon_modifiers,
+            crate::annotate::capture::CARBON_CONTROL_KEY
+        );
     }
 }

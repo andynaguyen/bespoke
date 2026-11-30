@@ -360,6 +360,12 @@ mod imp {
         ShadowPlan::Shadow { shadow, degraded }
     }
 
+    fn push_once(ids: &mut Vec<String>, id: String) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+
     fn same_shadow(a: &ShortcutBinding, b: &ShortcutBinding) -> bool {
         a.id == b.id && a.current_binding == b.current_binding
     }
@@ -397,11 +403,13 @@ mod imp {
                     continue;
                 }
 
-                match plan_fallback_binding(id, binding) {
-                    ShadowPlan::Immune => immune += 1,
-                    ShadowPlan::Uncovered => next.uncovered.push(id.clone()),
-                    ShadowPlan::Shadow { shadow, degraded } => {
-                        wanted.push((id.clone(), shadow, degraded))
+                for slot in binding.slots() {
+                    match plan_fallback_binding(&slot.id, &slot) {
+                        ShadowPlan::Immune => immune += 1,
+                        ShadowPlan::Uncovered => push_once(&mut next.uncovered, id.clone()),
+                        ShadowPlan::Shadow { shadow, degraded } => {
+                            wanted.push((id.clone(), shadow, degraded))
+                        }
                     }
                 }
             }
@@ -439,9 +447,9 @@ mod imp {
                 );
                 next.registered.push(shadow);
                 if degraded {
-                    next.degraded.push(id);
+                    push_once(&mut next.degraded, id);
                 } else {
-                    next.covered.push(id);
+                    push_once(&mut next.covered, id);
                 }
                 continue;
             }
@@ -460,9 +468,9 @@ mod imp {
                     );
                     next.registered.push(shadow);
                     if degraded {
-                        next.degraded.push(id);
+                        push_once(&mut next.degraded, id);
                     } else {
-                        next.covered.push(id);
+                        push_once(&mut next.covered, id);
                     }
                 }
                 Err(e) => {
@@ -470,7 +478,7 @@ mod imp {
                         "SecureInput fallback: could not cover '{}' ('{}'): {}",
                         id, shadow.current_binding, e
                     );
-                    next.uncovered.push(id);
+                    push_once(&mut next.uncovered, id);
                 }
             }
         }
