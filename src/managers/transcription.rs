@@ -585,7 +585,11 @@ impl TranscriptionManager {
                     .as_ref()
                     .map(transcribe_device_label)
                     .unwrap_or_else(|| "automatic".to_string());
-                let model_options = ModelOptions { backend, device };
+                let model_options = ModelOptions {
+                    backend,
+                    device,
+                    ..ModelOptions::default()
+                };
                 let model = Model::load_with(&model_path, &model_options).map_err(|e| {
                     let error_msg = format!("Failed to load whisper model {}: {}", model_id, e);
                     emit_loading_failed(&error_msg);
@@ -600,7 +604,14 @@ impl TranscriptionManager {
                     emit_loading_failed(&error_msg);
                     anyhow::anyhow!(error_msg)
                 })?;
-                let caps = session.model().capabilities();
+                let caps = session.model().capabilities().map_err(|e| {
+                    let error_msg = format!(
+                        "Failed to read capabilities of whisper model {}: {}",
+                        model_id, e
+                    );
+                    emit_loading_failed(&error_msg);
+                    anyhow::anyhow!(error_msg)
+                })?;
                 self.model_manager.set_runtime_capabilities(
                     model_id,
                     caps.supports_streaming,
@@ -831,22 +842,33 @@ impl TranscriptionManager {
         let (supports_streaming, supports_translate, languages) = match &engine {
             LoadedEngine::TranscribeCpp(session) => {
                 let model = session.model();
-                let caps = model.capabilities();
-                info!(
-                    "Live preview: model '{}' arch='{}' variant='{}' supports_streaming={} \
-                     supports_translate={} languages={:?}",
-                    model_id,
-                    model.arch(),
-                    model.variant(),
-                    caps.supports_streaming,
-                    caps.supports_translate,
-                    caps.languages,
-                );
-                (
-                    caps.supports_streaming,
-                    caps.supports_translate,
-                    caps.languages,
-                )
+                match model.capabilities() {
+                    Ok(caps) => {
+                        info!(
+                            "Live preview: model '{}' arch='{}' variant='{}' supports_streaming={} \
+                             supports_translate={} languages={:?}",
+                            model_id,
+                            model.arch(),
+                            model.variant(),
+                            caps.supports_streaming,
+                            caps.supports_translate,
+                            caps.languages,
+                        );
+                        (
+                            caps.supports_streaming,
+                            caps.supports_translate,
+                            caps.languages,
+                        )
+                    }
+                    Err(e) => {
+                        warn!(
+                            "Live preview: can't read capabilities of model '{}': {}; \
+                             using batch transcription",
+                            model_id, e
+                        );
+                        (false, false, Vec::new())
+                    }
+                }
             }
             _ => {
                 info!(
@@ -1292,10 +1314,17 @@ impl TranscriptionManager {
             let mut model_detected_language: Option<String> = None;
             if let LoadedEngine::TranscribeCpp(session) = &engine {
                 let model = session.model();
-                let caps = model.capabilities();
                 model_is_whisper = model.arch() == "whisper";
-                model_supports_translate = caps.supports_translate;
-                model_languages = caps.languages;
+                match model.capabilities() {
+                    Ok(caps) => {
+                        model_supports_translate = caps.supports_translate;
+                        model_languages = caps.languages;
+                    }
+                    Err(e) => warn!(
+                        "Can't read capabilities of transcribe-cpp model '{}': {}",
+                        active_model, e
+                    ),
+                }
                 debug!(
                     "transcribe-cpp model '{}' on '{}': initial_prompt={}, translate={}, languages={:?}",
                     settings.selected_model,
