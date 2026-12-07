@@ -11,15 +11,15 @@ with open('Cargo.lock', 'rb') as file:
     packages = tomllib.load(file)['package']
 for name in ('transcribe-cpp', 'transcribe-cpp-sys'):
     versions = [p['version'] for p in packages if p['name'] == name]
-    if versions != ['0.2.3']:
+    if versions != ['0.6.0']:
         raise SystemExit(f'Update the native artifact pin for {name}: {versions}')
 PY
 mkdir -p "$prefix/lib"
 archive="$prefix/native.tar.gz"
 curl --fail --silent --show-error --location --retry 3 \
-  https://github.com/handy-computer/transcribe.cpp/releases/download/v0.2.3/transcribe-native-0.2.3-macos-arm64-metal.tar.gz \
+  https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-macos-arm64-metal.tar.gz \
   -o "$archive"
-echo "1cc5e89d442f55c165a3f90e49090cec75cec349071d834c0aa656161afa9543  $archive" | shasum -a 256 -c -
+echo "fd0449374270bf29e38669dbb503d9ab646b0ee6f04a6fff208f2e76c41bde2a  $archive" | shasum -a 256 -c -
 tar -xzf "$archive" --strip-components=1 -C "$prefix"
 for name in transcribe ggml ggml-base ggml-cpu ggml-metal; do
   mv "$prefix/lib$name.dylib" "$prefix/lib/"
@@ -30,7 +30,7 @@ import pathlib
 import sys
 prefix = pathlib.Path(sys.argv[1])
 contract = json.loads((prefix / 'contract.json').read_text())
-if contract['version'] != '0.2.3' or set(contract['backends']) != {'metal', 'cpu'}:
+if contract['version'] != '0.6.0' or set(contract['backends']) != {'metal', 'cpu'}:
     raise SystemExit(f'Unexpected native artifact contract: {contract}')
 # The upstream archive ships its libraries flat. Adapt it to the install-prefix
 # manifest consumed by transcribe-cpp-sys. The dylib records its own dependencies.
