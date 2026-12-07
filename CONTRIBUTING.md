@@ -42,7 +42,7 @@ Development builds keep file and line numbers in Bespoke backtraces. Other depen
 
 The release workflow runs on version tags and manual requests. It uses one standard `macos-15` build runner with Xcode 26.3 and the macOS 26.2 SDK. CI retains Rust optimization level 3, disables LTO and uses 256 code generation units. Local release builds keep the existing Cargo.toml profile and compile the native transcription library from source.
 
-CI downloads the upstream transcribe.cpp 0.2.3 ARM64 Metal binary. `scripts/ci/prepare-transcribe.sh` verifies its SHA-256, version and backend contract. A dependency upgrade must update that pin. The app bundle includes the signed native libraries and their licenses.
+CI downloads the upstream transcribe.cpp 0.6.0 ARM64 Metal binary. `scripts/ci/prepare-transcribe.sh` verifies its SHA-256, version and backend contract. A dependency upgrade must update that pin. The app bundle includes the signed native libraries and their licenses.
 
 The workflow extracts the signed ZIP to another directory, verifies its signatures and checks Metal device enumeration. Release tags then publish the verified ZIP and appcast with `scripts/release.sh --publish-only`. Manual runs upload the files in `dist/` as an artifact.
 

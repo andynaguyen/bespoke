@@ -18,8 +18,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use transcribe_cpp::{
-    Backend, Feature, Model, ModelOptions, RunExtension, RunOptions, Session, StreamOptions, Task,
-    WhisperRunOptions,
+    Backend, Capabilities, Feature, Model, ModelOptions, RunExtension, RunOptions, Session,
+    StreamOptions, Task, TranscriptStyle, WhisperRunOptions,
 };
 use transcribe_rs::{
     SpeechModel, TranscribeOptions,
@@ -165,8 +165,15 @@ impl StreamRouter {
     }
 }
 
+/// A transcribe-cpp session and its model's capabilities, read once at load.
+/// A loaded model's capabilities never change.
+struct CppEngine {
+    session: Session,
+    caps: Capabilities,
+}
+
 enum LoadedEngine {
-    TranscribeCpp(Session),
+    TranscribeCpp(CppEngine),
     Parakeet(ParakeetModel),
     Moonshine(MoonshineModel),
     MoonshineStreaming(StreamingModel),
@@ -585,22 +592,35 @@ impl TranscriptionManager {
                     .as_ref()
                     .map(transcribe_device_label)
                     .unwrap_or_else(|| "automatic".to_string());
-                let model_options = ModelOptions { backend, device };
+                let model_options = ModelOptions {
+                    backend,
+                    device,
+                    // Map the weights from the file instead of copying them.
+                    // Bespoke loads the model for each use, and mapped weights
+                    // reload from the page cache. A mapped file must not be
+                    // rewritten in place, and Bespoke only renames model files
+                    // into place and deletes them, which a mapping survives.
+                    no_mmap: false,
+                    ..ModelOptions::default()
+                };
                 let model = Model::load_with(&model_path, &model_options).map_err(|e| {
-                    let error_msg = format!("Failed to load whisper model {}: {}", model_id, e);
+                    let error_msg = format!("Failed to load model {}: {}", model_id, e);
                     emit_loading_failed(&error_msg);
                     anyhow::anyhow!(error_msg)
                 })?;
                 let bound_backend = model.backend();
                 let session = model.session().map_err(|e| {
-                    let error_msg = format!(
-                        "Failed to create session for whisper model {}: {}",
-                        model_id, e
-                    );
+                    let error_msg =
+                        format!("Failed to create session for model {}: {}", model_id, e);
                     emit_loading_failed(&error_msg);
                     anyhow::anyhow!(error_msg)
                 })?;
-                let caps = session.model().capabilities();
+                let caps = model.capabilities().map_err(|e| {
+                    let error_msg =
+                        format!("Failed to read capabilities of model {}: {}", model_id, e);
+                    emit_loading_failed(&error_msg);
+                    anyhow::anyhow!(error_msg)
+                })?;
                 self.model_manager.set_runtime_capabilities(
                     model_id,
                     caps.supports_streaming,
@@ -625,7 +645,7 @@ impl TranscriptionManager {
                     caps.supports_translate,
                     caps.supports_language_detect
                 );
-                LoadedEngine::TranscribeCpp(session)
+                LoadedEngine::TranscribeCpp(CppEngine { session, caps })
             }
             EngineType::Parakeet => {
                 let engine =
@@ -748,8 +768,8 @@ impl TranscriptionManager {
     pub fn current_backend(&self) -> Option<String> {
         let state = self.lock_state();
         match state.model.as_ref()?.idle_engine.as_ref() {
-            Some(LoadedEngine::TranscribeCpp(session)) => {
-                Some(session.model().backend().to_string())
+            Some(LoadedEngine::TranscribeCpp(cpp)) => {
+                Some(cpp.session.model().backend().to_string())
             }
             Some(LoadedEngine::AppleSpeech) => Some("apple-speech".to_string()),
             Some(_) => Some("onnx".to_string()),
@@ -829,9 +849,9 @@ impl TranscriptionManager {
         };
 
         let (supports_streaming, supports_translate, languages) = match &engine {
-            LoadedEngine::TranscribeCpp(session) => {
-                let model = session.model();
-                let caps = model.capabilities();
+            LoadedEngine::TranscribeCpp(cpp) => {
+                let model = cpp.session.model();
+                let caps = &cpp.caps;
                 info!(
                     "Live preview: model '{}' arch='{}' variant='{}' supports_streaming={} \
                      supports_translate={} languages={:?}",
@@ -845,7 +865,7 @@ impl TranscriptionManager {
                 (
                     caps.supports_streaming,
                     caps.supports_translate,
-                    caps.languages,
+                    caps.languages.clone(),
                 )
             }
             _ => {
@@ -891,7 +911,7 @@ impl TranscriptionManager {
         let mut finalize_result: Option<Option<FinalizedStreamText>> = None;
         let stream_started = 'stream: {
             let session = match &mut engine {
-                LoadedEngine::TranscribeCpp(s) => s,
+                LoadedEngine::TranscribeCpp(cpp) => &mut cpp.session,
                 _ => break 'stream false,
             };
 
@@ -1290,12 +1310,19 @@ impl TranscriptionManager {
             let mut output_was_translated = false;
             let mut applied_language_hint: Option<String> = None;
             let mut model_detected_language: Option<String> = None;
-            if let LoadedEngine::TranscribeCpp(session) = &engine {
-                let model = session.model();
-                let caps = model.capabilities();
+            let mut transcript_style = TranscriptStyle::Default;
+            if let LoadedEngine::TranscribeCpp(cpp) = &engine {
+                let model = cpp.session.model();
                 model_is_whisper = model.arch() == "whisper";
-                model_supports_translate = caps.supports_translate;
-                model_languages = caps.languages;
+                model_supports_translate = cpp.caps.supports_translate;
+                model_languages = cpp.caps.languages.clone();
+                // A model with a clean style (Cohere Transcribe 2) drops
+                // fillers, repetitions and false starts itself, which the word
+                // list in post-processing can't.
+                if settings.filler_word_removal_enabled && model.supports(Feature::TranscriptStyle)
+                {
+                    transcript_style = TranscriptStyle::Clean;
+                }
                 debug!(
                     "transcribe-cpp model '{}' on '{}': initial_prompt={}, translate={}, languages={:?}",
                     settings.selected_model,
@@ -1308,7 +1335,7 @@ impl TranscriptionManager {
 
             let transcribe_result = catch_unwind(AssertUnwindSafe(|| -> Result<EngineOutput> {
                 match &mut engine {
-                    LoadedEngine::TranscribeCpp(session) => {
+                    LoadedEngine::TranscribeCpp(CppEngine { session, .. }) => {
                         let family = if settings.custom_words.is_empty() || !model_is_whisper {
                             None
                         } else {
@@ -1331,6 +1358,7 @@ impl TranscriptionManager {
                             task: run_plan.task,
                             language: run_plan.language,
                             target_language: run_plan.target_language,
+                            transcript_style,
                             family,
                             ..Default::default()
                         };
