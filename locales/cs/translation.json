@@ -944,7 +944,12 @@
       "showInFinder": "Zobrazit ve Finderu",
       "copy": "Kopírovat",
       "copied": "Zkopírováno",
-      "copyFailed": "Záznam se nepodařilo zkopírovat"
+      "copyFailed": "Záznam se nepodařilo zkopírovat",
+      "exportVideo": "Exportovat video",
+      "exporting": "Export {{percent}} %",
+      "exported": "Uloženo",
+      "exportFailed": "Video se nepodařilo exportovat",
+      "exportUnavailable": "Video tohoto záznamu už není na disku"
     },
     "shortcutActivation": {
       "title": "Chování zkratky",

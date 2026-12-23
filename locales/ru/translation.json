@@ -946,7 +946,12 @@
       "showInFinder": "Показать в Finder",
       "copy": "Копировать",
       "copied": "Скопировано",
-      "copyFailed": "Не удалось скопировать запись"
+      "copyFailed": "Не удалось скопировать запись",
+      "exportVideo": "Экспорт видео",
+      "exporting": "Экспорт {{percent}} %",
+      "exported": "Сохранено",
+      "exportFailed": "Не удалось экспортировать видео",
+      "exportUnavailable": "Видео этой записи больше нет на диске"
     },
     "shortcutActivation": {
       "title": "Поведение сочетания клавиш",

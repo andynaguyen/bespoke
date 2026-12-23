@@ -963,7 +963,12 @@
       "showInFinder": "إظهار في Finder",
       "copy": "نسخ",
       "copied": "تم النسخ",
-      "copyFailed": "تعذر نسخ اللقطة"
+      "copyFailed": "تعذر نسخ اللقطة",
+      "exportVideo": "تصدير الفيديو",
+      "exporting": "جارٍ التصدير {{percent}}%",
+      "exported": "تم الحفظ",
+      "exportFailed": "تعذر تصدير الفيديو",
+      "exportUnavailable": "لم يعد تسجيل هذه اللقطة موجودًا على القرص"
     },
     "shortcutActivation": {
       "title": "سلوك الاختصار",

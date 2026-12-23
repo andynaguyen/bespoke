@@ -71,10 +71,21 @@ case "frames":
   runAsync {
     emit(try await Media.frames(movie: URL(filePath: arguments[1]), outDir: URL(filePath: dir), atMs: at))
   }
+case "export-video":
+  guard arguments.count >= 2, let out = option("--out", in: arguments),
+        let frames = option("--frames", in: arguments).flatMap(Int.init), frames > 0,
+        let fps = option("--fps", in: arguments).flatMap(Int.init), fps > 0
+  else { fail("export-video needs MOVIE --out FILE --frames N --fps N [--narration WAV] [--offset-ms MS]") }
+  let narration = option("--narration", in: arguments).map { URL(filePath: $0) }
+  let offsetMs = option("--offset-ms", in: arguments).flatMap(Int.init) ?? 0
+  runAsync {
+    try await VideoExport.run(
+      movie: URL(filePath: arguments[1]), narration: narration, out: URL(filePath: out), offsetMs: offsetMs, frames: frames, fps: fps)
+  }
 case "permission-panel":
   PermissionPanel.run(arguments: arguments)
 case "permissions":
   emit(Permissions.statuses())
 default:
-  fail("usage: scrawl-helper transcribe|speech-model|frames|permissions|permission-panel …")
+  fail("usage: scrawl-helper transcribe|speech-model|frames|export-video|permissions|permission-panel …")
 }

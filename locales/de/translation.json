@@ -935,7 +935,12 @@
       "showInFinder": "Im Finder anzeigen",
       "copy": "Kopieren",
       "copied": "Kopiert",
-      "copyFailed": "Aufzeichnung konnte nicht kopiert werden"
+      "copyFailed": "Aufzeichnung konnte nicht kopiert werden",
+      "exportVideo": "Video exportieren",
+      "exporting": "Export {{percent}} %",
+      "exported": "Gesichert",
+      "exportFailed": "Video konnte nicht exportiert werden",
+      "exportUnavailable": "Das Video dieser Aufzeichnung ist nicht mehr auf dem Volume"
     },
     "shortcutActivation": {
       "title": "Verhalten der Tastenkombination",

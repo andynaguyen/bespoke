@@ -1073,6 +1073,7 @@ impl SharedCaptureTelemetry {
             on: None,
             pin: Some(number),
             laser: false,
+            shift_released_at: None,
             pts: vec![
                 (nx * SCALE as f32).round() as i32,
                 (ny * SCALE as f32).round() as i32,
@@ -1157,13 +1158,14 @@ impl SharedCaptureTelemetry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.finish_active_laser();
-        if let Some(ink) = self
+        if let Some(mut ink) = self
             .live_ink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             && ink.pts.len() >= 3
         {
+            ink.shift_released_at = Some(self.elapsed_ms());
             self.strokes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1302,6 +1304,7 @@ fn track_shift_ink(
             on: None,
             pin: None,
             laser: false,
+            shift_released_at: None,
             pts: Vec::new(),
         });
         let dt = t_ms.saturating_sub(stroke.t0) as i32;
@@ -1316,13 +1319,14 @@ fn track_shift_ink(
         }
     } else if !pure_shift && prev_shift_ink {
         telemetry.shift_held.store(false, Ordering::Release);
-        if let Some(stroke) = telemetry
+        if let Some(mut stroke) = telemetry
             .live_ink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             && is_real_ink(&stroke)
         {
+            stroke.shift_released_at = Some(telemetry.elapsed_ms());
             telemetry
                 .strokes
                 .lock()
@@ -1760,6 +1764,7 @@ mod tests {
             on: None,
             pin: None,
             laser: false,
+            shift_released_at: None,
             pts: pts.iter().flat_map(|&(x, y, t)| [x, y, t]).collect(),
         };
         let press = telemetry.elapsed_ms() + 50;
@@ -1778,6 +1783,11 @@ mod tests {
         // Letting go of ⇧ commits it as one stroke.
         let at = (200.0, 500.0);
         track_shift_ink(&telemetry, at, false, true);
+        assert!(
+            telemetry.strokes.lock().unwrap()[0]
+                .shift_released_at
+                .is_some()
+        );
 
         // Drawn long before the press still counts: the hold is a drawing.
         *telemetry.live_ink.lock().unwrap() = Some(ink(&[(s / 10, s / 10, 0), (s / 5, s / 10, 1)]));

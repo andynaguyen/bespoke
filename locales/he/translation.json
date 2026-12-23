@@ -942,7 +942,12 @@
       "showInFinder": "הצג ב-Finder",
       "copy": "העתק",
       "copied": "הועתק",
-      "copyFailed": "לא ניתן להעתיק את הלכידה"
+      "copyFailed": "לא ניתן להעתיק את הלכידה",
+      "exportVideo": "ייצא סרטון",
+      "exporting": "מייצא {{percent}}%",
+      "exported": "נשמר",
+      "exportFailed": "לא ניתן לייצא את הסרטון",
+      "exportUnavailable": "ההקלטה של לכידה זו כבר לא נמצאת בדיסק"
     },
     "shortcutActivation": {
       "title": "התנהגות קיצור הדרך",

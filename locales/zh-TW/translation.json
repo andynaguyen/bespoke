@@ -932,7 +932,12 @@
       "showInFinder": "在 Finder 中顯示",
       "copy": "複製",
       "copied": "已複製",
-      "copyFailed": "無法複製錄影"
+      "copyFailed": "無法複製錄影",
+      "exportVideo": "輸出影片",
+      "exporting": "正在輸出 {{percent}}%",
+      "exported": "已儲存",
+      "exportFailed": "無法輸出影片",
+      "exportUnavailable": "此錄影的影片檔已不在磁碟上"
     },
     "shortcutActivation": {
       "title": "快捷鍵行為",

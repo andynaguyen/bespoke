@@ -935,7 +935,12 @@
       "showInFinder": "Visa i Finder",
       "copy": "Kopiera",
       "copied": "Kopierad",
-      "copyFailed": "Det gick inte att kopiera inspelningen"
+      "copyFailed": "Det gick inte att kopiera inspelningen",
+      "exportVideo": "Exportera video",
+      "exporting": "Exporterar {{percent}} %",
+      "exported": "Sparad",
+      "exportFailed": "Det gick inte att exportera videon",
+      "exportUnavailable": "Videon för den här inspelningen finns inte längre på disken"
     },
     "shortcutActivation": {
       "title": "Genvägens beteende",

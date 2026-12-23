@@ -937,7 +937,12 @@
       "showInFinder": "Mostra al Finder",
       "copy": "Copia",
       "copied": "Copiat",
-      "copyFailed": "No s'ha pogut copiar la captura"
+      "copyFailed": "No s'ha pogut copiar la captura",
+      "exportVideo": "Exporta el vídeo",
+      "exporting": "S'exporta {{percent}}%",
+      "exported": "Desat",
+      "exportFailed": "No s'ha pogut exportar el vídeo",
+      "exportUnavailable": "L'enregistrament d'aquesta captura ja no és al disc"
     },
     "shortcutActivation": {
       "title": "Comportament de la drecera",

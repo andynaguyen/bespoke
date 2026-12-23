@@ -10,18 +10,17 @@ use gpui::{
 };
 use gpui_component::scroll::ScrollableElement;
 
-use crate::i18n::{t, t_count};
+use crate::i18n::{t, t_count, t_with};
 use crate::ui::clay::keycap;
 use crate::ui::components::{
-    Button, ButtonSize, ButtonVariant, KeyboardFocus, RowDirection, SegmentedControl, Typography,
-    icon,
+    Button, ButtonVariant, KeyboardFocus, RowDirection, SegmentedControl, Typography, icon,
 };
 use crate::ui::dates;
 use crate::ui::shell::Toolbar;
-use crate::ui::stores::SettingsStore;
+use crate::ui::stores::{Export, ExportStore, SettingsStore};
 use crate::ui::theme::{Alpha, palette, radius};
 
-const INSPECTOR_WIDTH: f32 = 320.;
+const INSPECTOR_WIDTH: f32 = 360.;
 const COLUMNS: usize = 3;
 
 fn empty_hint(cx: &App) -> impl IntoElement {
@@ -81,6 +80,7 @@ struct Item {
     rows: Vec<KeyframeRow>,
     sheet_aspect: f32,
     row_aspects: Vec<f32>,
+    exportable: bool,
 }
 
 impl Item {
@@ -98,6 +98,7 @@ impl Item {
             row_aspects: rows.iter().map(|row| png_aspect(&row.path)).collect(),
             sheet,
             rows,
+            exportable: crate::annotate::export::available(capture),
         }
     }
 
@@ -139,6 +140,8 @@ pub struct Captures {
 
 impl Captures {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        cx.observe(&ExportStore::global(cx), |_, _, cx| cx.notify())
+            .detach();
         let mut this = Self {
             items: None,
             open: None,
@@ -258,6 +261,39 @@ impl Captures {
         cx.notify();
     }
 
+    fn export_button(&self, item: &Item, cx: &mut Context<Self>) -> AnyElement {
+        let state = ExportStore::global(cx).read(cx).get(&item.dir);
+        let (dir, created_at_ms) = (item.dir.clone(), item.created_at_ms);
+        let label = match state {
+            Some(Export::Percent(percent)) => t_with(
+                "annotate.library.exporting",
+                &[("percent", &percent.to_string())],
+            ),
+            Some(Export::Done) => t("annotate.library.exported"),
+            Some(Export::Choosing) | None => t("annotate.library.exportVideo"),
+        };
+        let busy = matches!(state, Some(Export::Choosing | Export::Percent(_)));
+        let glyph = if state == Some(Export::Done) {
+            "check"
+        } else {
+            "download"
+        };
+        Button::new("capture-export")
+            .variant(ButtonVariant::Secondary)
+            .gap(px(6.))
+            .disabled(busy || !item.exportable)
+            .when(!item.exportable, |button| {
+                button.title(t("annotate.library.exportUnavailable"))
+            })
+            .on_click(move |_, _, cx| {
+                ExportStore::global(cx)
+                    .update(cx, |store, cx| store.start(dir.clone(), created_at_ms, cx));
+            })
+            .child(icon(glyph).size(px(14.)))
+            .child(label)
+            .into_any_element()
+    }
+
     pub fn toolbar(&self, cx: &mut Context<Self>) -> Option<Toolbar> {
         let item = self.open.as_ref()?;
         let back = cx.entity().downgrade();
@@ -319,16 +355,17 @@ impl Captures {
         let reveal_dir = item.dir.clone();
         let copy = cx.entity().downgrade();
         vec![
-            super::annotate::icon_button(
-                "capture-reveal",
-                "folder-open",
-                t("annotate.library.showInFinder"),
-            )
-            .size(ButtonSize::Md)
-            .on_click(move |_, _, _| {
-                let _ = crate::annotate::handoff::open_path(&reveal_dir);
-            })
-            .into_any_element(),
+            Button::new("capture-reveal")
+                .variant(ButtonVariant::Secondary)
+                .w(px(32.))
+                .px(px(0.))
+                .title(t("annotate.library.showInFinder"))
+                .on_click(move |_, _, _| {
+                    let _ = crate::annotate::handoff::open_path(&reveal_dir);
+                })
+                .child(icon("folder-open").size(px(14.)))
+                .into_any_element(),
+            self.export_button(item, cx),
             Button::new("capture-copy")
                 .gap(px(6.))
                 .on_click(move |_, _, cx| {

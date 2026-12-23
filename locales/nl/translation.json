@@ -935,7 +935,12 @@
       "showInFinder": "Toon in Finder",
       "copy": "Kopiëren",
       "copied": "Gekopieerd",
-      "copyFailed": "Kan opname niet kopiëren"
+      "copyFailed": "Kan opname niet kopiëren",
+      "exportVideo": "Exporteer video",
+      "exporting": "Exporteren {{percent}}%",
+      "exported": "Bewaard",
+      "exportFailed": "Kan video niet exporteren",
+      "exportUnavailable": "De video van deze opname staat niet meer op de schijf"
     },
     "shortcutActivation": {
       "title": "Gedrag van sneltoets",

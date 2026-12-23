@@ -937,7 +937,12 @@
       "showInFinder": "Afficher dans le Finder",
       "copy": "Copier",
       "copied": "Copié",
-      "copyFailed": "Impossible de copier la capture"
+      "copyFailed": "Impossible de copier la capture",
+      "exportVideo": "Exporter la vidéo",
+      "exporting": "Exportation {{percent}} %",
+      "exported": "Enregistrée",
+      "exportFailed": "Impossible d'exporter la vidéo",
+      "exportUnavailable": "L'enregistrement de cette capture n'est plus sur le disque"
     },
     "shortcutActivation": {
       "title": "Comportement du raccourci",

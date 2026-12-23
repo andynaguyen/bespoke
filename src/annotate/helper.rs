@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -146,7 +146,6 @@ pub struct SpeechModelLine {
 }
 
 pub fn install_speech_model(mut line: impl FnMut(SpeechModelLine)) -> Result<()> {
-    use std::io::BufRead;
     let mut child = Command::new(path()?)
         .args(["speech-model", "--install"])
         .stdin(Stdio::null())
@@ -155,10 +154,7 @@ pub fn install_speech_model(mut line: impl FnMut(SpeechModelLine)) -> Result<()>
         .spawn()
         .context("Could not start scrawl-helper")?;
     let stdout = child.stdout.take().context("No helper stdout")?;
-    for text in std::io::BufReader::new(stdout)
-        .lines()
-        .map_while(Result::ok)
-    {
+    for text in BufReader::new(stdout).lines().map_while(Result::ok) {
         if let Ok(parsed) = serde_json::from_str(&text) {
             line(parsed);
         }
@@ -172,6 +168,86 @@ pub fn install_speech_model(mut line: impl FnMut(SpeechModelLine)) -> Result<()>
         bail!("{}", message.trim());
     }
     Ok(())
+}
+
+pub struct VideoExport<'a> {
+    pub movie: &'a Path,
+    pub narration: Option<&'a Path>,
+    pub out: &'a Path,
+    pub video_offset_ms: u64,
+    pub frames: u64,
+    pub fps: u64,
+}
+
+/// Runs the export. `marks` gets the video's width and height, and writes one record per frame to
+/// the helper, in the format `swift/annotate-helper/Export.swift` describes. `progress` gets how
+/// many frames are encoded, which trails the records written: the pipe holds minutes of them.
+pub fn export_video(
+    export: &VideoExport,
+    marks: impl FnOnce(u32, u32, &mut dyn Write) -> Result<()> + Send,
+    mut progress: impl FnMut(u64),
+) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Size {
+        width: u32,
+        height: u32,
+    }
+    #[derive(Deserialize)]
+    struct Encoded {
+        encoded: u64,
+    }
+
+    let mut command = Command::new(path()?);
+    command
+        .arg("export-video")
+        .arg(export.movie)
+        .arg("--out")
+        .arg(export.out)
+        .args(["--offset-ms", &export.video_offset_ms.to_string()])
+        .args(["--frames", &export.frames.to_string()])
+        .args(["--fps", &export.fps.to_string()]);
+    if let Some(narration) = export.narration {
+        command.arg("--narration").arg(narration);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Could not start scrawl-helper")?;
+    let stdin = child.stdin.take().context("No helper stdin")?;
+    let stdout = child.stdout.take().context("No helper stdout")?;
+    let mut stderr = child.stderr.take().context("No helper stderr")?;
+
+    let mut lines = BufReader::new(stdout).lines().map_while(Result::ok);
+    let size = lines
+        .next()
+        .and_then(|line| serde_json::from_str::<Size>(&line).ok());
+    std::thread::scope(|scope| {
+        let message = scope.spawn(move || {
+            let mut message = String::new();
+            let _ = stderr.read_to_string(&mut message);
+            message
+        });
+        let sent = scope.spawn(move || {
+            let mut pipe = BufWriter::new(stdin);
+            let Size { width, height } = size.context("scrawl-helper sent no video size")?;
+            marks(width, height, &mut pipe)?;
+            pipe.flush().context("scrawl-helper stopped reading marks")
+        });
+        for line in lines {
+            if let Ok(Encoded { encoded }) = serde_json::from_str(&line) {
+                progress(encoded);
+            }
+        }
+        let status = child.wait()?;
+        if !status.success() {
+            let message = message.join().unwrap_or_default();
+            bail!("scrawl-helper failed ({status}): {}", message.trim());
+        }
+        sent.join()
+            .map_err(|_| anyhow::anyhow!("Drawing the marks panicked"))?
+    })
 }
 
 #[derive(Deserialize)]

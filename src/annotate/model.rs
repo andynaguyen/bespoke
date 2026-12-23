@@ -169,6 +169,8 @@ pub struct Stroke {
     pub pin: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laser: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shift_released_at: Option<u64>,
     pub pts: Vec<i32>,
 }
 

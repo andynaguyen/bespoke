@@ -152,6 +152,7 @@ fn set_menus(cx: &mut App) {
 pub fn init_stores(cx: &mut App) {
     stores::SettingsStore::init(cx);
     stores::ModelStore::init(cx);
+    stores::ExportStore::init(cx);
 }
 
 pub fn main_window(cx: &App) -> Option<WindowHandle<Root>> {

@@ -935,7 +935,12 @@
       "showInFinder": "Показване във Finder",
       "copy": "Копиране",
       "copied": "Копирано",
-      "copyFailed": "Записът не можа да се копира"
+      "copyFailed": "Записът не можа да се копира",
+      "exportVideo": "Експорт на видео",
+      "exporting": "Експорт {{percent}}%",
+      "exported": "Запазено",
+      "exportFailed": "Видеото не можа да се експортира",
+      "exportUnavailable": "Видеото на този запис вече не е на диска"
     },
     "shortcutActivation": {
       "title": "Поведение на клавишната комбинация",

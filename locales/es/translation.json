@@ -937,7 +937,12 @@
       "showInFinder": "Mostrar en el Finder",
       "copy": "Copiar",
       "copied": "Copiado",
-      "copyFailed": "No se pudo copiar la captura"
+      "copyFailed": "No se pudo copiar la captura",
+      "exportVideo": "Exportar vídeo",
+      "exporting": "Exportando {{percent}} %",
+      "exported": "Guardado",
+      "exportFailed": "No se pudo exportar el vídeo",
+      "exportUnavailable": "La grabación de esta captura ya no está en el disco"
     },
     "shortcutActivation": {
       "title": "Comportamiento del atajo",

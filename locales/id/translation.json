@@ -932,7 +932,12 @@
       "showInFinder": "Tampilkan di Finder",
       "copy": "Salin",
       "copied": "Disalin",
-      "copyFailed": "Tidak dapat menyalin tangkapan"
+      "copyFailed": "Tidak dapat menyalin tangkapan",
+      "exportVideo": "Ekspor Video",
+      "exporting": "Mengekspor {{percent}}%",
+      "exported": "Disimpan",
+      "exportFailed": "Tidak dapat mengekspor video",
+      "exportUnavailable": "Rekaman tangkapan ini sudah tidak ada di disk"
     },
     "shortcutActivation": {
       "title": "Perilaku Pintasan",

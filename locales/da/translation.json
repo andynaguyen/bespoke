@@ -935,7 +935,12 @@
       "showInFinder": "Vis i Finder",
       "copy": "Kopiér",
       "copied": "Kopieret",
-      "copyFailed": "Kunne ikke kopiere optagelsen"
+      "copyFailed": "Kunne ikke kopiere optagelsen",
+      "exportVideo": "Eksporter video",
+      "exporting": "Eksporterer {{percent}} %",
+      "exported": "Gemt",
+      "exportFailed": "Kunne ikke eksportere videoen",
+      "exportUnavailable": "Videoen til denne optagelse er ikke længere på disken"
     },
     "shortcutActivation": {
       "title": "Genvejens adfærd",

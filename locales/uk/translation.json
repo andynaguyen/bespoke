@@ -946,7 +946,12 @@
       "showInFinder": "Показати у Finder",
       "copy": "Копіювати",
       "copied": "Скопійовано",
-      "copyFailed": "Не вдалося скопіювати запис"
+      "copyFailed": "Не вдалося скопіювати запис",
+      "exportVideo": "Експорт відео",
+      "exporting": "Експорт {{percent}}%",
+      "exported": "Збережено",
+      "exportFailed": "Не вдалося експортувати відео",
+      "exportUnavailable": "Відео цього запису більше немає на диску"
     },
     "shortcutActivation": {
       "title": "Поведінка комбінації клавіш",

@@ -935,7 +935,12 @@
       "showInFinder": "Finder'da Göster",
       "copy": "Kopyala",
       "copied": "Kopyalandı",
-      "copyFailed": "Yakalama kopyalanamadı"
+      "copyFailed": "Yakalama kopyalanamadı",
+      "exportVideo": "Videoyu Dışa Aktar",
+      "exporting": "Aktarılıyor %{{percent}}",
+      "exported": "Kaydedildi",
+      "exportFailed": "Video dışa aktarılamadı",
+      "exportUnavailable": "Bu yakalamanın kaydı artık diskte değil"
     },
     "shortcutActivation": {
       "title": "Kısayol davranışı",

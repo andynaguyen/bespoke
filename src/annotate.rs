@@ -5,6 +5,7 @@ pub mod capsule;
 mod capsule_link;
 pub mod capture;
 pub mod coordinator;
+pub mod export;
 pub mod handoff;
 pub mod helper;
 mod hold;

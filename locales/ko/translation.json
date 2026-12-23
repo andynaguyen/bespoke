@@ -932,7 +932,12 @@
       "showInFinder": "Finder에서 보기",
       "copy": "복사",
       "copied": "복사됨",
-      "copyFailed": "캡처를 복사할 수 없습니다"
+      "copyFailed": "캡처를 복사할 수 없습니다",
+      "exportVideo": "비디오 내보내기",
+      "exporting": "내보내는 중 {{percent}}%",
+      "exported": "저장됨",
+      "exportFailed": "비디오를 내보낼 수 없습니다",
+      "exportUnavailable": "이 캡처의 녹화본이 더 이상 디스크에 없습니다"
     },
     "shortcutActivation": {
       "title": "단축키 동작",

@@ -946,7 +946,12 @@
       "showInFinder": "Pokaż w Finderze",
       "copy": "Kopiuj",
       "copied": "Skopiowano",
-      "copyFailed": "Nie udało się skopiować nagrania"
+      "copyFailed": "Nie udało się skopiować nagrania",
+      "exportVideo": "Eksportuj wideo",
+      "exporting": "Eksport {{percent}}%",
+      "exported": "Zapisano",
+      "exportFailed": "Nie udało się wyeksportować wideo",
+      "exportUnavailable": "Wideo z tego nagrania nie ma już na dysku"
     },
     "shortcutActivation": {
       "title": "Zachowanie skrótu",

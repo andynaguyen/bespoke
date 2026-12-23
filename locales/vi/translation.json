@@ -932,7 +932,12 @@
       "showInFinder": "Hiển thị trong Finder",
       "copy": "Sao chép",
       "copied": "Đã sao chép",
-      "copyFailed": "Không thể sao chép bản ghi hình"
+      "copyFailed": "Không thể sao chép bản ghi hình",
+      "exportVideo": "Xuất video",
+      "exporting": "Đang xuất {{percent}}%",
+      "exported": "Đã lưu",
+      "exportFailed": "Không thể xuất video",
+      "exportUnavailable": "Video của bản ghi hình này không còn trên ổ đĩa"
     },
     "shortcutActivation": {
       "title": "Hành vi phím tắt",

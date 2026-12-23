@@ -935,7 +935,12 @@
       "showInFinder": "Finder में दिखाएं",
       "copy": "कॉपी करें",
       "copied": "कॉपी हो गया",
-      "copyFailed": "कैप्चर कॉपी नहीं हो सका"
+      "copyFailed": "कैप्चर कॉपी नहीं हो सका",
+      "exportVideo": "वीडियो एक्सपोर्ट करें",
+      "exporting": "एक्सपोर्ट हो रहा है {{percent}}%",
+      "exported": "सेव हो गया",
+      "exportFailed": "वीडियो एक्सपोर्ट नहीं हो सका",
+      "exportUnavailable": "इस कैप्चर की रिकॉर्डिंग अब डिस्क पर नहीं है"
     },
     "shortcutActivation": {
       "title": "शॉर्टकट का व्यवहार",

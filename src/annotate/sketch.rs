@@ -721,6 +721,17 @@ pub fn pin_pulse(age_ms: u64) -> Option<(f32, f32)> {
     Some((4.0 + 10.0 * grow, 0.55 * (1.0 - p) * (1.0 - p)))
 }
 
+const INK_HOLD_MS: u64 = 650;
+const INK_FADE_MS: u64 = 650;
+
+pub fn ink_opacity(age_ms: u64) -> Option<f32> {
+    if age_ms >= INK_HOLD_MS + INK_FADE_MS {
+        return None;
+    }
+    let faded = age_ms.saturating_sub(INK_HOLD_MS) as f32 / INK_FADE_MS as f32;
+    Some((1.0 - faded) * (1.0 - faded))
+}
+
 /// Extracts the active `[now_ms - tail_ms, now_ms]` window of a timed laser stroke,
 /// linearly interpolating the exact tail cutoff point at `t_cutoff` so the tail
 /// glides continuously along the path at 120Hz instead of snapping vertex-by-vertex.
@@ -1225,6 +1236,7 @@ mod tests {
             on: None,
             pin: None,
             laser: false,
+            shift_released_at: None,
             pts: points
                 .iter()
                 .flat_map(|p| {

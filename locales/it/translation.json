@@ -937,7 +937,12 @@
       "showInFinder": "Mostra nel Finder",
       "copy": "Copia",
       "copied": "Copiata",
-      "copyFailed": "Impossibile copiare l'acquisizione"
+      "copyFailed": "Impossibile copiare l'acquisizione",
+      "exportVideo": "Esporta video",
+      "exporting": "Esportazione {{percent}}%",
+      "exported": "Salvato",
+      "exportFailed": "Impossibile esportare il video",
+      "exportUnavailable": "La registrazione di questa acquisizione non è più sul disco"
     },
     "shortcutActivation": {
       "title": "Comportamento della scorciatoia",

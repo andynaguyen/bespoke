@@ -322,6 +322,18 @@ impl Capture {
             .and_then(|(_, path)| Self::load(&path).ok())
     }
 
+    pub(crate) fn bundle(&self) -> &CaptureBundle {
+        &self.bundle
+    }
+
+    pub(crate) fn movie(&self) -> Option<PathBuf> {
+        self.file(self.bundle.video.as_deref()?).ok()
+    }
+
+    pub(crate) fn narration(&self) -> Option<PathBuf> {
+        self.file(self.bundle.audio.as_deref()?).ok()
+    }
+
     pub fn note(&self) -> Option<&str> {
         self.bundle
             .note

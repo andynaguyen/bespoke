@@ -932,7 +932,12 @@
       "showInFinder": "Finder に表示",
       "copy": "コピー",
       "copied": "コピーしました",
-      "copyFailed": "キャプチャをコピーできませんでした"
+      "copyFailed": "キャプチャをコピーできませんでした",
+      "exportVideo": "ビデオを書き出す",
+      "exporting": "書き出し中 {{percent}}%",
+      "exported": "保存しました",
+      "exportFailed": "ビデオを書き出せませんでした",
+      "exportUnavailable": "このキャプチャの録画はディスクに残っていません"
     },
     "shortcutActivation": {
       "title": "ショートカットの動作",

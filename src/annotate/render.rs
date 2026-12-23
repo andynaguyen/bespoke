@@ -274,6 +274,39 @@ pub fn render_annotated_keyframe(
     frame
 }
 
+const UNSCALED_LONG_EDGE: f32 = 1280.0;
+const UNSCALED_SHORT_EDGE: f32 = 800.0;
+
+pub const PIN_RADIUS: f32 = 13.0;
+pub const PIN_BORDER: f32 = 2.5;
+pub const MAX_PIN_SCALE: f32 = 2.5;
+
+pub fn mark_scale(w: f32, h: f32) -> f32 {
+    (w.min(h) / UNSCALED_SHORT_EDGE)
+        .max(w.max(h) / UNSCALED_LONG_EDGE)
+        .clamp(1.0, 2.0)
+}
+
+pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>, alpha: f32) {
+    let Some(&first) = points_px.first() else {
+        return;
+    };
+    let (w, h) = (frame.width as f32, frame.height as f32);
+    if let Some(number) = pin {
+        let scale = (w.max(h) / UNSCALED_LONG_EDGE).clamp(0.75, MAX_PIN_SCALE);
+        draw_pin(frame, first, number, scale, alpha);
+        return;
+    }
+    let outline = freehand_outline(
+        points_px,
+        &FreehandOptions {
+            size: (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h),
+            ..Default::default()
+        },
+    );
+    polygon(frame, &outline, opacity(RED, alpha));
+}
+
 pub fn annotate_keyframe_marks_in_place(
     frame: &mut RgbaFrame,
     keyframe: &Keyframe,
@@ -287,8 +320,7 @@ pub fn annotate_keyframe_marks_in_place(
     if w == 0.0 || h == 0.0 {
         return;
     }
-    let k = (w.min(h) / 800.0).max(w.max(h) / 1280.0).clamp(1.0, 2.0);
-    let size = (w.min(h) * 0.0065).clamp(4.2, 6.0) * k;
+    let k = mark_scale(w, h);
     let shown = crate::annotate::sketch::marks_on(keyframe, marks);
     for (index, stroke) in strokes.iter().enumerate() {
         if stroke.laser {
@@ -308,29 +340,10 @@ pub fn annotate_keyframe_marks_in_place(
             .filter(|&(_, _, t)| belongs || t <= keyframe.t)
             .map(|(x, y, _)| [x * w, y * h])
             .collect();
-        if let Some(number) = stroke.pin {
-            if let Some(&point) = points.first() {
-                draw_pin(
-                    frame,
-                    point,
-                    number,
-                    (w.max(h) / 1280.0).clamp(0.75, 2.5),
-                    1.0,
-                );
-            }
-        } else if !points.is_empty() {
-            let outline = freehand_outline(
-                &points,
-                &FreehandOptions {
-                    size,
-                    ..Default::default()
-                },
-            );
-            polygon(frame, &outline, RED);
-        }
+        draw_ink(frame, &points, stroke.pin, 1.0);
     }
     for stroke in strokes.iter().filter(|s| s.laser) {
-        draw_laser(frame, stroke, keyframe.t);
+        draw_laser(frame, stroke, keyframe.t, 1.0);
     }
     let click = events
         .iter()
@@ -350,7 +363,7 @@ pub fn annotate_keyframe_marks_in_place(
         let show_ripple = keyframe.reason == KeyframeReason::Click
             || (click.is_some() && keyframe.reason != KeyframeReason::Laser);
         if show_ripple {
-            draw_click_ripple(frame, [cx * w, cy * h], k);
+            draw_click_ripple(frame, [cx * w, cy * h], k, 1.0);
         }
     }
 
@@ -448,8 +461,13 @@ const CHIP_INK: Color = [16, 17, 20, 255];
 
 fn draw_pin(frame: &mut RgbaFrame, point: [f32; 2], number: u32, scale: f32, alpha: f32) {
     let label = number.to_string();
-    let radius = 13.0 * scale;
-    circle(frame, point, radius + 2.5 * scale, opacity(WHITE, alpha));
+    let radius = PIN_RADIUS * scale;
+    circle(
+        frame,
+        point,
+        radius + PIN_BORDER * scale,
+        opacity(WHITE, alpha),
+    );
     circle(frame, point, radius, opacity(RED, alpha));
     let mut size = 16.0 * scale;
     let width = text_width(&label, size, true);
@@ -468,7 +486,7 @@ fn draw_pin(frame: &mut RgbaFrame, point: [f32; 2], number: u32, scale: f32, alp
     );
 }
 
-fn draw_laser(frame: &mut RgbaFrame, stroke: &Stroke, time: u64) {
+pub fn draw_laser(frame: &mut RgbaFrame, stroke: &Stroke, time: u64, scale: f32) {
     let fw = frame.width as f32;
     let fh = frame.height as f32;
     let raw_points = slice_laser_window(&stroke.timed_points(), time, LASER_MS, |x, y| {
@@ -488,15 +506,15 @@ fn draw_laser(frame: &mut RgbaFrame, stroke: &Stroke, time: u64) {
             circle(
                 frame,
                 points[0].0,
-                radius,
+                radius * scale,
                 opacity(color, alpha * points[0].1.powf(power)),
             );
         }
         for pair in points.windows(2) {
             let (a, fa) = pair[0];
             let (b, fb) = pair[1];
-            let w0 = radius * fa.powf(0.70);
-            let w1 = radius * fb.powf(0.70);
+            let w0 = radius * scale * fa.powf(0.70);
+            let w1 = radius * scale * fb.powf(0.70);
             let seg_alpha = alpha * ((fa + fb) * 0.5).powf(power);
             line(frame, a, b, w0, w1, opacity(color, seg_alpha));
         }
@@ -510,7 +528,7 @@ fn draw_laser(frame: &mut RgbaFrame, stroke: &Stroke, time: u64) {
             (3.0, 0.88 * tip_age, RED),
             (1.5, tip_age, WHITE),
         ] {
-            circle(frame, tip, r, opacity(col, a));
+            circle(frame, tip, r * scale, opacity(col, a));
         }
     }
 }
@@ -519,12 +537,14 @@ const CLICK_BLUE: Color = [0, 136, 255, 255];
 
 /// Where a click landed, without hiding what's under it: a thin translucent ring with a hairline
 /// white edge (so it reads on dark and on blue) and a small centre dot. No fill.
-fn draw_click_ripple(frame: &mut RgbaFrame, p: [f32; 2], k: f32) {
+pub fn draw_click_ripple(frame: &mut RgbaFrame, p: [f32; 2], k: f32, alpha: f32) {
     let r = 9.0 * k;
-    ring(frame, p, r + 1.1 * k, 0.9 * k, opacity(WHITE, 0.4));
-    ring(frame, p, r, 1.3 * k, opacity(CLICK_BLUE, 0.8));
-    circle(frame, p, 2.0 * k, opacity(WHITE, 0.5));
-    circle(frame, p, 1.3 * k, opacity(CLICK_BLUE, 0.9));
+    let white = |a: f32| opacity(WHITE, a * alpha);
+    let blue = |a: f32| opacity(CLICK_BLUE, a * alpha);
+    ring(frame, p, r + 1.1 * k, 0.9 * k, white(0.4));
+    ring(frame, p, r, 1.3 * k, blue(0.8));
+    circle(frame, p, 2.0 * k, white(0.5));
+    circle(frame, p, 1.3 * k, blue(0.9));
 }
 
 pub fn render_contact_sheet(
@@ -1619,6 +1639,7 @@ mod tests {
             on: None,
             pin: None,
             laser: false,
+            shift_released_at: None,
             pts: vec![1500, 6000, 0, 5000, 6000, 200, 8500, 6000, 400],
         };
         let result =
@@ -1662,6 +1683,7 @@ mod tests {
             on: None,
             pin: None,
             laser: false,
+            shift_released_at: None,
             pts: vec![1500, y, 0, 5000, y, 100, 8500, y, 200],
         };
         let strokes = [stroke(6000), stroke(7500), stroke(9000)];

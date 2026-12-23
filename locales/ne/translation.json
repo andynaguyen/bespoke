@@ -935,7 +935,12 @@
       "showInFinder": "Finder मा देखाउनुहोस्",
       "copy": "कपी गर्नुहोस्",
       "copied": "कपी भयो",
-      "copyFailed": "क्याप्चर कपी गर्न सकिएन"
+      "copyFailed": "क्याप्चर कपी गर्न सकिएन",
+      "exportVideo": "भिडियो निर्यात",
+      "exporting": "निर्यात हुँदै {{percent}}%",
+      "exported": "सेभ भयो",
+      "exportFailed": "भिडियो निर्यात गर्न सकिएन",
+      "exportUnavailable": "यो क्याप्चरको रेकर्डिङ अब डिस्कमा छैन"
     },
     "shortcutActivation": {
       "title": "सर्टकटको व्यवहार",

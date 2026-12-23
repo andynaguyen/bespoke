@@ -932,7 +932,12 @@
       "showInFinder": "在访达中显示",
       "copy": "复制",
       "copied": "已复制",
-      "copyFailed": "无法复制录屏"
+      "copyFailed": "无法复制录屏",
+      "exportVideo": "导出视频",
+      "exporting": "正在导出 {{percent}}%",
+      "exported": "已存储",
+      "exportFailed": "无法导出视频",
+      "exportUnavailable": "此录屏的视频文件已不在磁盘上"
     },
     "shortcutActivation": {
       "title": "快捷键行为",

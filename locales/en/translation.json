@@ -1006,7 +1006,12 @@
       "showInFinder": "Show in Finder",
       "copy": "Copy",
       "copied": "Copied",
-      "copyFailed": "Couldn't copy the capture"
+      "copyFailed": "Couldn't copy the capture",
+      "exportVideo": "Export Video",
+      "exporting": "Exporting {{percent}}%",
+      "exported": "Saved",
+      "exportFailed": "Couldn't export the video",
+      "exportUnavailable": "This capture's recording is no longer on disk"
     },
     "shortcutActivation": {
       "title": "Shortcut Behavior",

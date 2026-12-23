@@ -22,7 +22,7 @@ use objc2_quartz_core::CALayer;
 
 use crate::annotate::capture::SharedCaptureTelemetry;
 use crate::annotate::sketch::{
-    pin_pulse, slice_laser_window, smooth_ink_points, smooth_laser_points,
+    ink_opacity, pin_pulse, slice_laser_window, smooth_ink_points, smooth_laser_points,
 };
 
 const TAIL_DURATION_SEC: f32 = 0.42;
@@ -478,14 +478,9 @@ impl SharedMetalOverlay {
                 let fade_alpha = if *is_live {
                     1.0
                 } else {
-                    let age_ms = now_ms.saturating_sub(stroke.t1);
-                    if age_ms >= 1_300 {
-                        continue;
-                    } else if age_ms <= 650 {
-                        1.0
-                    } else {
-                        let t = ((age_ms - 650) as f32 / 650.0).clamp(0.0, 1.0);
-                        (1.0 - t) * (1.0 - t)
+                    match ink_opacity(now_ms.saturating_sub(stroke.t1)) {
+                        Some(alpha) => alpha,
+                        None => continue,
                     }
                 };
                 let pts: Vec<[f32; 2]> = stroke
