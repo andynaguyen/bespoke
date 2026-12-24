@@ -910,7 +910,7 @@ pub fn get_default_settings() -> AppSettings {
         vad_backend: VadBackend::default(),
         overlay_style: default_overlay_style(),
         annotate_mcp_reach: McpReach::Off,
-        annotate_prepare_videos: false,
+        annotate_prepare_videos: true,
     }
 }
 

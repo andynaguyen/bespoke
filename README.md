@@ -66,7 +66,7 @@ Annotate is [Scrawl](https://github.com/kitlangton/scrawl) inside Bespoke. It re
 - Tap `⌥⇧S` to record the screen under the pointer while you talk. Hold `⇧` and move the pointer to draw. Tap `⌥⇧S` again to finish.
 - Hold `⌥⇧S` to pick an area, a window or the screen instead.
 - `⌥⇧V` pastes the capture's contact sheet and `summary.md` into the app in front.
-- **Export Video**, on an open capture, saves one MP4 with your voice as its sound and your marks drawn on the picture. It needs the capture's recording, which Bespoke deletes after 7 days by default. To export in about a second, turn on **Prepare Videos While Recording** in Settings > Annotate > History. A 1440p capture then uses up to about 70 MB more per minute, and less when the screen is still.
+- **Export Video**, on an open capture, saves one MP4 with your voice as its sound and your marks drawn on the picture. It needs the capture's recording, which Bespoke deletes after 7 days by default. Exporting takes about a second, because Bespoke encodes the video while you record. A 1440p capture uses up to about 70 MB more per minute for this, and less when the screen is still. To save the space and the encoding work, turn off **Prepare Videos While Recording** in Settings > Annotate > History. Exports then take longer.
 
 The Annotate page holds both shortcuts, the microphone, and how long Bespoke keeps captures. The MCP page turns on Agent Access, an MCP server that lets Claude Code and Codex read your captures, and shows the setup to copy.
 
