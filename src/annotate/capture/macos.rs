@@ -20,6 +20,7 @@ use super::{
     ShortcutConfig, annotate_log, capture_size, clean_label, pick_display, poll_clicks,
     track_shift_ink,
 };
+use crate::annotate::live_video::LatestFrame;
 use crate::annotate::model::{CaptureMode, InteractionEvent, RgbaFrame, TargetInfo};
 
 pub const MAX_CAPTURE_SCALE: f64 = 2.0;
@@ -694,6 +695,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<PathBuf> {
         urgent: thread_urgent,
         frames: thread_frames,
         video_offset_ms: thread_offset,
+        live_frames,
     } = sampler;
     let initial_excluded = excluded_window_ids
         .lock()
@@ -705,6 +707,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<PathBuf> {
         &initial_excluded,
         started_at,
         &thread_offset,
+        live_frames,
     );
     let shot_edge = if recording.is_some() {
         CANDIDATE_EDGE
@@ -997,6 +1000,7 @@ fn setup_sck_capture(
     excluded_window_ids: &[u32],
     started_at: Instant,
     video_offset_ms: &AtomicU64,
+    live_frames: Option<Arc<LatestFrame>>,
 ) -> (Option<SckRecording>, Option<SCContentFilter>) {
     let Some((filter, config)) = build_sck_filter_and_config(target, excluded_window_ids) else {
         return (None, None);
@@ -1018,7 +1022,14 @@ fn setup_sck_capture(
             // While a frame handler is attached, detaching the recording output never stops
             // the stream on its own (`SckRecording::finish`).
             && stream
-                .add_output_handler(|_: CMSampleBuffer, _| {}, SCStreamOutputType::Screen)
+                .add_output_handler(
+                    move |sample: CMSampleBuffer, _| {
+                        if let Some(frames) = &live_frames {
+                            frames.receive(&sample);
+                        }
+                    },
+                    SCStreamOutputType::Screen,
+                )
                 .is_ok()
             && stream.add_recording_output(&rec_output).is_ok()
     {
@@ -1676,6 +1687,7 @@ mod tests {
             &[],
             Instant::now(),
             &AtomicU64::new(0),
+            None,
         ) else {
             panic!("could not start recording (is Screen Recording granted?)");
         };

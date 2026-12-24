@@ -457,6 +457,7 @@ pub struct AppSettings {
     pub vad_backend: VadBackend,
     pub overlay_style: OverlayStyle,
     pub annotate_mcp_reach: McpReach,
+    pub annotate_prepare_videos: bool,
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 2;
@@ -909,6 +910,7 @@ pub fn get_default_settings() -> AppSettings {
         vad_backend: VadBackend::default(),
         overlay_style: default_overlay_style(),
         annotate_mcp_reach: McpReach::Off,
+        annotate_prepare_videos: false,
     }
 }
 

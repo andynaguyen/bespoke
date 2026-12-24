@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use chrono::{Local, TimeZone};
 use objc2_foundation::{NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask, NSURL};
 
+use crate::annotate::capture::annotate_log;
 use crate::annotate::handoff::Capture;
 use crate::annotate::helper::{self, VideoExport};
 use crate::annotate::model::{CaptureBundle, InteractionEvent, LASER_MS, RgbaFrame, Stroke};
@@ -13,7 +14,7 @@ use crate::annotate::render::{
 };
 use crate::annotate::{retention, sketch};
 
-const FPS: u64 = 30;
+pub const FPS: u64 = 30;
 
 const CLICK_HOLD_MS: u64 = 250;
 const CLICK_FADE_MS: u64 = 350;
@@ -41,7 +42,7 @@ pub fn suggested_name(created_at_ms: u64) -> String {
 /// Writes the capture in `dir` to `out` as an MP4 and returns where it went, which has `.mp4`
 /// added when `out` lacks it. Calls `progress` with each new percentage. An export that fails
 /// leaves nothing at `out`, nor replaces what was there.
-pub fn export_video(dir: &Path, out: &Path, mut progress: impl FnMut(u8)) -> Result<PathBuf> {
+pub fn export_video(dir: &Path, out: &Path, progress: impl FnMut(u8)) -> Result<PathBuf> {
     let _claim = retention::claim(dir).context("The capture is being deleted or exported")?;
     let capture = Capture::load(dir)?;
     let movie = capture
@@ -58,24 +59,56 @@ pub fn export_video(dir: &Path, out: &Path, mut progress: impl FnMut(u8)) -> Res
 
     let staging = Staging::for_file(out)?;
     let staged = staging.0.join("export.mp4");
+    let copied = capture.marked_video().is_some_and(|marked| {
+        helper::copy_video(&marked, narration.as_deref(), &staged, length_ms)
+            .inspect_err(|error| annotate_log(format!("Rendering the export instead: {error:#}")))
+            .is_ok()
+    });
+    if !copied {
+        let _ = std::fs::remove_file(&staged);
+        render_video(
+            &movie,
+            narration.as_deref(),
+            &staged,
+            bundle,
+            frames,
+            progress,
+        )?;
+    }
+    let out = movie_path(out);
+    std::fs::rename(&staged, &out).with_context(|| format!("Could not write {}", out.display()))?;
+    Ok(out)
+}
+
+/// Draws the marks on the recording at `movie` and encodes the result to `out`.
+fn render_video(
+    movie: &Path,
+    narration: Option<&Path>,
+    out: &Path,
+    bundle: &CaptureBundle,
+    frames: u64,
+    mut progress: impl FnMut(u8),
+) -> Result<()> {
+    let clicks: Vec<Click> = bundle.events.iter().filter_map(Click::of).collect();
+    let marks = Marks {
+        strokes: &bundle.strokes,
+        clicks: &clicks,
+    };
     helper::export_video(
         &VideoExport {
-            movie: &movie,
-            narration: narration.as_deref(),
-            out: &staged,
+            movie,
+            narration,
+            out,
             video_offset_ms: bundle.video_offset_ms,
             frames,
             fps: FPS,
         },
         |width, height, pipe| {
-            let mut painter = Painter::new(bundle, width, height);
-            (0..frames).try_for_each(|frame| painter.write(frame * 1_000 / FPS, pipe))
+            let mut painter = Painter::new(width, height);
+            (0..frames).try_for_each(|frame| painter.write(marks, frame * 1_000 / FPS, pipe))
         },
         |encoded| progress((encoded * 100 / frames).min(99) as u8),
-    )?;
-    let out = movie_path(out);
-    std::fs::rename(&staged, &out).with_context(|| format!("Could not write {}", out.display()))?;
-    Ok(out)
+    )
 }
 
 /// A private folder on the disk `out` is on, so the finished movie replaces `out` in one rename.
@@ -131,6 +164,39 @@ fn wav_ms(path: &Path) -> Option<u64> {
     Some(u64::from(reader.duration()) * 1_000 / rate)
 }
 
+/// A click, at a fraction of the captured area.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Click {
+    pub t: u64,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Click {
+    pub fn of(event: &InteractionEvent) -> Option<Self> {
+        match *event {
+            InteractionEvent::Click { t, x, y, .. } => Some(Self { t, x, y }),
+            _ => None,
+        }
+    }
+}
+
+/// What a video shows on top of the recording.
+#[derive(Clone, Copy)]
+pub struct Marks<'a> {
+    pub strokes: &'a [Stroke],
+    pub clicks: &'a [Click],
+}
+
+/// The part of a frame its marks cover, as premultiplied RGBA.
+pub struct Patch<'a> {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+}
+
 #[derive(Debug, PartialEq)]
 struct ShownInk {
     stroke_index: usize,
@@ -146,7 +212,7 @@ struct ShownLaser {
 
 #[derive(Debug, PartialEq)]
 struct ShownClick {
-    event_index: usize,
+    click_index: usize,
     opacity: u8,
 }
 
@@ -158,9 +224,9 @@ struct Moment {
 }
 
 impl Moment {
-    fn at(bundle: &CaptureBundle, now: u64) -> Self {
+    fn at(marks: Marks, now: u64) -> Self {
         let mut moment = Self::default();
-        for (stroke_index, stroke) in bundle.strokes.iter().enumerate() {
+        for (stroke_index, stroke) in marks.strokes.iter().enumerate() {
             if stroke.t0 > now {
                 continue;
             }
@@ -182,14 +248,13 @@ impl Moment {
                 });
             }
         }
-        for (event_index, event) in bundle.events.iter().enumerate() {
-            if let InteractionEvent::Click { t, .. } = event
-                && let Some(age) = now.checked_sub(*t)
+        for (click_index, click) in marks.clicks.iter().enumerate() {
+            if let Some(age) = now.checked_sub(click.t)
                 && age < CLICK_HOLD_MS + CLICK_FADE_MS
             {
                 let faded = age.saturating_sub(CLICK_HOLD_MS) as f32 / CLICK_FADE_MS as f32;
                 moment.clicks.push(ShownClick {
-                    event_index,
+                    click_index,
                     opacity: to_byte(1.0 - faded),
                 });
             }
@@ -225,49 +290,63 @@ struct Area {
     bottom: u32,
 }
 
-struct Painter<'a> {
-    bundle: &'a CaptureBundle,
+/// Draws the marks as they show at a time, and only when that differs from the time before.
+pub struct Painter {
     canvas: RgbaFrame,
     shown: Moment,
+    area: Option<Area>,
     patch: Vec<u8>,
 }
 
-impl<'a> Painter<'a> {
-    fn new(bundle: &'a CaptureBundle, width: u32, height: u32) -> Self {
+impl Painter {
+    pub fn new(width: u32, height: u32) -> Self {
         let size = width as usize * height as usize * 4;
         Self {
-            bundle,
             canvas: RgbaFrame::new(0, width, height, vec![0; size]),
             shown: Moment::default(),
+            area: None,
             patch: Vec::new(),
         }
     }
 
-    fn write(&mut self, now: u64, pipe: &mut dyn Write) -> Result<()> {
-        let moment = Moment::at(self.bundle, now);
+    /// Draws `marks` as they show at `now`. Returns whether they look different than last time.
+    pub fn update(&mut self, marks: Marks, now: u64) -> bool {
+        let moment = Moment::at(marks, now);
         if moment == self.shown {
+            return false;
+        }
+        self.area = self.paint(marks, &moment);
+        self.shown = moment;
+        if let Some(area) = self.area {
+            self.cut_premultiplied_patch(area);
+        }
+        true
+    }
+
+    /// The marks last drawn, or `None` when none show.
+    pub fn patch(&self) -> Option<Patch<'_>> {
+        self.area.map(|area| Patch {
+            x: area.left,
+            y: area.top,
+            width: area.right - area.left,
+            height: area.bottom - area.top,
+            rgba: &self.patch,
+        })
+    }
+
+    fn write(&mut self, marks: Marks, now: u64, pipe: &mut dyn Write) -> Result<()> {
+        if !self.update(marks, now) {
             return write_header(pipe, SAME_MARKS);
         }
-        let area = self.paint(&moment);
-        self.shown = moment;
-        let Some(area) = area else {
+        let Some(patch) = self.patch() else {
             return write_header(pipe, CLEAR_MARKS);
         };
-        self.cut_premultiplied_patch(area);
-        write_header(
-            pipe,
-            [
-                area.left,
-                area.top,
-                area.right - area.left,
-                area.bottom - area.top,
-            ],
-        )?;
-        pipe.write_all(&self.patch)?;
+        write_header(pipe, [patch.x, patch.y, patch.width, patch.height])?;
+        pipe.write_all(patch.rgba)?;
         Ok(())
     }
 
-    fn paint(&mut self, moment: &Moment) -> Option<Area> {
+    fn paint(&mut self, marks: Marks, moment: &Moment) -> Option<Area> {
         if moment.is_empty() {
             return None;
         }
@@ -275,7 +354,7 @@ impl<'a> Painter<'a> {
         let scale = mark_scale(w, h);
         let mut bounds = Bounds::default();
         for ink in &moment.ink {
-            let stroke = &self.bundle.strokes[ink.stroke_index];
+            let stroke = &marks.strokes[ink.stroke_index];
             let points = pixels(stroke, ink.points_drawn, w, h);
             bounds.add(&points);
             draw_ink(
@@ -286,16 +365,15 @@ impl<'a> Painter<'a> {
             );
         }
         for laser in &moment.lasers {
-            let stroke = &self.bundle.strokes[laser.stroke_index];
+            let stroke = &marks.strokes[laser.stroke_index];
             bounds.add(&pixels(stroke, usize::MAX, w, h));
             draw_laser(&mut self.canvas, stroke, laser.now, scale);
         }
-        for click in &moment.clicks {
-            if let InteractionEvent::Click { x, y, .. } = self.bundle.events[click.event_index] {
-                let point = [x * w, y * h];
-                bounds.add(&[point]);
-                draw_click_ripple(&mut self.canvas, point, scale, from_byte(click.opacity));
-            }
+        for shown in &moment.clicks {
+            let click = marks.clicks[shown.click_index];
+            let point = [click.x * w, click.y * h];
+            bounds.add(&[point]);
+            draw_click_ripple(&mut self.canvas, point, scale, from_byte(shown.opacity));
         }
         bounds.area(self.canvas.width, self.canvas.height)
     }
@@ -437,6 +515,21 @@ mod tests {
         }
     }
 
+    fn clicks(bundle: &CaptureBundle) -> Vec<Click> {
+        bundle.events.iter().filter_map(Click::of).collect()
+    }
+
+    fn marks<'a>(bundle: &'a CaptureBundle, clicks: &'a [Click]) -> Marks<'a> {
+        Marks {
+            strokes: &bundle.strokes,
+            clicks,
+        }
+    }
+
+    fn moment(bundle: &CaptureBundle, now: u64) -> Moment {
+        Moment::at(marks(bundle, &clicks(bundle)), now)
+    }
+
     fn header(record: &[u8]) -> [u32; 4] {
         let words = record[..16].as_chunks::<4>().0;
         std::array::from_fn(|i| u32::from_le_bytes(words[i]))
@@ -459,12 +552,12 @@ mod tests {
             )],
             Vec::new(),
         );
-        assert!(Moment::at(&bundle, 499).is_empty());
-        assert_eq!(Moment::at(&bundle, 610).ink, vec![solid(2)]);
-        assert_eq!(Moment::at(&bundle, 1_000).ink, vec![solid(3)]);
-        let fading = Moment::at(&bundle, 1_600).ink[0].opacity;
+        assert!(moment(&bundle, 499).is_empty());
+        assert_eq!(moment(&bundle, 610).ink, vec![solid(2)]);
+        assert_eq!(moment(&bundle, 1_000).ink, vec![solid(3)]);
+        let fading = moment(&bundle, 1_600).ink[0].opacity;
         assert!(fading > 0 && fading < 255, "{fading}");
-        assert!(Moment::at(&bundle, 2_000).is_empty());
+        assert!(moment(&bundle, 2_000).is_empty());
     }
 
     #[test]
@@ -472,31 +565,33 @@ mod tests {
         let mut held = stroke(500, &[(0.1, 0.1, 0), (0.2, 0.2, 100)]);
         held.shift_released_at = Some(5_000);
         let bundle = capture(vec![held], Vec::new());
-        assert_eq!(Moment::at(&bundle, 4_999).ink, vec![solid(2)]);
-        assert!(Moment::at(&bundle, 5_000).is_empty());
+        assert_eq!(moment(&bundle, 4_999).ink, vec![solid(2)]);
+        assert!(moment(&bundle, 5_000).is_empty());
     }
 
     #[test]
     fn clicks_show_only_after_they_happen() {
         let bundle = capture(Vec::new(), vec![click(1_000, 0.5, 0.5)]);
-        assert!(Moment::at(&bundle, 999).is_empty());
+        assert!(moment(&bundle, 999).is_empty());
         assert_eq!(
-            Moment::at(&bundle, 1_000).clicks,
+            moment(&bundle, 1_000).clicks,
             vec![ShownClick {
-                event_index: 0,
+                click_index: 0,
                 opacity: 255
             }]
         );
-        assert!(Moment::at(&bundle, 1_600).is_empty());
+        assert!(moment(&bundle, 1_600).is_empty());
     }
 
     #[test]
     fn a_record_carries_pixels_only_when_the_marks_change() {
         let bundle = capture(vec![stroke(100, &[(0.4, 0.5, 0), (0.6, 0.5, 100)])], vec![]);
-        let mut painter = Painter::new(&bundle, W, H);
+        let clicks = clicks(&bundle);
+        let marks = marks(&bundle, &clicks);
+        let mut painter = Painter::new(W, H);
         let mut record = |now| {
             let mut out = Vec::new();
-            painter.write(now, &mut out).unwrap();
+            painter.write(marks, now, &mut out).unwrap();
             out
         };
         assert_eq!(header(&record(0)), SAME_MARKS, "nothing drawn yet");
@@ -522,9 +617,11 @@ mod tests {
                 (vec![], vec![click(100, 0.5, 0.5)]),
             ] {
                 let bundle = capture(strokes, events);
-                let mut painter = Painter::new(&bundle, width, height);
+                let clicks = clicks(&bundle);
+                let marks = marks(&bundle, &clicks);
+                let mut painter = Painter::new(width, height);
                 let mut out = Vec::new();
-                painter.write(100, &mut out).unwrap();
+                painter.write(marks, 100, &mut out).unwrap();
                 assert!(out[16..].iter().any(|&byte| byte != 0), "drew nothing");
                 assert!(
                     painter.canvas.rgba.iter().all(|&byte| byte == 0),
@@ -628,10 +725,50 @@ mod tests {
         );
     }
 
+    /// The length in the movie's first `mdhd` box, which is the video track's.
+    fn video_ms(movie: &[u8]) -> u64 {
+        let at = movie.windows(4).position(|kind| kind == b"mdhd").unwrap() + 4;
+        let word = |i: usize| {
+            u64::from(u32::from_be_bytes(
+                movie[at + i * 4..at + i * 4 + 4].try_into().unwrap(),
+            ))
+        };
+        assert_eq!(movie[at], 0, "a 64-bit header");
+        word(4) * 1_000 / word(3)
+    }
+
     /// The sample count in the movie's first `stsz` box, which is the video track's.
     fn video_frames(movie: &[u8]) -> u32 {
         let at = movie.windows(4).position(|kind| kind == b"stsz").unwrap();
         u32::from_be_bytes(movie[at + 12..at + 16].try_into().unwrap())
+    }
+
+    /// Whether the export of `captured` is blue at 1.2 s. A rendered one turns blue at 1.5 s, because
+    /// of the recording's offset. The bare recording, standing in for the marked video, does at 1 s.
+    fn blue_at_1200_ms(captured: &Path, out: &Path) -> bool {
+        let out = export_video(captured, out, |_| {}).unwrap();
+        let frame = &helper::frames(&out, &[1_200]).unwrap()[0];
+        let at = (frame.height as usize * 3 / 4 * frame.width as usize) * 4;
+        frame.rgba[at + 2] > 180 && frame.rgba[at] < 60
+    }
+
+    #[test]
+    fn an_export_copies_the_marked_video_and_renders_when_it_is_broken() {
+        let dir = tempfile::tempdir().unwrap();
+        let captured = saved_capture(dir.path());
+        assert!(!blue_at_1200_ms(&captured, &dir.path().join("a.mp4")));
+
+        let marked = captured.join(crate::annotate::handoff::MARKED_VIDEO);
+        std::fs::copy(captured.join("recording.mp4"), &marked).unwrap();
+        let copy = dir.path().join("b.mp4");
+        assert!(blue_at_1200_ms(&captured, &copy), "rendered instead");
+        let movie = std::fs::read(&copy).unwrap();
+        assert!(movie.windows(4).any(|kind| kind == b"mp4a"), "no sound");
+        assert_eq!(video_frames(&movie), 2, "encoded the picture again");
+        assert_eq!(video_ms(&movie), 3_000, "the last frame doesn't hold");
+
+        std::fs::write(&marked, b"cut short").unwrap();
+        assert!(!blue_at_1200_ms(&captured, &dir.path().join("c.mp4")));
     }
 
     #[test]

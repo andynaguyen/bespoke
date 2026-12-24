@@ -874,6 +874,10 @@
         "custom": "A retenção em config.json foi definida manualmente."
       }
     },
+    "prepareVideos": {
+      "title": "Preparar vídeos durante a gravação",
+      "description": "A exportação do vídeo passa a levar cerca de um segundo. As capturas usam mais espaço em disco, e a gravação exige mais do seu Mac."
+    },
     "captures": {
       "title": "Capturas",
       "size": "As capturas usam {{size}}.",

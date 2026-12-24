@@ -871,6 +871,10 @@
         "custom": "Thời hạn lưu trong config.json được đặt thủ công."
       }
     },
+    "prepareVideos": {
+      "title": "Chuẩn bị video trong khi ghi",
+      "description": "Khi đó việc xuất video chỉ mất khoảng một giây. Bản ghi dùng nhiều dung lượng đĩa hơn và việc ghi khiến máy Mac hoạt động nhiều hơn."
+    },
     "captures": {
       "title": "Bản ghi hình",
       "size": "Các bản ghi hình dùng {{size}}.",

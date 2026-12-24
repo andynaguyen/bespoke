@@ -871,6 +871,10 @@
         "custom": "Masa simpan di config.json diatur secara manual."
       }
     },
+    "prepareVideos": {
+      "title": "Siapkan Video Saat Merekam",
+      "description": "Ekspor video kemudian hanya perlu sekitar satu detik. Tangkapan memakai lebih banyak ruang disk, dan perekaman lebih membebani Mac Anda."
+    },
     "captures": {
       "title": "Tangkapan",
       "size": "Tangkapan menggunakan {{size}}.",

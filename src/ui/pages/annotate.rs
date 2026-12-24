@@ -433,6 +433,10 @@ impl AnnotateSettings {
             AnnotateSettingsPage::History => vec![
                 SettingsGroup::new()
                     .child(self.retention_row(cx))
+                    .child(super::rows::annotate_prepare_videos(
+                        &SettingsStore::global(cx).read(cx).settings,
+                        cx,
+                    ))
                     .child(self.captures_row(cx))
                     .into_any_element(),
             ],

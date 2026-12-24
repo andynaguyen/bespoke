@@ -872,6 +872,10 @@
         "custom": "Lagringstiden i config.json har ställts in manuellt."
       }
     },
+    "prepareVideos": {
+      "title": "Förbered videor under inspelning",
+      "description": "Videoexporten tar då ungefär en sekund. Inspelningar använder mer diskutrymme och din Mac arbetar hårdare under inspelning."
+    },
     "captures": {
       "title": "Inspelningar",
       "size": "Inspelningar använder {{size}}.",

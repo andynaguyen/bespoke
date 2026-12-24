@@ -512,6 +512,14 @@ fn settings(app: &AppHandle) -> Vec<String> {
         ),
         format!("Agent Access (MCP): {:?}", s.annotate_mcp_reach),
         format!(
+            "Annotate prepares videos while recording: {}",
+            if s.annotate_prepare_videos {
+                "on"
+            } else {
+                "off"
+            }
+        ),
+        format!(
             "Debug mode: {}, log level {:?}",
             if s.debug_mode { "on" } else { "off" },
             s.log_level

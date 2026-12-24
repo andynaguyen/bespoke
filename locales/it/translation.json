@@ -874,6 +874,10 @@
         "custom": "La conservazione in config.json è stata impostata a mano."
       }
     },
+    "prepareVideos": {
+      "title": "Prepara i video durante la registrazione",
+      "description": "L'esportazione del video richiede così circa un secondo. Le acquisizioni occupano più spazio su disco e la registrazione impegna di più il Mac."
+    },
     "captures": {
       "title": "Acquisizioni",
       "size": "Le acquisizioni occupano {{size}}.",

@@ -682,6 +682,11 @@ pub fn change_annotate_shortcut_activation_setting(
     Ok(())
 }
 
+pub fn change_annotate_prepare_videos_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    settings::update(&app, |settings| settings.annotate_prepare_videos = enabled);
+    Ok(())
+}
+
 pub fn change_hold_threshold_ms_setting(app: AppHandle, ms: u64) -> Result<(), String> {
     settings::update(&app, |settings| settings.hold_threshold_ms = ms);
     Ok(())

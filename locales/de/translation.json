@@ -872,6 +872,10 @@
         "custom": "Die Aufbewahrung in config.json wurde von Hand festgelegt."
       }
     },
+    "prepareVideos": {
+      "title": "Videos während der Aufnahme vorbereiten",
+      "description": "Der Videoexport dauert dann etwa eine Sekunde. Aufnahmen belegen mehr Speicherplatz, und das Aufnehmen belastet deinen Mac stärker."
+    },
     "captures": {
       "title": "Aufzeichnungen",
       "size": "Aufzeichnungen belegen {{size}}.",

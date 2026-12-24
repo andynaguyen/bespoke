@@ -11,6 +11,7 @@ pub mod helper;
 mod hold;
 mod keyframes;
 mod laser_overlay;
+mod live_video;
 pub mod mcp;
 pub mod model;
 pub mod permissions;
@@ -188,6 +189,11 @@ pub fn shortcut_behavior() -> hold::ShortcutBehavior {
             }
         },
     )
+}
+
+/// Whether a recording also encodes its video with the marks, so exporting it only copies.
+pub fn prepares_videos() -> bool {
+    AppHandle::try_global().is_some_and(|app| get_settings(app).annotate_prepare_videos)
 }
 
 /// Whether giving binding `id` the shortcut `binding` gives Annotate's cancel binding the same

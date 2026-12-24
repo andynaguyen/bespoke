@@ -871,6 +871,10 @@
         "custom": "config.json의 보관 기간을 직접 설정했습니다."
       }
     },
+    "prepareVideos": {
+      "title": "녹화하는 동안 비디오 준비",
+      "description": "비디오 내보내기가 약 1초 만에 끝납니다. 캡처가 디스크 공간을 더 많이 사용하며, 녹화 중 Mac의 부하가 커집니다."
+    },
     "captures": {
       "title": "캡처",
       "size": "캡처 사용량: {{size}}.",

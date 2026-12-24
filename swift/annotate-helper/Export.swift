@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreGraphics
 import Foundation
 
 /// Writes a capture as one MP4: the recording with the marks Bespoke sends on stdin blended on, and the
@@ -19,24 +18,11 @@ enum VideoExport {
     let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
     writer.shouldOptimizeForNetworkUse = true
 
-    let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-      AVVideoCodecKey: AVVideoCodecType.h264,
-      AVVideoWidthKey: width,
-      AVVideoHeightKey: height,
-      AVVideoCompressionPropertiesKey: [
-        AVVideoAverageBitRateKey: max(2_000_000, width * height * fps / 12),
-        AVVideoExpectedSourceFrameRateKey: fps,
-        AVVideoMaxKeyFrameIntervalDurationKey: 2,
-        AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-      ],
-    ])
+    let video = AVAssetWriterInput(
+      mediaType: .video, outputSettings: MarkedVideo.settings(width: width, height: height, fps: fps, reorderFrames: true))
     video.expectsMediaDataInRealTime = false
-    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
-      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-      kCVPixelBufferWidthKey as String: width,
-      kCVPixelBufferHeightKey as String: height,
-      kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
-    ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+      assetWriterInput: video, sourcePixelBufferAttributes: MarkedVideo.bufferAttributes(width: width, height: height))
     writer.add(video)
     let sound = try await Sound(narration: narration, writer: writer)
     guard writer.startWriting() else { throw writer.error ?? HelperError("Could not start the video") }
@@ -65,6 +51,68 @@ enum VideoExport {
     writer.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: CMTimeScale(fps)))
     await writer.finishWriting()
     guard writer.status == .completed else { throw writer.error ?? HelperError("Could not finish the video") }
+  }
+}
+
+/// Writes a capture's `marked.mp4`, which has the marks on it already, with the narration as its sound.
+/// It copies the video's compressed frames, so only the sound is encoded.
+enum VideoCopy {
+  static func run(marked: URL, narration: URL?, out: URL, lengthMs: Int) async throws {
+    let asset = AVURLAsset(url: marked)
+    guard let track = try await asset.loadTracks(withMediaType: .video).first,
+          let format = try await track.load(.formatDescriptions).first
+    else { throw HelperError("The marked video has no picture") }
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+    output.alwaysCopiesSampleData = false
+    reader.add(output)
+    let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
+    writer.shouldOptimizeForNetworkUse = true
+    let video = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+    video.expectsMediaDataInRealTime = false
+    writer.add(video)
+    let sound = try await Sound(narration: narration, writer: writer)
+    guard reader.startReading() else { throw reader.error ?? HelperError("Could not read the marked video") }
+    guard writer.startWriting() else { throw writer.error ?? HelperError("Could not start the video") }
+    writer.startSession(atSourceTime: .zero)
+    let soundWritten = sound?.start()
+    var frames = 0
+    func copy(_ sample: CMSampleBuffer) throws {
+      try waitUntilReady(video, writer)
+      guard video.append(sample) else { throw writer.error ?? HelperError("Could not copy a frame") }
+      frames += 1
+    }
+    let end = CMTime(value: CMTimeValue(lengthMs), timescale: 1000)
+    var last: CMSampleBuffer?
+    while let sample = output.copyNextSampleBuffer() {
+      guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
+      if let last { try copy(last) }
+      last = sample
+    }
+    if let last { try copy(held(last, until: end)) }
+    guard reader.status == .completed, frames > 0 else { throw reader.error ?? HelperError("The marked video is cut short") }
+    video.markAsFinished()
+    try await soundWritten?.value
+    writer.endSession(atSourceTime: end)
+    await writer.finishWriting()
+    guard writer.status == .completed else { throw writer.error ?? HelperError("Could not finish the video") }
+    emit(["frames": frames])
+  }
+
+  /// `sample`, lasting until `end`. The writer doesn't stretch a copied frame as it does an encoded one.
+  private static func held(_ sample: CMSampleBuffer, until end: CMTime) throws -> CMSampleBuffer {
+    var timing = CMSampleTimingInfo()
+    guard CMSampleBufferGetNumSamples(sample) == 1,
+          CMSampleBufferGetSampleTimingInfo(sample, at: 0, timingInfoOut: &timing) == noErr
+    else { throw HelperError("Could not read the last frame's time") }
+    guard end > timing.presentationTimeStamp else { return sample }
+    timing.duration = end - timing.presentationTimeStamp
+    var longer: CMSampleBuffer?
+    guard CMSampleBufferCreateCopyWithNewTiming(
+      allocator: nil, sampleBuffer: sample, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &longer) == noErr,
+      let longer
+    else { throw HelperError("Could not hold the last frame") }
+    return longer
   }
 }
 
@@ -137,8 +185,7 @@ private final class SourceFrames {
 private struct Marks {
   let videoWidth: Int
   let videoHeight: Int
-  private var patch: (image: CGImage, rect: CGRect)?
-  private let space = CGColorSpace(name: CGColorSpace.sRGB)!
+  private var patch: MarkedVideo.Patch?
 
   init(videoWidth: Int, videoHeight: Int) {
     self.videoWidth = videoWidth
@@ -159,40 +206,18 @@ private struct Marks {
       throw HelperError("Marks outside the video")
     }
     let pixels = try Self.read(width * height * 4)
-    guard let provider = CGDataProvider(data: pixels as CFData),
-          let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                              space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                              provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-    else { throw HelperError("Could not read the marks") }
-    // Core Graphics counts rows from the bottom.
-    patch = (image, CGRect(x: x, y: videoHeight - y - height, width: width, height: height))
+    guard let read = MarkedVideo.Patch(pixels: pixels, x: x, y: y, width: width, height: height) else {
+      throw HelperError("Could not read the marks")
+    }
+    patch = read
     return true
   }
 
-  /// `frame` when there are no marks, else a copy with them on it. The decoder still owns `frame`.
+  /// `frame` when there are no marks, else a copy with them on it.
   func drawn(on frame: CVPixelBuffer, pool: CVPixelBufferPool?) throws -> CVPixelBuffer {
     guard let patch else { return frame }
-    var made: CVPixelBuffer?
-    guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let copy = made else {
-      throw HelperError("Out of memory for the video")
-    }
-    CVPixelBufferLockBaseAddress(frame, .readOnly)
-    CVPixelBufferLockBaseAddress(copy, [])
-    defer {
-      CVPixelBufferUnlockBaseAddress(copy, [])
-      CVPixelBufferUnlockBaseAddress(frame, .readOnly)
-    }
-    let fromRow = CVPixelBufferGetBytesPerRow(frame), toRow = CVPixelBufferGetBytesPerRow(copy)
-    guard let from = CVPixelBufferGetBaseAddress(frame), let to = CVPixelBufferGetBaseAddress(copy),
-          let context = CGContext(data: to, width: videoWidth, height: videoHeight, bitsPerComponent: 8, bytesPerRow: toRow, space: space,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-    else { throw HelperError("Could not draw on the video") }
-    for row in 0..<videoHeight {
-      memcpy(to + row * toRow, from + row * fromRow, min(fromRow, toRow))
-    }
-    context.draw(patch.image, in: patch.rect)
-    CVBufferPropagateAttachments(frame, copy)
-    return copy
+    guard let marked = MarkedVideo.draw(patch, on: frame, pool: pool) else { throw HelperError("Could not draw on the video") }
+    return marked
   }
 
   private static func read(_ count: Int) throws -> Data {

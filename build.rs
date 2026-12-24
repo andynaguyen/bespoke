@@ -6,6 +6,7 @@ fn main() {
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_annotate_helper();
+        build_live_video();
         link_swift_runtime();
     }
 
@@ -72,6 +73,39 @@ fn build_annotate_helper() {
     let dest = profile_dir.join("scrawl-helper");
     let _ = std::fs::remove_file(&dest);
     std::fs::copy(&built, dest).expect("Could not place Annotate's helper");
+}
+
+/// Builds `swift/live_video.swift`, which encodes a capture's video while it records, into the app
+/// itself. It shares `MarkedVideo.swift` with the helper.
+fn build_live_video() {
+    use std::process::Command;
+
+    let sources = [
+        manifest_dir().join("swift/live_video.swift"),
+        manifest_dir().join("swift/annotate-helper/MarkedVideo.swift"),
+    ];
+    for source in &sources {
+        println!("cargo:rerun-if-changed={}", source.display());
+    }
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("x86_64") => "x86_64",
+        _ => "arm64",
+    };
+    let status = Command::new("xcrun")
+        .args(["swiftc", "-O", "-swift-version", "5", "-parse-as-library"])
+        .args(["-emit-library", "-static", "-module-name", "LiveVideo"])
+        .arg("-target")
+        .arg(format!("{arch}-apple-macosx11.0"))
+        .args(&sources)
+        .arg("-o")
+        .arg(out_dir.join("liblive_video.a"))
+        .status()
+        .expect("xcrun swiftc is required to build Annotate's live video");
+    assert!(status.success(), "Annotate's live video failed to compile");
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-lib=static=live_video");
+    println!("cargo:rustc-link-lib=framework=AVFoundation");
 }
 
 /// screencapturekit's Swift bridge needs the Swift runtime, which macOS ships in

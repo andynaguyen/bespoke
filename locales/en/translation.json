@@ -943,6 +943,10 @@
         "custom": "The retention in config.json was set by hand."
       }
     },
+    "prepareVideos": {
+      "title": "Prepare Videos While Recording",
+      "description": "Export Video then takes about a second. Captures use more disk space, and recording works your Mac harder."
+    },
     "captures": {
       "title": "Captures",
       "size": "Captures use {{size}}.",
