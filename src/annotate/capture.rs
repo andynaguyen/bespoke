@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use crate::annotate::export::Click;
+use crate::annotate::live_video::{LatestFrame, LiveMarks, LiveVideo};
 use crate::annotate::model::{
     CaptureMode, InteractionEvent, RgbaFrame, SCALE, Stroke, TargetFrame, TargetInfo,
 };
@@ -98,6 +100,8 @@ pub struct ScreenRecording {
     pub video: Option<PathBuf>,
     pub duration_ms: u64,
     pub video_offset_ms: u64,
+    /// Still finishing its file. Dropping it doesn't wait.
+    pub live_video: Option<LiveVideo>,
 }
 
 #[derive(Clone, Debug)]
@@ -510,6 +514,7 @@ pub(crate) struct Sampler {
     pub urgent: Arc<AtomicBool>,
     pub frames: Arc<Mutex<CandidateBuffer>>,
     pub video_offset_ms: Arc<AtomicU64>,
+    pub live_frames: Option<Arc<LatestFrame>>,
 }
 
 pub struct ScreenCaptureSession {
@@ -519,17 +524,19 @@ pub struct ScreenCaptureSession {
     frames: Arc<Mutex<CandidateBuffer>>,
     video_offset_ms: Arc<AtomicU64>,
     sampler_thread: Option<JoinHandle<Option<PathBuf>>>,
+    live_video: Option<LiveVideo>,
     _recording: crate::annotate::retention::Recording,
 }
 
 impl ScreenCaptureSession {
     /// Starts recording `target`. Frame and video times count from `started_at`, the clock
-    /// the capture's clicks, keys and ink use.
+    /// the capture's clicks, keys and ink use. `live_video` gets the recording's frames.
     pub fn start(
         target: TargetInfo,
         video_output_path: Option<PathBuf>,
         excluded_window_ids: Arc<Mutex<Vec<u32>>>,
         started_at: Instant,
+        live_video: Option<LiveVideo>,
     ) -> Self {
         let stopping = Arc::new(AtomicBool::new(false));
         let urgent_snapshot = Arc::new(AtomicBool::new(true));
@@ -541,6 +548,7 @@ impl ScreenCaptureSession {
         let thread_frames = Arc::clone(&frames);
         let thread_offset = Arc::clone(&video_offset_ms);
         let sampler_target = target;
+        let live_frames = live_video.as_ref().map(LiveVideo::frames);
         let sampler_thread = thread::Builder::new()
             .name("annotate-frame-sampler".into())
             .spawn(move || {
@@ -553,6 +561,7 @@ impl ScreenCaptureSession {
                     urgent: thread_urgent,
                     frames: thread_frames,
                     video_offset_ms: thread_offset,
+                    live_frames,
                 })
             })
             .ok();
@@ -564,6 +573,7 @@ impl ScreenCaptureSession {
             frames,
             video_offset_ms,
             sampler_thread,
+            live_video,
             _recording: crate::annotate::retention::Recording::start(),
         }
     }
@@ -586,6 +596,10 @@ impl ScreenCaptureSession {
     pub fn stop(mut self) -> ScreenRecording {
         let duration_ms = self.elapsed_ms();
         self.stopping.store(true, Ordering::Release);
+        let live_video = self.live_video.take();
+        if let Some(live_video) = &live_video {
+            live_video.stop();
+        }
         let video_path = self
             .sampler_thread
             .take()
@@ -609,6 +623,7 @@ impl ScreenCaptureSession {
             video: valid_video,
             duration_ms: duration_ms.max(100),
             video_offset_ms: self.video_offset_ms.load(Ordering::Acquire),
+            live_video,
         }
     }
 }
@@ -1146,6 +1161,46 @@ impl SharedCaptureTelemetry {
         }
     }
 
+    /// The marks so far, for the live video, or `None` once the session is over.
+    pub fn live_marks(&self) -> Option<LiveMarks> {
+        let clone = |stroke: &Mutex<Option<Stroke>>| {
+            stroke
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        };
+        // Read before `strokes`, which released ink joins: in both, it looks the same.
+        let ink = clone(&self.live_ink).filter(is_real_ink).map(|mut ink| {
+            ink.shift_released_at = Some(u64::MAX);
+            ink
+        });
+        let laser = clone(&self.active_laser);
+        let mut strokes = self
+            .strokes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let clicks = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter_map(Click::of)
+            .collect();
+        // `finish_session` ends the session before it takes the marks.
+        if !self.active.load(Ordering::Acquire) {
+            return None;
+        }
+        let committed = strokes.len();
+        strokes.extend(laser);
+        strokes.extend(ink);
+        Some(LiveMarks {
+            strokes,
+            committed,
+            clicks,
+        })
+    }
+
     pub fn finish_session(&self) -> (Vec<InteractionEvent>, Vec<Stroke>) {
         self.active.store(false, Ordering::Release);
         self.selecting.store(false, Ordering::Release);
@@ -1429,6 +1484,7 @@ mod tests {
             frames,
             video_offset_ms: Arc::new(AtomicU64::new(120)),
             sampler_thread: Some(worker),
+            live_video: None,
             _recording: crate::annotate::retention::Recording::start(),
         };
         let recording = session.stop();
@@ -1439,6 +1495,33 @@ mod tests {
         assert_eq!(recording.video.as_ref(), Some(&path));
         assert_eq!(recording.video_offset_ms, 120);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn live_marks_hold_the_ink_being_drawn_and_end_with_the_session() {
+        let (sender, _receiver) = flume::unbounded();
+        let telemetry = SharedCaptureTelemetry::new(sender);
+        telemetry.reset_for_session(TargetFrame {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 1000.0,
+            scale: 2.0,
+        });
+        track_shift_ink(&telemetry, (100.0, 100.0), true, false);
+        assert!(telemetry.live_marks().unwrap().strokes.is_empty(), "jitter");
+        track_shift_ink(&telemetry, (200.0, 100.0), true, true);
+        let drawing = telemetry.live_marks().unwrap();
+        assert_eq!((drawing.strokes.len(), drawing.committed), (1, 0));
+        assert_eq!(drawing.strokes[0].shift_released_at, Some(u64::MAX));
+
+        track_shift_ink(&telemetry, (200.0, 100.0), false, true);
+        let released = telemetry.live_marks().unwrap();
+        assert_eq!((released.strokes.len(), released.committed), (1, 1));
+
+        let (_, strokes) = telemetry.finish_session();
+        assert_eq!(strokes, released.strokes);
+        assert!(telemetry.live_marks().is_none());
     }
 
     #[test]

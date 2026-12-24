@@ -874,6 +874,10 @@
         "custom": "La retención de config.json se configuró a mano."
       }
     },
+    "prepareVideos": {
+      "title": "Preparar vídeos durante la grabación",
+      "description": "Exportar el vídeo tarda entonces alrededor de un segundo. Las capturas ocupan más espacio en disco y grabar exige más a tu Mac."
+    },
     "captures": {
       "title": "Capturas",
       "size": "Las capturas ocupan {{size}}.",

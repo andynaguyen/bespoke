@@ -881,6 +881,10 @@
         "custom": "Okres przechowywania w config.json ustawiono ręcznie."
       }
     },
+    "prepareVideos": {
+      "title": "Przygotowuj wideo podczas nagrywania",
+      "description": "Eksport wideo trwa wtedy około sekundy. Nagrania zajmują więcej miejsca na dysku, a nagrywanie bardziej obciąża Maca."
+    },
     "captures": {
       "title": "Nagrania",
       "size": "Nagrania zajmują {{size}}.",

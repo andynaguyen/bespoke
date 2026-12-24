@@ -96,6 +96,24 @@ pub fn annotate_shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
     )
 }
 
+pub fn annotate_prepare_videos(s: &AppSettings, cx: &App) -> AnyElement {
+    toggle(
+        "annotate_prepare_videos",
+        "annotate.prepareVideos.title",
+        "annotate.prepareVideos.description",
+        s.annotate_prepare_videos,
+        cx,
+        |enabled, cx| {
+            set(
+                cx,
+                "annotate_prepare_videos",
+                move |s| s.annotate_prepare_videos = enabled,
+                move |app| shortcut::change_annotate_prepare_videos_setting(app, enabled),
+            );
+        },
+    )
+}
+
 fn activation_row(
     key: &'static str,
     prefix: &str,

@@ -872,6 +872,10 @@
         "custom": "config.json içindeki saklama süresi elle ayarlanmış."
       }
     },
+    "prepareVideos": {
+      "title": "Kayıt Sırasında Videoları Hazırla",
+      "description": "Videoyu dışa aktarmak yaklaşık bir saniye sürer. Kayıtlar daha fazla disk alanı kullanır ve kayıt sırasında Mac'iniz daha çok çalışır."
+    },
     "captures": {
       "title": "Yakalamalar",
       "size": "Yakalamalar {{size}} kullanıyor.",

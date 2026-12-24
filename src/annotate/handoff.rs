@@ -330,6 +330,11 @@ impl Capture {
         self.file(self.bundle.video.as_deref()?).ok()
     }
 
+    /// The video with the marks on it already, if the capture was made with Prepare Videos on.
+    pub(crate) fn marked_video(&self) -> Option<PathBuf> {
+        self.file(MARKED_VIDEO).ok()
+    }
+
     pub(crate) fn narration(&self) -> Option<PathBuf> {
         self.file(self.bundle.audio.as_deref()?).ok()
     }
@@ -592,8 +597,15 @@ pub fn set_config_value_in(path: &Path, key: &str, value: serde_json::Value) -> 
     fs::rename(&tmp, path).with_context(|| format!("Could not write {}", path.display()))
 }
 
-pub const HEAVY_MEDIA: [&str; 4] = [
+/// The video with its marks that `live_video.rs` writes during a recording, and its name until it is
+/// whole.
+pub const MARKED_VIDEO: &str = "marked.mp4";
+pub const MARKED_VIDEO_PARTIAL: &str = "marked.partial.mp4";
+
+pub const HEAVY_MEDIA: [&str; 6] = [
     "recording.mp4",
+    MARKED_VIDEO,
+    MARKED_VIDEO_PARTIAL,
     "audio.wav",
     "frames-full",
     "contact-sheet-full.png",

@@ -18,6 +18,7 @@ use crate::annotate::capture::{
     region_target, selectable_window_at, shortcut_from_key_and_mods, start_global_input_tap,
 };
 use crate::annotate::laser_overlay::MetalLaserOverlay as LaserOverlay;
+use crate::annotate::live_video::LiveVideo;
 use crate::annotate::model::{CaptureMode, TargetInfo, format_clock};
 
 const TEXT_COLOR: u32 = 0xf2f2f2;
@@ -571,7 +572,10 @@ impl Coordinator {
         // bundle is deleted either way.
         let bundle_dir = rec.bundle_dir;
         std::thread::spawn(move || {
-            let _ = session.stop();
+            // The live video would rename its file into the folder after it's gone.
+            if let Some(live_video) = session.stop().live_video {
+                live_video.wait();
+            }
             let _ = std::fs::remove_dir_all(bundle_dir);
         });
         rec._metal_overlay
@@ -1263,11 +1267,20 @@ impl Coordinator {
         });
         let started_at = self.telemetry.session_start();
         let audio_recorder = AudioRecorder::start().ok();
+        let live_video = crate::annotate::prepares_videos()
+            .then(|| {
+                let telemetry = Arc::clone(&self.telemetry);
+                LiveVideo::start(bundle_dir.clone(), started_at, move || {
+                    telemetry.live_marks()
+                })
+            })
+            .flatten();
         let screen_session = ScreenCaptureSession::start(
             target.clone(),
             Some(video_path),
             Arc::clone(&self.telemetry.excluded_window_ids),
             started_at,
+            live_video,
         );
         let window_log = (target.mode == CaptureMode::Display).then(|| {
             crate::annotate::windows::WindowLogger::start(

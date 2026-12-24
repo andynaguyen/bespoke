@@ -871,6 +871,10 @@
         "custom": "config.json 中的保留期限是手動設定的。"
       }
     },
+    "prepareVideos": {
+      "title": "錄製時準備影片",
+      "description": "之後匯出影片只需約一秒。擷取內容會佔用更多磁碟空間，錄製時 Mac 的負載也會更高。"
+    },
     "captures": {
       "title": "錄影",
       "size": "錄影佔用 {{size}}。",

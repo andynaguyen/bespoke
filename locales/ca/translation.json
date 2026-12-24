@@ -874,6 +874,10 @@
         "custom": "La conservació de config.json s'ha definit manualment."
       }
     },
+    "prepareVideos": {
+      "title": "Prepara els vídeos mentre es grava",
+      "description": "Llavors, exportar el vídeo triga aproximadament un segon. Les captures ocupen més espai al disc i la gravació exigeix més al Mac."
+    },
     "captures": {
       "title": "Captures",
       "size": "Les captures ocupen {{size}}.",

@@ -82,10 +82,18 @@ case "export-video":
     try await VideoExport.run(
       movie: URL(filePath: arguments[1]), narration: narration, out: URL(filePath: out), offsetMs: offsetMs, frames: frames, fps: fps)
   }
+case "copy-video":
+  guard arguments.count >= 2, let out = option("--out", in: arguments),
+        let lengthMs = option("--length-ms", in: arguments).flatMap(Int.init), lengthMs > 0
+  else { fail("copy-video needs MARKED_MOVIE --out FILE --length-ms MS [--narration WAV]") }
+  let narration = option("--narration", in: arguments).map { URL(filePath: $0) }
+  runAsync {
+    try await VideoCopy.run(marked: URL(filePath: arguments[1]), narration: narration, out: URL(filePath: out), lengthMs: lengthMs)
+  }
 case "permission-panel":
   PermissionPanel.run(arguments: arguments)
 case "permissions":
   emit(Permissions.statuses())
 default:
-  fail("usage: scrawl-helper transcribe|speech-model|frames|export-video|permissions|permission-panel …")
+  fail("usage: scrawl-helper transcribe|speech-model|frames|export-video|copy-video|permissions|permission-panel …")
 }

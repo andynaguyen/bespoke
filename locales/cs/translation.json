@@ -879,6 +879,10 @@
         "custom": "Uchovávání v config.json bylo nastaveno ručně."
       }
     },
+    "prepareVideos": {
+      "title": "Připravovat videa během nahrávání",
+      "description": "Export videa pak trvá asi sekundu. Záznamy zaberou více místa na disku a nahrávání Mac více zatíží."
+    },
     "captures": {
       "title": "Záznamy",
       "size": "Záznamy zabírají {{size}}.",

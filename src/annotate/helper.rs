@@ -250,6 +250,35 @@ pub fn export_video(
     })
 }
 
+/// Copies the marked video at `marked` to `out`, with the narration as its sound. The last frame holds
+/// until `length_ms`.
+pub fn copy_video(
+    marked: &Path,
+    narration: Option<&Path>,
+    out: &Path,
+    length_ms: u64,
+) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Copied {
+        frames: u64,
+    }
+    let length = length_ms.to_string();
+    let mut args = vec![
+        os("copy-video"),
+        marked.as_os_str(),
+        os("--out"),
+        out.as_os_str(),
+        os("--length-ms"),
+        os(&length),
+    ];
+    if let Some(narration) = narration {
+        args.extend([os("--narration"), narration.as_os_str()]);
+    }
+    let copied: Copied = run(&args, Duration::from_secs(300))?;
+    ensure!(copied.frames > 0, "The marked video has no frames");
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct FrameFile {
     t: u64,

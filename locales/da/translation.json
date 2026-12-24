@@ -872,6 +872,10 @@
         "custom": "Opbevaringen i config.json er indstillet manuelt."
       }
     },
+    "prepareVideos": {
+      "title": "Forbered videoer under optagelse",
+      "description": "Eksport af video tager så cirka et sekund. Optagelser bruger mere diskplads, og din Mac arbejder hårdere under optagelse."
+    },
     "captures": {
       "title": "Optagelser",
       "size": "Optagelser fylder {{size}}.",

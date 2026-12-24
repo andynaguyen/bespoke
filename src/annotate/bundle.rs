@@ -290,6 +290,7 @@ pub fn finalize_capture_bundle(
         video: video_path,
         duration_ms,
         video_offset_ms,
+        live_video: _,
     } = recording;
     let wav_path = save_narration(bundle_dir, recorded_audio.as_deref());
     anyhow::ensure!(
@@ -880,6 +881,7 @@ mod tests {
             video: None,
             duration_ms: 3_000,
             video_offset_ms: 0,
+            live_video: None,
         };
         let result = finalize_capture_bundle(
             &bundle_dir,
