@@ -2,8 +2,11 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 
-/// Writes a capture as one MP4: the recording at a steady frame rate with the marks Bespoke sends on
-/// stdin blended on, and the narration as its sound.
+/// Writes a capture as one MP4: the recording with the marks Bespoke sends on stdin blended on, and the
+/// narration as its sound.
+///
+/// It checks for a change `fps` times a second and encodes a frame only when the picture or the marks
+/// changed. The hardware encoder takes most of an export's time, and players hold a frame until the next.
 ///
 /// It prints the video's size first, then reads one record per output frame: x, y, width and height
 /// as little-endian UInt32s, then that rectangle's premultiplied RGBA. A width of 0 means no marks,
@@ -43,16 +46,15 @@ enum VideoExport {
     emit(["width": width, "height": height])
 
     var marks = Marks(videoWidth: width, videoHeight: height)
-    var shown: CVPixelBuffer?
     for index in 0..<frames {
       try autoreleasepool {
         let moved = try source.advance(toMs: index * 1000 / fps)
         let remarked = try marks.readNext()
-        if moved || remarked || shown == nil {
-          shown = try marks.drawn(on: source.current, pool: adaptor.pixelBufferPool)
-        }
+        // The last frame is always written, so the video track is as long as the capture.
+        guard moved || remarked || index == 0 || index == frames - 1 else { return }
+        let shown = try marks.drawn(on: source.current, pool: adaptor.pixelBufferPool)
         try waitUntilReady(video, writer)
-        guard let shown, adaptor.append(shown, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))) else {
+        guard adaptor.append(shown, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))) else {
           throw writer.error ?? HelperError("Could not write a frame")
         }
       }

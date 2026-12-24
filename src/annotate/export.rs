@@ -620,6 +620,18 @@ mod tests {
         assert!(gray(pixel(1, 0.5, 0.75)), "ink upside down, or blue early");
         assert!(blue(pixel(2, 0.5, 0.75)), "the recording's offset was lost");
         assert!(blue(pixel(3, 0.5, 0.25)), "ink stayed, or the end is cut");
+
+        let encoded = video_frames(&movie);
+        assert!(
+            (20..45).contains(&encoded),
+            "encoded {encoded} of 90 frames"
+        );
+    }
+
+    /// The sample count in the movie's first `stsz` box, which is the video track's.
+    fn video_frames(movie: &[u8]) -> u32 {
+        let at = movie.windows(4).position(|kind| kind == b"stsz").unwrap();
+        u32::from_be_bytes(movie[at + 12..at + 16].try_into().unwrap())
     }
 
     #[test]
