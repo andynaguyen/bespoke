@@ -110,6 +110,7 @@ impl Render for Toasts {
                 width: Some(px(WIDTH)),
                 frame_radius: None,
                 interactive: true,
+                window: crate::ui::popup::PopupWindow::ChildOfMain,
             };
             return div()
                 .absolute()

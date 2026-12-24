@@ -17,6 +17,7 @@ type Builder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 const START_SIZE: (f32, f32) = (480., 640.);
 const EDGE_MARGIN: f32 = 8.;
+const HOST_VISIBILITY_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Placement {
@@ -26,11 +27,18 @@ pub enum Placement {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PopupWindow {
+    ChildOfMain,
+    UnrecordedOverlay,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Spec {
     pub placement: Placement,
     pub width: Option<Pixels>,
     pub frame_radius: Option<Pixels>,
     pub interactive: bool,
+    pub window: PopupWindow,
 }
 
 pub fn popovers_hidden(cx: &App) -> bool {
@@ -68,7 +76,7 @@ pub fn anchor(
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
-            let host = window.bounds();
+            let host = global_bounds(window);
             let anchor = Bounds::new(host.origin + bounds.origin, bounds.size);
             let popups = cx.default_global::<Popups>();
             let frame = popups.frame;
@@ -82,6 +90,19 @@ pub fn anchor(
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// The window's bounds across all displays. GPUI's own start at the display the window is on.
+fn global_bounds(window: &Window) -> Bounds<Pixels> {
+    super::platform::capsule::CapsuleWindow::of(window)
+        .and_then(|native| native.frame())
+        .map_or_else(
+            || window.bounds(),
+            |[x, y, width, height]| {
+                let px = |v: f64| px(v as f32);
+                Bounds::new(gpui::point(px(x), px(y)), size(px(width), px(height)))
+            },
+        )
 }
 
 pub fn frame_marker() -> impl IntoElement {
@@ -201,7 +222,12 @@ fn show(
                     .flatten()
             });
             if let (Some(parent), Some(popup)) = (parent, cx.global::<Popups>().entries.get(&id)) {
-                popup.native.show_attached(&parent, 0., false, cx);
+                if spec.window == PopupWindow::UnrecordedOverlay {
+                    popup.native.show_over(&parent, cx);
+                    follow_main_window_visibility(id.clone(), cx);
+                } else {
+                    popup.native.show_attached(&parent, 0., false, cx);
+                }
             }
         }
         // GPUI skips drawing a window that is ordered out, and the window
@@ -314,6 +340,38 @@ fn sweep(cx: &mut App) {
     }
 }
 
+fn follow_main_window_visibility(id: SharedString, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let mut visible = true;
+        loop {
+            cx.background_executor().timer(HOST_VISIBILITY_EVERY).await;
+            let shown = cx.update(|cx| {
+                let now = super::is_main_window_visible(cx);
+                let popup = cx.global::<Popups>().entries.get(&id);
+                let popup = popup.filter(|popup| popup.shown)?;
+                if std::mem::replace(&mut visible, now) != now {
+                    popup.native.set_visible(now, cx);
+                }
+                Some(())
+            });
+            if !matches!(shown, Ok(Some(()))) {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+#[cfg(debug_assertions)]
+pub fn overlay_numbers(cx: &mut App) -> Vec<u32> {
+    cx.default_global::<Popups>()
+        .entries
+        .values()
+        .filter(|popup| popup.shown && popup.spec.window == PopupWindow::UnrecordedOverlay)
+        .map(|popup| popup.native.number())
+        .collect()
+}
+
 fn hide(id: &SharedString, cx: &mut App) {
     let Some(popup) = cx.global_mut::<Popups>().entries.get_mut(id) else {
         return;
@@ -367,6 +425,9 @@ fn open(id: &SharedString, spec: Spec, cx: &mut App) -> Option<Popup> {
         .flatten()?;
     {
         native.set_ignores_mouse(!spec.interactive);
+        if spec.window == PopupWindow::UnrecordedOverlay {
+            native.make_borderless(cx);
+        }
         if let Some(radius) = spec.frame_radius {
             native.set_shadow(true);
             native.set_corner_radius(points(radius));

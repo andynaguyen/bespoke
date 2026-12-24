@@ -133,7 +133,8 @@ mod imp {
         use objc2::MainThreadMarker;
         use objc2::rc::Retained;
         use objc2_app_kit::{
-            NSEvent, NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
+            NSEvent, NSFloatingWindowLevel, NSScreen, NSStatusWindowLevel, NSWindow,
+            NSWindowCollectionBehavior, NSWindowStyleMask,
         };
         use objc2_foundation::NSPoint;
 
@@ -160,7 +161,23 @@ mod imp {
                         | NSWindowCollectionBehavior::IgnoresCycle,
                 );
                 self.0.setHidesOnDeactivate(false);
+                self.number()
+            }
+
+            pub fn number(&self) -> u32 {
                 self.0.windowNumber().max(0) as u32
+            }
+
+            /// macOS draws a highlight along the top edge of a titled window, even a clear one.
+            pub fn make_borderless(&self, cx: &gpui::App) {
+                let window = self.0.clone();
+                cx.foreground_executor()
+                    .spawn(async move {
+                        window.setStyleMask(
+                            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+                        );
+                    })
+                    .detach();
             }
 
             /// Moves the window so its top-left corner is at `origin`. Runs on
@@ -260,6 +277,22 @@ mod imp {
                         if key && super::app_is_active() {
                             window.makeKeyAndOrderFront(None);
                         } else {
+                            window.orderFront(None);
+                        }
+                    })
+                    .detach();
+            }
+
+            /// Orders the window in, clear, over `parent` but not as its child: ScreenCaptureKit
+            /// records a window's children with it.
+            pub fn show_over(&self, parent: &CapsuleWindow, cx: &gpui::App) {
+                let (window, parent) = (self.0.clone(), parent.0.clone());
+                cx.foreground_executor()
+                    .spawn(async move {
+                        window.setAlphaValue(0.);
+                        window.setLevel(NSFloatingWindowLevel);
+                        window.setHidesOnDeactivate(true);
+                        if parent.isVisible() {
                             window.orderFront(None);
                         }
                     })

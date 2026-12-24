@@ -1882,10 +1882,29 @@ fn inspect_review_dir(coord_entity: &Entity<Coordinator>, cx: &mut App) {
     }
 }
 
-static CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Activity {
+    Idle,
+    Recording(crate::annotate::capture::Ink),
+    Saving,
+}
 
-pub fn capturing() -> bool {
-    CAPTURING.load(std::sync::atomic::Ordering::Relaxed)
+struct Running(Entity<Coordinator>);
+
+impl gpui::Global for Running {}
+
+pub fn activity(cx: &App) -> Activity {
+    let Some(Running(coordinator)) = cx.try_global() else {
+        return Activity::Idle;
+    };
+    let coordinator = coordinator.read(cx);
+    if coordinator.is_recording() {
+        Activity::Recording(coordinator.telemetry.ink())
+    } else if coordinator.is_processing() {
+        Activity::Saving
+    } else {
+        Activity::Idle
+    }
 }
 
 /// Starts Annotate in Bespoke's app, with the record, paste and cancel combos the key tap matches
@@ -1912,6 +1931,7 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
         });
     }
     let coordinator = cx.new(|_| Coordinator::new(telemetry));
+    cx.set_global(Running(coordinator.clone()));
 
     let loop_coord = coordinator.clone();
     cx.spawn(async move |cx| {
@@ -1920,10 +1940,6 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
                 .timer(Duration::from_millis(8))
                 .await;
             let _ = cx.update(|cx| {
-                CAPTURING.store(
-                    loop_coord.read(cx).is_recording(),
-                    std::sync::atomic::Ordering::Relaxed,
-                );
                 while let Ok(action) = menu_rx.try_recv() {
                     match action {
                         MenuAction::ToggleCapture => {

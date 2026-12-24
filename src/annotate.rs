@@ -18,7 +18,7 @@ pub mod permissions;
 mod render;
 pub mod retention;
 mod screens;
-mod sketch;
+pub mod sketch;
 pub mod speech_model;
 pub mod thumbnail;
 mod transcribe;

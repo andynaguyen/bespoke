@@ -1,3 +1,4 @@
+mod guide;
 mod view;
 
 use std::path::PathBuf;
@@ -7,7 +8,11 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, SharedString, Subscription, Task, Window};
 
-use super::tour::{self, Attempt, CoachPreview, ModelAction, PreviewDetail, Stage, Starter};
+use super::tour::{
+    self, Attempt, CoachPreview, ModelAction, PreviewDetail, RecordStep, Stage, Starter,
+};
+use crate::annotate::capture::Ink;
+use crate::annotate::coordinator::Activity;
 use crate::annotate::permissions::{self, Permission};
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::t;
@@ -45,11 +50,18 @@ pub struct KeycapCoach {
     attempt: Attempt,
     flags: u64,
     dictating: bool,
-    capturing: bool,
+    activity: Activity,
+    opening_review: bool,
+    demo_window_predates_recording: bool,
+    guide: Option<guide::Clock>,
     review: Option<Review>,
     ticks: u32,
     _ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+fn is_recording(activity: Activity) -> bool {
+    matches!(activity, Activity::Recording(_))
 }
 
 fn initialize_input() {
@@ -162,7 +174,10 @@ impl KeycapCoach {
             attempt: Attempt::Ready,
             flags: 0,
             dictating: false,
-            capturing: false,
+            activity: Activity::Idle,
+            opening_review: false,
+            demo_window_predates_recording: false,
+            guide: None,
             review: None,
             ticks: 0,
             _ticker: None,
@@ -192,7 +207,12 @@ impl KeycapCoach {
                 this.accessibility_asked = true;
                 this.screen_asked = true;
             }
-            PreviewDetail::Live => this.capturing = true,
+            PreviewDetail::Live { demo_at } => {
+                this.activity = Activity::Recording(Ink::Blank);
+                this.guide = Some(guide::Clock::Still(demo_at));
+            }
+            PreviewDetail::Marked => this.activity = Activity::Recording(Ink::Drawn),
+            PreviewDetail::Saving => this.activity = Activity::Saving,
             PreviewDetail::Plain | PreviewDetail::Empty => {}
         }
         if stage == Stage::Preparing {
@@ -315,9 +335,13 @@ impl KeycapCoach {
         let dictating = AppHandle::global()
             .state::<Arc<AudioRecordingManager>>()
             .is_recording();
-        let capturing = crate::annotate::coordinator::capturing();
-        if (flags, dictating, capturing) != (self.flags, self.dictating, self.capturing) {
-            (self.flags, self.dictating, self.capturing) = (flags, dictating, capturing);
+        let activity = crate::annotate::coordinator::activity(cx);
+        if (flags, dictating, activity) != (self.flags, self.dictating, self.activity) {
+            if is_recording(activity) && !is_recording(self.activity) {
+                self.demo_window_predates_recording = self.stage == Stage::Record;
+            }
+            (self.flags, self.dictating, self.activity) = (flags, dictating, activity);
+            self.follow_guide();
             cx.notify();
         }
         match self.stage {
@@ -341,6 +365,22 @@ impl KeycapCoach {
                 self.poll_screen(window, cx)
             }
             _ => {}
+        }
+    }
+
+    fn record_step(&self) -> RecordStep {
+        tour::record_step(self.activity, self.opening_review)
+    }
+
+    fn follow_guide(&mut self) {
+        if !self.demo_window_predates_recording || !tour::shows_guide(self.activity, self.flags) {
+            self.guide = None;
+        } else if self.guide.is_none() {
+            self.guide = Some(if crate::ui::platform::reduce_motion() {
+                guide::Clock::DRAWN
+            } else {
+                guide::Clock::Since(Instant::now())
+            });
         }
     }
 
@@ -409,6 +449,7 @@ impl KeycapCoach {
                 cx.notify();
             }
             crate::annotate::CAPTURE_FINISHED if self.stage == Stage::Record => {
+                self.opening_review = true;
                 self.show_review(cx);
             }
             _ => {}
@@ -423,6 +464,7 @@ impl KeycapCoach {
                 .flatten();
             let _ = this.update(cx, |this, cx| {
                 this.review = review;
+                this.opening_review = false;
                 this.enter(Stage::Review, cx);
             });
         })

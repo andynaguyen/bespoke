@@ -410,6 +410,7 @@ impl RenderOnce for Dropdown {
                     width: Some(width),
                     frame_radius: Some(px(MENU_RADIUS)),
                     interactive: true,
+                    window: crate::ui::popup::PopupWindow::ChildOfMain,
                 };
                 crate::ui::popup::anchor("dropdown-menu", spec, move |_, cx| {
                     crate::ui::popup::surface("dropdown-menu", px(MENU_RADIUS))

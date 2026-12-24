@@ -217,15 +217,22 @@ fn press_tab(count: usize, cx: &mut App) {
     });
 }
 
+fn target_window_before_its_popups(cx: &mut App) -> Vec<AnyWindowHandle> {
+    let mut handles: Vec<AnyWindowHandle> = target_window(cx).into_iter().collect();
+    for handle in cx.windows() {
+        if !handles.contains(&handle) {
+            handles.push(handle);
+        }
+    }
+    handles
+}
+
 fn force_draw(cx: &mut AsyncApp) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    // An open dialog is its own window, which draws on its own schedule, so it gets drawn too.
     let views: Vec<usize> = cx
         .update(|cx| {
-            let mut handles: Vec<AnyWindowHandle> = target_window(cx).into_iter().collect();
-            handles.extend(key_window(cx).filter(|handle| !handles.contains(handle)));
-            handles
+            target_window_before_its_popups(cx)
                 .into_iter()
                 .filter_map(|handle| {
                     handle
@@ -367,6 +374,7 @@ fn capture_window(path: &std::path::Path, cx: &mut App) -> bool {
     let Some((number, frame, children)) = found else {
         return false;
     };
+    let overlays = crate::ui::popup::overlay_numbers(cx);
 
     // `BESPOKE_DEV_DESKTOP=1` keeps what is on screen below the window, so
     // glass shows what it refracts. It needs the Screen Recording permission.
@@ -387,8 +395,9 @@ fn capture_window(path: &std::path::Path, cx: &mut App) -> bool {
         } else {
             std::ptr::null()
         };
-        let mut ids: Vec<*const c_void> = children
+        let mut ids: Vec<*const c_void> = overlays
             .iter()
+            .chain(&children)
             .chain(std::iter::once(&number))
             .map(|&id| id as usize as *const c_void)
             .collect();

@@ -3,16 +3,18 @@ use gpui::{
     px, rems,
 };
 
-use super::{KeycapCoach, Review, binding, scratch_keyword, scratch_on};
+use super::{KeycapCoach, Review, binding, guide, scratch_keyword, scratch_on};
 use crate::i18n::{t, t_with};
 use crate::ui::clay::Clay;
 use crate::ui::components::{Button, ButtonVariant, RowDirection, Spinner, Typography, icon};
 use crate::ui::onboarding::top_padding;
-use crate::ui::onboarding::tour::{self, Attempt, Stage};
+use crate::ui::onboarding::tour::{self, Attempt, RecordStep, Stage};
 use crate::ui::theme::{Alpha, palette};
 
 const WRONG_TOTAL: &str = "$60.00";
-const INK_READABLE_BACKGROUND: u32 = 0xf4f4f6;
+const RECORD_KEYS: f32 = 72.;
+const INK_READABLE_RECEIPT_DARK: u32 = 0xf4f4f6;
+const INK_READABLE_RECEIPT_LIGHT: u32 = 0xffffff;
 
 impl KeycapCoach {
     fn key_is_lit(&self, label: &str, all: bool) -> bool {
@@ -347,7 +349,7 @@ impl KeycapCoach {
             .into_any_element()
     }
 
-    fn receipt_with_wrong_total(&self) -> AnyElement {
+    fn receipt_with_wrong_total(&self, cx: &App) -> AnyElement {
         let dark = gpui::rgb(0x1d1d1f);
         let rule = gpui::rgb(0xdcdce0);
         let item = |name: SharedString, price: &'static str| {
@@ -365,7 +367,13 @@ impl KeycapCoach {
             .w(px(300.))
             .p_4()
             .rounded(px(11.))
-            .bg(gpui::rgb(INK_READABLE_BACKGROUND))
+            .bg(gpui::rgb(if palette(cx).is_dark {
+                INK_READABLE_RECEIPT_DARK
+            } else {
+                INK_READABLE_RECEIPT_LIGHT
+            }))
+            .border_1()
+            .border_color(rule)
             .text_color(dark)
             .text_size(px(14.))
             .child(
@@ -382,40 +390,100 @@ impl KeycapCoach {
                     .flex()
                     .row_dir()
                     .justify_between()
-                    .pt_2()
+                    .pt_3()
+                    .pb_1()
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(16.))
                     .child(t("onboarding.coach.record.total"))
-                    .child(WRONG_TOTAL),
+                    .child(
+                        div()
+                            .relative()
+                            .child(WRONG_TOTAL)
+                            .child(guide::demo_window(self.guide)),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn spoken_line(&self, line: SharedString, active: bool, cx: &App) -> AnyElement {
+        let p = palette(cx);
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .row_dir()
+                    .items_center()
+                    .gap(px(5.))
+                    .sm_text()
+                    .text_color(p.text.a(if active { 0.85 } else { 0.6 }))
+                    .child(
+                        icon("mic")
+                            .size(px(14.))
+                            .when(active, |el| el.text_color(p.accent)),
+                    )
+                    .child(t("onboarding.coach.record.say")),
+            )
+            .child(
+                div()
+                    .text_center()
+                    .text_size(px(27.))
+                    .line_height(px(36.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if active { p.text } else { p.text.a(0.5) })
+                    .child(line),
             )
             .into_any_element()
     }
 
     fn record(&self, cx: &mut Context<Self>) -> AnyElement {
+        let step = self.record_step();
         let shortcut = binding(crate::annotate::RECORD_BINDING, cx);
         let keys_text = shortcut.join("");
-        let (hint, labels) = if self.capturing {
-            (
-                t_with("onboarding.coach.record.live", &[("keys", &keys_text)]),
-                vec!["⇧".to_string()],
-            )
+        let keys_arg: [(&str, &dyn std::fmt::Display); 1] = [("keys", &keys_text)];
+        let hint = match step {
+            RecordStep::Start => t_with("onboarding.coach.record.ready", &keys_arg),
+            RecordStep::Circle => t_with("onboarding.coach.record.circle", &keys_arg),
+            RecordStep::Finish => t_with("onboarding.coach.record.finish", &keys_arg),
+            RecordStep::Saving => t("onboarding.coach.record.saving"),
+        };
+        let labels = if step == RecordStep::Circle {
+            vec!["⇧".to_string()]
         } else {
-            (
-                t_with("onboarding.coach.record.ready", &[("keys", &keys_text)]),
-                shortcut,
-            )
+            shortcut
+        };
+        let action = if step == RecordStep::Saving {
+            Spinner::loader(rems(1.6), palette(cx).text.a(0.6)).into_any_element()
+        } else {
+            self.keys(&labels, RECORD_KEYS, false, cx)
         };
         self.column()
-            .child(self.receipt_with_wrong_total())
+            .child(self.spoken_line(
+                t("onboarding.coach.record.line"),
+                matches!(step, RecordStep::Circle | RecordStep::Finish),
+                cx,
+            ))
+            .child(self.receipt_with_wrong_total(cx))
             .child(
                 div()
+                    .mt(px(14.))
                     .max_w(rems(46.))
                     .text_center()
                     .text_size(px(16.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(hint),
             )
-            .child(self.keys(&labels, 72., false, cx))
+            .child(
+                div()
+                    .h(px(RECORD_KEYS + 3.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(action),
+            )
             .into_any_element()
     }
 
@@ -499,8 +567,11 @@ impl KeycapCoach {
 
     fn skip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let practicing = self.stage.is_practicing_dictation();
-        let can_leave_annotate =
-            matches!(self.stage, Stage::Screen | Stage::Restart | Stage::Record) && !self.capturing;
+        let can_leave_annotate = match self.stage {
+            Stage::Screen | Stage::Restart => !super::is_recording(self.activity),
+            Stage::Record => self.record_step() == RecordStep::Start,
+            _ => false,
+        };
         (practicing || can_leave_annotate).then(|| {
             div()
                 .absolute()

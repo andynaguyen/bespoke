@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use crate::annotate::capture::Ink;
+use crate::annotate::coordinator::Activity;
 use crate::settings::TourProgress;
 
 const EMPTY_RECORDING_RETRY_AFTER: Duration = Duration::from_secs(15);
@@ -149,6 +151,28 @@ pub fn judge_take(stage: Stage, text: &str, cut_by_voice: bool) -> Attempt {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RecordStep {
+    Start,
+    Circle,
+    Finish,
+    Saving,
+}
+
+pub fn record_step(activity: Activity, opening_review: bool) -> RecordStep {
+    match activity {
+        Activity::Recording(Ink::Drawn) => RecordStep::Finish,
+        Activity::Recording(Ink::Blank | Ink::Drawing) => RecordStep::Circle,
+        Activity::Saving => RecordStep::Saving,
+        Activity::Idle if opening_review => RecordStep::Saving,
+        Activity::Idle => RecordStep::Start,
+    }
+}
+
+pub fn shows_guide(activity: Activity, modifier_flags: u64) -> bool {
+    activity == Activity::Recording(Ink::Blank) && modifier_flags & SHIFT_MASK == 0
+}
+
 pub fn scratch_available(enabled: bool, keyword: &str) -> bool {
     enabled && !keyword.trim().is_empty()
 }
@@ -191,9 +215,13 @@ pub enum PreviewDetail {
     Cleared,
     Denied,
     Waiting,
-    Live,
+    Live { demo_at: Duration },
+    Marked,
+    Saving,
     Empty,
 }
+
+const PREVIEW_GUIDE_AT: Duration = Duration::from_millis(1_800);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CoachPreview {
@@ -204,6 +232,7 @@ pub struct CoachPreview {
 impl CoachPreview {
     pub fn parse(id: &str) -> Self {
         let (stage, detail) = id.split_once('-').unwrap_or((id, ""));
+        let (detail, ms) = detail.split_once('-').unwrap_or((detail, ""));
         Self {
             stage: match stage {
                 "accessibility" => Stage::Accessibility,
@@ -224,7 +253,11 @@ impl CoachPreview {
                 "cleared" => PreviewDetail::Cleared,
                 "denied" => PreviewDetail::Denied,
                 "waiting" => PreviewDetail::Waiting,
-                "live" => PreviewDetail::Live,
+                "live" => PreviewDetail::Live {
+                    demo_at: ms.parse().map_or(PREVIEW_GUIDE_AT, Duration::from_millis),
+                },
+                "marked" => PreviewDetail::Marked,
+                "saving" => PreviewDetail::Saving,
                 "empty" => PreviewDetail::Empty,
                 _ => PreviewDetail::Plain,
             },
@@ -232,10 +265,12 @@ impl CoachPreview {
     }
 }
 
+const SHIFT_MASK: u64 = 0x0002_0000;
+
 /// `CGEventFlags` bits for the modifier a keycap shows, or `None` for any other key.
 pub fn modifier_mask(label: &str) -> Option<u64> {
     match label {
-        "⇧" => Some(0x0002_0000),
+        "⇧" => Some(SHIFT_MASK),
         "⌃" => Some(0x0004_0000),
         "⌥" => Some(0x0008_0000),
         "⌘" => Some(0x0010_0000),
@@ -412,6 +447,47 @@ mod tests {
         assert_eq!(
             keyframe_lines(summary, 2),
             ["- #1 (0:01) a", "- #2 (0:02) b"]
+        );
+    }
+
+    #[test]
+    fn the_annotate_practice_follows_the_recording() {
+        let step = |activity| record_step(activity, false);
+        assert_eq!(step(Activity::Idle), RecordStep::Start);
+        assert_eq!(step(Activity::Recording(Ink::Blank)), RecordStep::Circle);
+        assert_eq!(step(Activity::Recording(Ink::Drawing)), RecordStep::Circle);
+        assert_eq!(step(Activity::Recording(Ink::Drawn)), RecordStep::Finish);
+        assert_eq!(step(Activity::Saving), RecordStep::Saving);
+        assert_eq!(record_step(Activity::Idle, true), RecordStep::Saving);
+    }
+
+    #[test]
+    fn the_demo_plays_until_the_user_draws() {
+        let shift = modifier_mask("⇧").unwrap();
+        let option = modifier_mask("⌥").unwrap();
+        let blank = Activity::Recording(Ink::Blank);
+        assert!(shows_guide(blank, 0));
+        assert!(shows_guide(blank, option));
+        assert!(!shows_guide(blank, shift | option));
+        assert!(!shows_guide(Activity::Recording(Ink::Drawing), 0));
+        assert!(!shows_guide(Activity::Recording(Ink::Drawn), 0));
+        assert!(!shows_guide(Activity::Idle, 0));
+    }
+
+    #[test]
+    fn a_live_preview_holds_the_demo_at_a_time() {
+        let detail = |id| CoachPreview::parse(id).detail;
+        assert_eq!(
+            detail("record-live-250"),
+            PreviewDetail::Live {
+                demo_at: Duration::from_millis(250)
+            }
+        );
+        assert_eq!(
+            detail("record-live"),
+            PreviewDetail::Live {
+                demo_at: PREVIEW_GUIDE_AT
+            }
         );
     }
 

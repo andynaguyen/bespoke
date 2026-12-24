@@ -265,6 +265,13 @@ pub fn set_shortcuts(shortcuts: Shortcuts) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ink {
+    Blank,
+    Drawing,
+    Drawn,
+}
+
 /// Notes when Bespoke's shortcut listener saw the record binding released.
 pub fn record_released() {
     if let Some(telemetry) = TELEMETRY.get() {
@@ -924,6 +931,24 @@ impl SharedCaptureTelemetry {
             macos::NO_KEY_SOURCE
         };
         annotate_log(format!("session clicks from {clicks}, keys from {keys}"));
+    }
+
+    pub fn ink(&self) -> Ink {
+        let live = self
+            .live_ink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let drawn = self
+            .strokes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .any(|stroke| !stroke.laser && stroke.pin.is_none());
+        match (drawn, live.is_some()) {
+            (true, _) => Ink::Drawn,
+            (false, true) => Ink::Drawing,
+            (false, false) => Ink::Blank,
+        }
     }
 
     pub fn take_cancel(&self) -> bool {
@@ -1831,6 +1856,30 @@ mod tests {
         assert!(is_pin_click(down, (1_000 + PIN_MAX_PRESS_MS, 10.0, 10.0)));
         assert!(!is_pin_click(down, (2_500, 10.0, 10.0)));
         assert!(!is_pin_click(down, (1_100, 10.0, 10.0 + slop)));
+    }
+
+    #[test]
+    fn only_ink_counts_as_drawn() {
+        let telemetry = session(1000.0, 1000.0);
+        let stroke = |pin, laser| Stroke {
+            t0: 0,
+            t1: 0,
+            fw: 1000,
+            fh: 1000,
+            on: None,
+            pin,
+            laser,
+            shift_released_at: None,
+            pts: vec![0, 0, 0],
+        };
+        let add = |stroke| telemetry.strokes.lock().unwrap().push(stroke);
+        add(stroke(Some(1), false));
+        add(stroke(None, true));
+        assert_eq!(telemetry.ink(), Ink::Blank);
+        *telemetry.live_ink.lock().unwrap() = Some(stroke(None, false));
+        assert_eq!(telemetry.ink(), Ink::Drawing);
+        add(stroke(None, false));
+        assert_eq!(telemetry.ink(), Ink::Drawn);
     }
 
     /// The poller draws ink while ⇧ is held. A ⇧-click after ink was drawn in the same hold is

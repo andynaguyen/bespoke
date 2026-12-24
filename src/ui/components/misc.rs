@@ -252,6 +252,7 @@ impl Render for Tooltip {
                 width: None,
                 frame_radius: Some(crate::ui::theme::radius::ROW),
                 interactive: false,
+                window: crate::ui::popup::PopupWindow::ChildOfMain,
             };
             return div()
                 .size(px(1.))

@@ -114,7 +114,11 @@
         "itemTwo": "Coffee",
         "total": "Total",
         "ready": "This total is wrong. Tap {{keys}} to start recording.",
-        "live": "Say what's wrong. Hold Shift and circle the total. Tap {{keys}} when you're done."
+        "circle": "Read the line out loud. Hold Shift and circle the total, like this, then tap {{keys}}.",
+        "finish": "Got it. Once you've said the line, tap {{keys}} to finish.",
+        "saving": "Writing down what you said and circled...",
+        "say": "Say this out loud",
+        "line": "The total doesn't add up."
       },
       "review": {
         "title": "This is what your agent reads",
@@ -124,7 +128,7 @@
       },
       "preview": {
         "scratched": "Lunch is at noon.",
-        "reviewLine": "#1 (0:03) [circled the total] \"The total should be fifty dollars, not sixty.\""
+        "reviewLine": "#1 (0:03) [circled the total] \"The total doesn't add up.\""
       }
     },
     "subtitle": "To get started, choose a transcription model",
