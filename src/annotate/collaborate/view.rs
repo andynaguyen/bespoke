@@ -2,7 +2,7 @@
 mod preview;
 mod stage;
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -15,8 +15,8 @@ use super::hub::{Ending, Phase, Snapshot};
 use super::permissions::{Decision, Question};
 use super::{HUB, control};
 use crate::annotate::audio::MIC_LEVEL_EVENT;
-use crate::annotate::capsule::{EDGE_GAP, capsule_origin};
-use crate::annotate::capture::{self, annotate_log};
+use crate::annotate::capsule::capsule_origin;
+use crate::annotate::capture::{self, annotate_log, shorten};
 use crate::annotate::laser_overlay::MetalLaserOverlay;
 use crate::annotate::screens::{self, Rect};
 use crate::app_handle::{AppEvent, AppHandle};
@@ -174,15 +174,9 @@ impl Bar {
         };
         self.at_top = get_settings(AppHandle::global()).overlay_position == OverlayPosition::Top;
         let size = [f64::from(BAR_W), f64::from(BAR_H)];
-        let Some(mut origin) = capsule_origin(pointer, size, self.at_top, EDGE_GAP) else {
-            return;
-        };
-        if self.at_top {
-            origin[1] -= f64::from(PAD_TOP);
-        } else {
-            origin[1] += f64::from(PAD_BOTTOM);
+        if let Some(origin) = capsule_origin(pointer, size, self.at_top) {
+            window.move_to(origin, cx);
         }
-        window.move_to(origin, cx);
     }
 
     fn show(&mut self, cx: &mut Context<Self>) {
@@ -239,9 +233,8 @@ impl Bar {
             return;
         };
         let center = [x + w / 2.0, y + h / 2.0];
-        let target = capture::discover_target_at(None, Some(center));
-        let f = target.frame;
-        let frame = [f.x, f.y, f.width, f.height];
+        let target = capture::discover_target_at(Some(center));
+        let frame = target.frame.rect();
         let visible = screens::current()
             .into_iter()
             .find(|screen| screens::contains(screen.frame, center))
@@ -253,14 +246,7 @@ impl Bar {
         };
         match MetalLaserOverlay::open(Arc::clone(telemetry), frame) {
             Ok(ink) => {
-                for ids in [
-                    &*telemetry.excluded_window_ids,
-                    &telemetry.passthrough_window_ids,
-                ] {
-                    ids.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(ink.window_number());
-                }
+                telemetry.add_ink_window(ink.window_number());
                 self.ink = Some(ink);
             }
             Err(error) => annotate_log(format!("Collaborate has no ink: {error}")),
@@ -383,15 +369,6 @@ impl Bar {
                 .into_any_element(),
         ]
     }
-}
-
-fn shorten(text: &str, most: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= most {
-        return text;
-    }
-    let start: String = text.chars().take(most.saturating_sub(1)).collect();
-    format!("{}…", start.trim_end())
 }
 
 fn always(snapshot: &Snapshot) -> Option<SharedString> {

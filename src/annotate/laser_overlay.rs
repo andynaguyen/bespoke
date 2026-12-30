@@ -14,8 +14,8 @@ use metal::{
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSPanel, NSScreen, NSStatusWindowLevel, NSView,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSPanel, NSStatusWindowLevel, NSView, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect};
 use objc2_quartz_core::CALayer;
@@ -102,18 +102,10 @@ fn pick_screen(
     on: [f64; 4],
 ) -> Option<(crate::annotate::screens::Screen, NSRect)> {
     let screens = crate::annotate::screens::current();
-    let index = crate::annotate::screens::index_for_rect(&screens, on)
-        .or_else(|| {
-            crate::annotate::screens::pointer()
-                .and_then(|p| crate::annotate::screens::index_at(&screens, p))
-        })
-        .or(if screens.is_empty() { None } else { Some(0) })?;
-    let screen = screens[index];
-    let primary_h = NSScreen::screens(mtm).firstObject()?.frame().size.height;
-    let [x, y, w, h] = crate::annotate::screens::flip(screen.frame, primary_h);
+    let screen = screens[crate::annotate::screens::index_for_rect(&screens, on)?];
     Some((
         screen,
-        NSRect::new(NSPoint::new(x, y), objc2_foundation::NSSize::new(w, h)),
+        crate::annotate::screens::to_appkit(screen.frame, mtm)?,
     ))
 }
 
@@ -352,8 +344,7 @@ impl SharedMetalOverlay {
     fn draw(&self) {
         let is_active = self.telemetry.active.load(Ordering::Acquire);
         let is_selecting = self.telemetry.selecting.load(Ordering::Acquire);
-        let is_device_pending = self.telemetry.capture_mode.load(Ordering::Acquire) == 3;
-        if !is_active && !is_selecting && !is_device_pending {
+        if !is_active && !is_selecting {
             return;
         }
         let now_ms = self.telemetry.elapsed_ms();
@@ -417,12 +408,6 @@ impl SharedMetalOverlay {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let active_laser = self
-            .telemetry
-            .active_laser
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
         let active_ink = self
             .telemetry
             .live_ink
@@ -432,9 +417,6 @@ impl SharedMetalOverlay {
 
         let mut strokes: Vec<(crate::annotate::model::Stroke, bool)> =
             committed_strokes.into_iter().map(|s| (s, false)).collect();
-        if let Some(laser) = active_laser {
-            strokes.push((laser, true));
-        }
         if let Some(ink) = active_ink {
             strokes.push((ink, true));
         }
@@ -516,6 +498,8 @@ impl SharedMetalOverlay {
             [px - ox, py - oy]
         };
 
+        let count = |len: usize| if is_active { len as u32 } else { 0 };
+        let (segment_count, pin_count) = (count(segments.len()), count(pins.len()));
         if segments.is_empty() {
             segments.push(PathSegment::default());
         }
@@ -530,11 +514,6 @@ impl SharedMetalOverlay {
         let tile_cols = (renderer.width / TILE_PT).ceil().max(1.0) as u32;
         let tile_rows = (renderer.height / TILE_PT).ceil().max(1.0) as u32;
         let shown = objc2::rc::autoreleasepool(|_| {
-            let segment_count = if !is_active || (segments.len() == 1 && segments[0].width == 0.0) {
-                0
-            } else {
-                segments.len().min(MAX_SEGMENTS)
-            };
             let uniforms = LaserUniforms {
                 resolution: [
                     renderer.width * renderer.scale,
@@ -545,12 +524,8 @@ impl SharedMetalOverlay {
                 tail_duration: picker_fade,
                 tip_active: if is_active && shift_held { 1.0 } else { 0.0 },
                 tip_pos: pointer,
-                segment_count: segment_count as u32,
-                pin_count: if !is_active || (pins.len() == 1 && pins[0].radius == 0.0) {
-                    0
-                } else {
-                    pins.len().min(MAX_PINS) as u32
-                },
+                segment_count,
+                pin_count,
                 constrain_rect: if is_constrained { 1.0 } else { 0.0 },
                 _pad1: mode_code,
                 target_rect: [tx, ty, tw, th],
@@ -573,17 +548,10 @@ impl SharedMetalOverlay {
             }
 
             let drawable = renderer.layer.next_drawable()?;
-            let pass = RenderPassDescriptor::new();
-            let attachment = pass.color_attachments().object_at(0).unwrap();
-            attachment.set_texture(Some(drawable.texture()));
-            attachment.set_load_action(MTLLoadAction::Clear);
-            attachment.set_clear_color(metal::MTLClearColor::new(0.0, 0.0, 0.0, 0.0));
-            attachment.set_store_action(MTLStoreAction::Store);
-
             let cmd = renderer.command_queue.new_command_buffer();
             encode_overlay(
                 cmd,
-                pass,
+                drawable.texture(),
                 &renderer.device,
                 renderer.pipelines.for_frame(&uniforms),
                 &uniforms,
@@ -705,14 +673,6 @@ impl OverlayPipelines {
     }
 }
 
-/// The variant that runs every pixel through the tiles and the whole frame: correct for any
-/// frame, and what every frame ran before the shader was specialised.
-#[cfg(test)]
-fn overlay_pipeline(device: &metal::DeviceRef) -> Result<RenderPipelineState, String> {
-    let library = overlay_library(device)?;
-    specialised_pipeline(device, &library, true, false)
-}
-
 fn overlay_library(device: &metal::DeviceRef) -> Result<metal::Library, String> {
     device
         .new_library_with_source(
@@ -760,13 +720,19 @@ fn specialised_pipeline(
 
 fn encode_overlay(
     cmd: &metal::CommandBufferRef,
-    pass: &metal::RenderPassDescriptorRef,
+    texture: &metal::TextureRef,
     device: &metal::DeviceRef,
     pipeline: &RenderPipelineState,
     uniforms: &LaserUniforms,
     segments: &[PathSegment],
     pins: &[PinMarker],
 ) {
+    let pass = RenderPassDescriptor::new();
+    let attachment = pass.color_attachments().object_at(0).unwrap();
+    attachment.set_texture(Some(texture));
+    attachment.set_load_action(MTLLoadAction::Clear);
+    attachment.set_clear_color(metal::MTLClearColor::new(0.0, 0.0, 0.0, 0.0));
+    attachment.set_store_action(MTLStoreAction::Store);
     let enc = cmd.new_render_command_encoder(pass);
     enc.set_render_pipeline_state(pipeline);
     enc.set_fragment_bytes(
@@ -804,6 +770,10 @@ mod tests {
     /// `setFragmentBytes` aborts in the driver past 4 KB.
     const SET_BYTES_LIMIT: usize = 4096;
 
+    /// The variant with ink and without the early clear in `OverlayPipelines`, correct for any
+    /// frame.
+    const GENERAL: usize = 2;
+
     /// Which shader an offscreen frame runs through.
     #[derive(Clone, Copy)]
     enum Shader {
@@ -823,13 +793,9 @@ mod tests {
     ) -> Option<Vec<u8>> {
         let device = metal::Device::system_default()?;
         let pipelines = OverlayPipelines::new(&device).expect("pipelines");
-        let general;
         let pipeline = match shader {
             Shader::Picked => pipelines.for_frame(uniforms),
-            Shader::General => {
-                general = overlay_pipeline(&device).expect("pipeline");
-                &general
-            }
+            Shader::General => &pipelines.0[GENERAL],
         };
         let [w, h] = uniforms.resolution.map(|v| v as u64);
         let descriptor = metal::TextureDescriptor::new();
@@ -839,15 +805,9 @@ mod tests {
         descriptor.set_usage(metal::MTLTextureUsage::RenderTarget);
         descriptor.set_storage_mode(metal::MTLStorageMode::Shared);
         let texture = device.new_texture(&descriptor);
-        let pass = RenderPassDescriptor::new();
-        let attachment = pass.color_attachments().object_at(0).unwrap();
-        attachment.set_texture(Some(&texture));
-        attachment.set_load_action(MTLLoadAction::Clear);
-        attachment.set_clear_color(metal::MTLClearColor::new(0.0, 0.0, 0.0, 0.0));
-        attachment.set_store_action(MTLStoreAction::Store);
         let queue = device.new_command_queue();
         let cmd = queue.new_command_buffer();
-        encode_overlay(cmd, pass, &device, pipeline, uniforms, segments, pins);
+        encode_overlay(cmd, &texture, &device, pipeline, uniforms, segments, pins);
         cmd.commit();
         cmd.wait_until_completed();
         let mut pixels = vec![0u8; (w * h * 4) as usize];
@@ -888,16 +848,8 @@ mod tests {
             ..off_screen
         };
         let uniforms = LaserUniforms {
-            resolution: [size as f32, size as f32],
-            scale: 1.0,
-            now_sec: 1.0,
-            tail_duration: 1.0,
             segment_count: MAX_SEGMENTS as u32,
-            target_rect: [0.0, 0.0, size as f32, size as f32],
-            tile_cols: 2,
-            tile_rows: 2,
-            tile_size: TILE_PT,
-            ..Default::default()
+            ..recording_uniforms(size as f32, size as f32, 1.0)
         };
         let Some(pixels) = render_offscreen(
             Shader::Picked,
@@ -942,16 +894,8 @@ mod tests {
                 alpha,
             });
             let uniforms = LaserUniforms {
-                resolution: [size as f32, size as f32],
-                scale,
-                now_sec: 1.0,
-                tail_duration: 1.0,
                 pin_count: u32::from(pin.radius > 0.0),
-                target_rect: [0.0, 0.0, points, points],
-                tile_cols: 1,
-                tile_rows: 1,
-                tile_size: TILE_PT,
-                ..Default::default()
+                ..recording_uniforms(points, points, scale)
             };
             let Some(pixels) =
                 render_offscreen(Shader::Picked, &uniforms, &[PathSegment::default()], &[pin])
@@ -987,23 +931,7 @@ mod tests {
     #[test]
     fn tiled_frame_matches_an_untiled_one() {
         let (width, height, scale) = (256.0_f32, 192.0_f32, 2.0_f32);
-        let ink: Vec<[f32; 2]> = (0..48)
-            .map(|i| {
-                let t = i as f32 / 48.0 * std::f32::consts::TAU;
-                [128.0 + 90.0 * t.cos(), 96.0 + 60.0 * t.sin()]
-            })
-            .collect();
-        let mut segments: Vec<PathSegment> = smooth_ink_points(&ink)
-            .windows(2)
-            .map(|pair| PathSegment {
-                a: pair[0].0,
-                b: pair[1].0,
-                w0: pair[0].1,
-                w1: pair[1].1,
-                kind: SEGMENT_INK,
-                width: 1.0,
-            })
-            .collect();
+        let mut segments = ink_loop(128.0, 96.0, 90.0, 60.0, 1.0);
         // Ink at full pressure and a laser at full weight reach the furthest, both crossing
         // tile edges both ways.
         segments.extend((0..12).map(|i| PathSegment {
@@ -1022,18 +950,9 @@ mod tests {
             kind: SEGMENT_LASER,
             width: 3.0,
         }));
-        let n = segments.len() as u32;
         let uniforms = LaserUniforms {
-            resolution: [width * scale, height * scale],
-            scale,
-            now_sec: 5.0,
-            tail_duration: 1.0,
-            segment_count: n,
-            target_rect: [0.0, 0.0, width, height],
-            tile_cols: (width / TILE_PT).ceil() as u32,
-            tile_rows: (height / TILE_PT).ceil() as u32,
-            tile_size: TILE_PT,
-            ..LaserUniforms::default()
+            segment_count: segments.len() as u32,
+            ..recording_uniforms(width, height, scale)
         };
         let pins = [PinMarker::default()];
         let Some(tiled) = render_offscreen(Shader::Picked, &uniforms, &segments, &pins) else {
@@ -1141,82 +1060,33 @@ mod tests {
             1.05,
         );
         let (radius, alpha) = pin_pulse(40).expect("pulse showing");
-        let pin = vec![PinMarker {
+        let pin = [PinMarker {
             pos: [width * 0.7, height * 0.3],
             radius,
             alpha,
         }];
-        let none = vec![PathSegment::default()];
-        let no_pin = vec![PinMarker::default()];
-        let with =
-            |uniforms: LaserUniforms, segments: &[PathSegment], pins: &[PinMarker]| LaserUniforms {
-                segment_count: if segments[0].width == 0.0 {
-                    0
-                } else {
-                    segments.len() as u32
-                },
-                pin_count: if pins[0].radius == 0.0 {
-                    0
-                } else {
-                    pins.len() as u32
-                },
+        let kind = |name, uniforms, segments: &[PathSegment], pins: &[PinMarker]| {
+            let uniforms = LaserUniforms {
+                segment_count: segments.len() as u32,
+                pin_count: pins.len() as u32,
                 ..uniforms
             };
+            // Metal needs at least one item in each buffer.
+            let (mut segments, mut pins) = (segments.to_vec(), pins.to_vec());
+            segments.resize(segments.len().max(1), PathSegment::default());
+            pins.resize(pins.len().max(1), PinMarker::default());
+            (name, uniforms, segments, pins)
+        };
         vec![
-            (
-                "nothing drawn",
-                with(settled, &none, &no_pin),
-                none.clone(),
-                no_pin.clone(),
-            ),
-            (
-                "start glow",
-                with(glow, &none, &no_pin),
-                none.clone(),
-                no_pin.clone(),
-            ),
-            (
-                "picker",
-                with(picker, &none, &no_pin),
-                none.clone(),
-                no_pin.clone(),
-            ),
-            (
-                "window dim and border",
-                with(window, &none, &no_pin),
-                none.clone(),
-                no_pin.clone(),
-            ),
-            (
-                "Shift tip, no ink",
-                with(tip, &none, &no_pin),
-                none.clone(),
-                no_pin.clone(),
-            ),
-            (
-                "a pin",
-                with(settled, &none, &pin),
-                none.clone(),
-                pin.clone(),
-            ),
-            (
-                "circle half drawn",
-                with(tip, &half, &no_pin),
-                half.clone(),
-                no_pin.clone(),
-            ),
-            (
-                "circle in a window",
-                with(window, &full, &pin),
-                full.clone(),
-                pin.clone(),
-            ),
-            (
-                "circle in the start glow",
-                with(glow, &full, &no_pin),
-                full,
-                no_pin,
-            ),
+            kind("nothing drawn", settled, &[], &[]),
+            kind("start glow", glow, &[], &[]),
+            kind("picker", picker, &[], &[]),
+            kind("window dim and border", window, &[], &[]),
+            kind("Shift tip, no ink", tip, &[], &[]),
+            kind("a pin", settled, &[], &pin),
+            kind("circle half drawn", tip, &half, &[]),
+            kind("circle in a window", window, &full, &pin),
+            kind("circle in the start glow", glow, &full, &[]),
         ]
     }
 
@@ -1317,8 +1187,8 @@ mod tests {
         let Some(device) = metal::Device::system_default() else {
             return;
         };
-        let general = overlay_pipeline(&device).expect("pipeline");
         let pipelines = OverlayPipelines::new(&device).expect("pipelines");
+        let general = &pipelines.0[GENERAL];
         let (width, height) = (5120.0, 2160.0);
         let descriptor = metal::TextureDescriptor::new();
         descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
@@ -1345,15 +1215,11 @@ mod tests {
             let mut times = [Vec::new(), Vec::new()];
             for round in 0..50 {
                 for which in [round % 2, 1 - round % 2] {
-                    let pass = RenderPassDescriptor::new();
-                    let attachment = pass.color_attachments().object_at(0).unwrap();
-                    attachment.set_texture(Some(&texture));
-                    attachment.set_load_action(MTLLoadAction::Clear);
-                    attachment.set_clear_color(metal::MTLClearColor::new(0.0, 0.0, 0.0, 0.0));
-                    attachment.set_store_action(MTLStoreAction::Store);
-                    let pipeline = if which == 0 { &general } else { specialised };
+                    let pipeline = if which == 0 { general } else { specialised };
                     let cmd = queue.new_command_buffer();
-                    encode_overlay(cmd, pass, &device, pipeline, &uniforms, &segments, &pins);
+                    encode_overlay(
+                        cmd, &texture, &device, pipeline, &uniforms, &segments, &pins,
+                    );
                     cmd.commit();
                     cmd.wait_until_completed();
                     if round >= 2 {

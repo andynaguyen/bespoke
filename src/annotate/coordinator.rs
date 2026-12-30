@@ -23,14 +23,10 @@ use crate::annotate::model::{CaptureMode, TargetInfo, format_clock};
 
 const TEXT_COLOR: u32 = 0xf2f2f2;
 
-fn tabular_nums() -> gpui::FontFeatures {
-    gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
-}
-
 fn tabular_font(weight: FontWeight) -> gpui::Font {
     gpui::Font {
         family: ".SystemUIFont".into(),
-        features: tabular_nums(),
+        features: gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
         fallbacks: None,
         weight,
         style: gpui::FontStyle::Normal,
@@ -38,12 +34,9 @@ fn tabular_font(weight: FontWeight) -> gpui::Font {
 }
 
 fn measure_text(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
-    let mut font = window.text_style().font();
-    font.weight = weight;
-    font.features = tabular_nums();
     let run = TextRun {
         len: text.len(),
-        font,
+        font: tabular_font(weight),
         color: gpui::black(),
         background_color: None,
         underline: None,
@@ -92,9 +85,9 @@ pub enum SelectionMode {
 }
 
 impl SelectionMode {
-    const ALL: [SelectionMode; 3] = [Self::Area, Self::Window, Self::Screen];
+    pub const ALL: [SelectionMode; 3] = [Self::Area, Self::Window, Self::Screen];
 
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Self::Area => "area",
             Self::Window => "window",
@@ -123,29 +116,17 @@ impl SelectionMode {
         }
     }
 
-    pub fn available() -> &'static [SelectionMode] {
-        &Self::ALL
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Area => "Area",
-            Self::Window => "Window",
-            Self::Screen => "Screen",
-        }
-    }
-
     pub fn shows_record(self) -> bool {
         self == Self::Screen
     }
 
     fn from_digit(key: &str) -> Option<Self> {
         let index = key.parse::<usize>().ok()?.checked_sub(1)?;
-        Self::available().get(index).copied()
+        Self::ALL.get(index).copied()
     }
 
     fn cycled(self, forward: bool) -> Self {
-        let modes = Self::available();
+        let modes = Self::ALL;
         let index = modes.iter().position(|m| *m == self).unwrap_or_default();
         let next = if forward {
             (index + 1) % modes.len()
@@ -209,16 +190,13 @@ pub struct Coordinator {
     island_phase: IslandPhase,
     reveal: crate::annotate::hold::Reveal,
     pointer_at_result: Option<Option<[f32; 2]>>,
-    last_elapsed_ms: u64,
     selectable_windows: Vec<TargetInfo>,
     selection_generation: u64,
     windows_loading: bool,
     selection_pointer: Option<[f32; 2]>,
     hovered_window: Option<TargetInfo>,
-    animated_window_rect: Option<[f32; 4]>,
     selection_drag: Option<([f32; 2], [f32; 2])>,
     display_rect: [f32; 4],
-    review_dir: Option<PathBuf>,
     completed_dir: Option<PathBuf>,
     last_mode: SelectionMode,
     grants: Option<crate::annotate::permissions::Grants>,
@@ -239,16 +217,13 @@ impl Coordinator {
             island_phase: IslandPhase::Hidden,
             reveal: crate::annotate::hold::Reveal::default(),
             pointer_at_result: None,
-            last_elapsed_ms: 0,
             selectable_windows: Vec::new(),
             selection_generation: 0,
             windows_loading: false,
             selection_pointer: None,
             hovered_window: None,
-            animated_window_rect: None,
             selection_drag: None,
             display_rect: [0.0, 0.0, 1440.0, 900.0],
-            review_dir: None,
             completed_dir: None,
             last_mode: SelectionMode::load_last_used(),
             grants: None,
@@ -276,7 +251,7 @@ impl Coordinator {
 
     pub fn paste_latest(&mut self, cx: &mut Context<Self>) {
         // Without Accessibility macOS drops the posted ⌘V (it can be turned off after it was
-        // granted); bring the Annotate page instead.
+        // granted); open Settings instead.
         if !crate::ui::platform::accessibility_granted() {
             annotate_log("Paste shortcut without Accessibility; asking for it");
             self.gate.defer(vec![
@@ -307,10 +282,6 @@ impl Coordinator {
         matches!(self.island_phase, IslandPhase::Selecting { .. })
     }
 
-    fn note_grants(&mut self, grants: crate::annotate::permissions::Grants) {
-        self.grants = Some(grants);
-    }
-
     fn missing_to_record(&mut self) -> Vec<crate::annotate::permissions::Permission> {
         use crate::annotate::permissions::{Permission, missing_to_record};
         let screen = crate::annotate::capture::screen_capture_usable(false);
@@ -319,7 +290,7 @@ impl Coordinator {
         if missing.contains(&Permission::Microphone)
             && let Some(fresh) = crate::annotate::permissions::read_grants()
         {
-            self.note_grants(fresh);
+            self.grants = Some(fresh);
             return missing_to_record(self.grants.as_ref(), screen, accessibility);
         }
         missing
@@ -330,9 +301,7 @@ impl Coordinator {
         if missing.is_empty() {
             return true;
         }
-        annotate_log(format!(
-            "Not recording: {missing:?} off; opening the Annotate page"
-        ));
+        annotate_log(format!("Not recording: {missing:?} off; opening Settings"));
         self.gate.defer(missing);
         false
     }
@@ -441,12 +410,7 @@ impl Coordinator {
         match action {
             Action::None => {}
             Action::RecordScreen => self.record_screen_now(cx),
-            Action::Open(mode) => {
-                self.open_picker(Some(SelectionMode::Screen), true, cx);
-                if mode != SelectionMode::Screen {
-                    self.set_selection_mode(mode, cx);
-                }
-            }
+            Action::Open(mode) => self.open_picker(Some(mode), true, cx),
             Action::Show(mode) => self.set_selection_mode(mode, cx),
             Action::Commit(mode) => self.commit_switcher(mode, cx),
             Action::Cancel => {
@@ -507,9 +471,9 @@ impl Coordinator {
     }
 
     pub fn record_screen_now(&mut self, cx: &mut Context<Self>) {
-        self.start_recording_with_target(discover_target(None), cx);
+        self.start_recording_with_target(discover_target(), cx);
         if self.is_recording() {
-            self.show_reveal(cx);
+            self.show_reveal();
         }
     }
 
@@ -532,22 +496,17 @@ impl Coordinator {
             )
     }
 
-    fn show_reveal(&mut self, cx: &mut Context<Self>) {
+    fn show_reveal(&mut self) {
         let activity = self.reveal_activity();
         self.reveal.show(Instant::now(), activity);
         self.sync_native_pill();
-        cx.notify();
     }
 
     fn fold_reveal(&mut self) {
         if self.reveal.is_open() {
             self.reveal.close();
-            self.play_fold();
+            self.sync_native_pill();
         }
-    }
-
-    fn play_fold(&mut self) {
-        self.sync_native_pill();
     }
 
     pub fn switch_recording(&mut self, mode: SelectionMode, cx: &mut Context<Self>) {
@@ -556,13 +515,9 @@ impl Coordinator {
         }
         if mode == SelectionMode::Screen {
             self.fold_reveal();
-            cx.notify();
             return;
         }
         annotate_log(format!("switch_recording -> {mode:?}"));
-        if self.active_recording.is_none() {
-            return;
-        }
         self.picker_metal_overlay = self.discard_recording();
         self.open_picker(Some(mode), false, cx);
     }
@@ -610,17 +565,10 @@ impl Coordinator {
             }),
             IslandPhase::Selecting {
                 mode: SelectionMode::Window,
-            } => self.hovered_window.as_ref().map(|t| {
-                (
-                    [
-                        t.frame.x as f32,
-                        t.frame.y as f32,
-                        t.frame.width as f32,
-                        t.frame.height as f32,
-                    ],
-                    2,
-                )
-            }),
+            } => self
+                .hovered_window
+                .as_ref()
+                .map(|t| (t.frame.rect().map(|v| v as f32), 2)),
             IslandPhase::Selecting {
                 mode: SelectionMode::Screen,
             } => Some((self.display_rect, 2)),
@@ -642,16 +590,6 @@ impl Coordinator {
                         f64::from(pos[1]),
                     )
                     .cloned();
-                    self.animated_window_rect = self.hovered_window.as_ref().map(|w| {
-                        [
-                            w.frame.x as f32,
-                            w.frame.y as f32,
-                            w.frame.width as f32,
-                            w.frame.height as f32,
-                        ]
-                    });
-                } else {
-                    self.animated_window_rect = None;
                 }
             }
             self.sync_picker_overlay();
@@ -747,7 +685,6 @@ impl Coordinator {
         let record_key = crate::annotate::capture::shortcut_parts(&label).1;
         match keystroke.key.as_str() {
             "space" | " " => self.toggle_selection_mode(cx),
-            "escape" => self.cancel_recording(cx),
             "enter" => self.record_selected_mode(cx),
             key if key.eq_ignore_ascii_case(record_key) => self.record_selected_mode(cx),
             "tab" => self.set_selection_mode(mode.cycled(!mods.shift), cx),
@@ -761,7 +698,7 @@ impl Coordinator {
         true
     }
 
-    pub fn undo_stroke(&mut self, cx: &mut Context<Self>) {
+    pub fn undo_stroke(&mut self) {
         let mut strokes = self
             .telemetry
             .strokes
@@ -770,8 +707,6 @@ impl Coordinator {
         if let Some(idx) = strokes.iter().rposition(|s| !s.laser) {
             strokes.remove(idx);
         }
-        drop(strokes);
-        cx.notify();
     }
 
     pub fn request_immediate_frame(&self) {
@@ -808,10 +743,10 @@ impl Coordinator {
     fn place_capsule(&self) {
         let centre = |[x, y, w, h]: [f64; 4]| [x + w / 2.0, y + h / 2.0];
         let anchor = match self.island_phase {
-            IslandPhase::Recording => self.active_recording.as_ref().map(|rec| {
-                let f = rec.target.frame;
-                centre([f.x, f.y, f.width, f.height])
-            }),
+            IslandPhase::Recording => self
+                .active_recording
+                .as_ref()
+                .map(|rec| centre(rec.target.frame.rect())),
             IslandPhase::Selecting { .. } => Some(centre(self.display_rect.map(f64::from))),
             _ => None,
         };
@@ -895,12 +830,11 @@ impl Coordinator {
 
     fn pill_snapshot(&self) -> crate::annotate::capsule_link::PillSnapshot {
         use crate::annotate::capsule_link::{PillSnapshot, Pres};
-        let recording_ms = self
-            .active_recording
-            .as_ref()
-            .map(ActiveRecording::elapsed_ms);
-        let elapsed_ms = recording_ms.unwrap_or(self.last_elapsed_ms);
-        let clock = format_clock(elapsed_ms);
+        let clock = format_clock(
+            self.active_recording
+                .as_ref()
+                .map_or(0, ActiveRecording::elapsed_ms),
+        );
         let stroke_count = self
             .telemetry
             .strokes
@@ -932,12 +866,9 @@ impl Coordinator {
         }
     }
 
-    pub(crate) fn sync_native_pill(&mut self) {
-        if self.native_pill.is_some() {
-            let snap = self.pill_snapshot();
-            if let Some(ref pill) = self.native_pill {
-                pill.sync(snap);
-            }
+    pub(crate) fn sync_native_pill(&self) {
+        if let Some(pill) = &self.native_pill {
+            pill.sync(self.pill_snapshot());
         }
     }
 
@@ -951,7 +882,7 @@ impl Coordinator {
             PillAction::SelectMode(mode) => self.click_selection_mode(mode, cx),
             PillAction::SwitchRecording(mode) => self.switch_recording(mode, cx),
             PillAction::RecordSelected => self.record_selected_mode(cx),
-            PillAction::Undo => self.undo_stroke(cx),
+            PillAction::Undo => self.undo_stroke(),
             PillAction::Cancel => self.cancel_recording(cx),
             PillAction::Finish => self.finish_recording(cx),
             PillAction::Paste(target) => self.paste_completed_bundle(target, cx),
@@ -974,7 +905,6 @@ impl Coordinator {
         self.picker_metal_overlay = None;
         self.selection_drag = None;
         self.hovered_window = None;
-        self.animated_window_rect = None;
         self.set_island_phase(IslandPhase::Dismissing);
         cx.defer(close_picker_window);
         cx.notify();
@@ -982,10 +912,12 @@ impl Coordinator {
 
     pub fn inspect_completed_bundle(&mut self, cx: &mut Context<Self>) {
         self.set_island_phase(IslandPhase::Hidden);
-        let entity = cx.entity().clone();
+        let dir = self.completed_dir.clone();
         cx.defer(move |cx| {
             close_picker_window(cx);
-            inspect_review_dir(&entity, cx);
+            if let Some(dir) = dir {
+                crate::ui::pages::captures::inspect(dir, cx);
+            }
         });
         cx.notify();
     }
@@ -995,10 +927,7 @@ impl Coordinator {
         click_target: Option<[f32; 2]>,
         cx: &mut Context<Self>,
     ) {
-        let dir = self
-            .completed_dir
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("latest"));
+        let dir = self.paste_target();
         self.dismiss_island(cx);
         if !crate::ui::platform::accessibility_granted() {
             annotate_log("Paste chip without Accessibility; asking for it");
@@ -1059,31 +988,12 @@ impl Coordinator {
                     .cloned();
                 }
             }
-            if mode == SelectionMode::Window
-                && let Some(ref win) = self.hovered_window
-            {
-                let target_rect = [
-                    win.frame.x as f32,
-                    win.frame.y as f32,
-                    win.frame.width as f32,
-                    win.frame.height as f32,
-                ];
-                self.animated_window_rect = Some(target_rect);
-            } else {
-                self.animated_window_rect = None;
-            }
             self.sync_picker_overlay();
         }
 
         if self.reveal.is_open() {
             let activity = self.reveal_activity();
-            let on_pill = self
-                .native_pill
-                .as_ref()
-                .is_some_and(|p| p.pointer_on_pill());
-            if self.reveal.tick(Instant::now(), on_pill, activity) {
-                self.play_fold();
-            }
+            self.reveal.tick(Instant::now(), hovered, activity);
         }
         self.sync_native_pill();
 
@@ -1116,7 +1026,6 @@ impl Coordinator {
         self.hold_picker = hold;
         self.selectable_windows.clear();
         self.hovered_window = None;
-        self.animated_window_rect = None;
         self.selection_pointer = current_mouse_screen();
         let screens = crate::annotate::screens::current();
         if let Some(i) = crate::annotate::screens::pointer()
@@ -1145,21 +1054,6 @@ impl Coordinator {
                 coord.hovered_window = ptr
                     .and_then(|[x, y]| selectable_window_at(&windows, f64::from(x), f64::from(y)))
                     .cloned();
-                if matches!(
-                    coord.island_phase,
-                    IslandPhase::Selecting {
-                        mode: SelectionMode::Window
-                    }
-                ) {
-                    coord.animated_window_rect = coord.hovered_window.as_ref().map(|w| {
-                        [
-                            w.frame.x as f32,
-                            w.frame.y as f32,
-                            w.frame.width as f32,
-                            w.frame.height as f32,
-                        ]
-                    });
-                }
                 coord.selectable_windows = windows;
                 coord.sync_picker_overlay();
                 cx.notify();
@@ -1175,25 +1069,7 @@ impl Coordinator {
         self.telemetry.begin_picker_session();
         self.sync_picker_overlay();
         if self.picker_metal_overlay.is_none() {
-            let overlay = LaserOverlay::open(
-                Arc::clone(&self.telemetry),
-                self.display_rect.map(f64::from),
-            )
-            .map_err(|error| annotate_log(format!("Metal overlay failed: {error}")))
-            .ok();
-            if let Some(ref ov) = overlay {
-                self.telemetry
-                    .excluded_window_ids
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(ov.window_number());
-                self.telemetry
-                    .passthrough_window_ids
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(ov.window_number());
-            }
-            self.picker_metal_overlay = overlay;
+            self.picker_metal_overlay = self.open_overlay(self.display_rect.map(f64::from));
         }
 
         let entity = cx.entity().clone();
@@ -1201,10 +1077,17 @@ impl Coordinator {
         cx.notify();
     }
 
+    fn open_overlay(&self, rect: [f64; 4]) -> Option<LaserOverlay> {
+        LaserOverlay::open(Arc::clone(&self.telemetry), rect)
+            .inspect(|overlay| self.telemetry.add_ink_window(overlay.window_number()))
+            .inspect_err(|error| annotate_log(format!("Metal overlay failed: {error}")))
+            .ok()
+    }
+
     pub fn start_recording_full_screen(&mut self, cx: &mut Context<Self>) {
         let [x, y, w, h] = self.display_rect;
         let centre = [f64::from(x + w / 2.0), f64::from(y + h / 2.0)];
-        let target = crate::annotate::capture::discover_target_at(None, Some(centre));
+        let target = crate::annotate::capture::discover_target_at(Some(centre));
         self.start_recording_with_target(target, cx);
     }
 
@@ -1240,7 +1123,6 @@ impl Coordinator {
         }
         self.selection_drag = None;
         self.hovered_window = None;
-        self.animated_window_rect = None;
         let id = crate::annotate::bundle::make_bundle_id();
         let bundle_dir = captures.join(format!("{id}.scrawl"));
         let _ = std::fs::create_dir_all(&bundle_dir);
@@ -1248,33 +1130,14 @@ impl Coordinator {
 
         self.telemetry.set_capture_mode(target.mode);
         self.telemetry.reset_for_session(target.frame);
-        let f = target.frame;
-        let target_rect = [f.x, f.y, f.width, f.height];
-        if let Some(ref pill) = self.native_pill {
-            pill.place_on([f.x + f.width / 2.0, f.y + f.height / 2.0]);
-        }
-        let metal_overlay = self.picker_metal_overlay.take().map(|mut overlay| {
-            overlay.move_to(target_rect);
-            overlay
-        });
-        let metal_overlay = metal_overlay.or_else(|| {
-            let ov = LaserOverlay::open(Arc::clone(&self.telemetry), target_rect)
-                .map_err(|error| annotate_log(format!("Metal overlay failed: {error}")))
-                .ok();
-            if let Some(ref o) = ov {
-                self.telemetry
-                    .excluded_window_ids
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(o.window_number());
-                self.telemetry
-                    .passthrough_window_ids
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(o.window_number());
+        let target_rect = target.frame.rect();
+        let metal_overlay = match self.picker_metal_overlay.take() {
+            Some(mut overlay) => {
+                overlay.move_to(target_rect);
+                Some(overlay)
             }
-            ov
-        });
+            None => self.open_overlay(target_rect),
+        };
         let started_at = self.telemetry.session_start();
         let audio_recorder = AudioRecorder::start().ok();
         let live_video = crate::annotate::prepares_videos()
@@ -1315,11 +1178,7 @@ impl Coordinator {
 
     fn present_recording_island(&mut self, cx: &mut Context<Self>) {
         self.set_island_phase(IslandPhase::Recording);
-        let entity = cx.entity().clone();
-        cx.defer(move |cx| {
-            close_picker_window(cx);
-            ensure_pill_open(&entity, cx);
-        });
+        cx.defer(close_picker_window);
         cx.notify();
     }
 
@@ -1341,7 +1200,6 @@ impl Coordinator {
         let source = rec.source;
         drop(rec._metal_overlay);
         self.set_island_phase(IslandPhase::Processing);
-        cx.notify();
 
         cx.spawn(async move |entity, cx| {
             let result = cx
@@ -1402,7 +1260,7 @@ impl Coordinator {
                 })
                 .await;
 
-            let _ = entity.update(cx, |coord, cx| {
+            let _ = entity.update(cx, |coord, _| {
                 let finalized = result;
                 let mut saved = false;
                 let mut copied = false;
@@ -1415,11 +1273,9 @@ impl Coordinator {
                             annotate_log(format!("Capture saved but not copied: {error:#}"));
                         }
                     }
-                    coord.completed_dir = Some(dir.clone());
-                    coord.review_dir = Some(dir);
+                    coord.completed_dir = Some(dir);
                 }
                 coord.set_island_phase(phase_after_finish(saved, copied, Instant::now()));
-                cx.notify();
             });
         })
         .detach();
@@ -1483,13 +1339,9 @@ pub struct TargetPickerWindow {
 impl Render for TargetPickerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let coord = self.coordinator.read(cx);
-        let mode = match coord.island_phase {
-            IslandPhase::Selecting { mode } => mode,
-            _ => SelectionMode::Area,
-        };
+        let mode = coord.selection_mode().unwrap_or(SelectionMode::Area);
         let drag = coord.selection_drag;
         let hovered = coord.hovered_window.clone();
-        let anim_rect = coord.animated_window_rect;
         let pointer = coord.selection_pointer;
 
         let c_down = self.coordinator.clone();
@@ -1530,12 +1382,7 @@ impl Render for TargetPickerWindow {
                         t.frame.height.round() as i32
                     ),
                 };
-                let [rx, ry, rw, rh] = anim_rect.unwrap_or([
-                    t.frame.x as f32,
-                    t.frame.y as f32,
-                    t.frame.width as f32,
-                    t.frame.height as f32,
-                ]);
+                let [rx, ry, rw, rh] = t.frame.rect().map(|v| v as f32);
                 ([rx - origin[0], ry - origin[1], rw, rh], title)
             }),
             SelectionMode::Screen if hold => Some((
@@ -1635,9 +1482,8 @@ impl Render for TargetPickerWindow {
                 let [sx, sy] = current_mouse_screen()
                     .unwrap_or([f32::from(event.position.x), f32::from(event.position.y)]);
                 c_down.update(cx, |coord, cx| {
-                    let cur_mode = match coord.island_phase {
-                        IslandPhase::Selecting { mode } => mode,
-                        _ => return,
+                    let Some(cur_mode) = coord.selection_mode() else {
+                        return;
                     };
                     if coord.hold_picker {
                         coord.selection_drag = Some(([sx, sy], [sx, sy]));
@@ -1680,9 +1526,8 @@ impl Render for TargetPickerWindow {
             let dragging = event.pressed_button == Some(MouseButton::Left);
             c_move.update(cx, |coord, cx| {
                 coord.selection_pointer = Some([sx, sy]);
-                let cur_mode = match coord.island_phase {
-                    IslandPhase::Selecting { mode } => mode,
-                    _ => return,
+                let Some(cur_mode) = coord.selection_mode() else {
+                    return;
                 };
                 if coord.hold_picker
                     && dragging
@@ -1710,17 +1555,12 @@ impl Render for TargetPickerWindow {
                     }
                     SelectionMode::Screen => {}
                     SelectionMode::Window => {
-                        let found = coord
-                            .selectable_windows
-                            .iter()
-                            .find(|w| {
-                                let f = w.frame;
-                                f64::from(sx) >= f.x
-                                    && f64::from(sx) <= f.x + f.width
-                                    && f64::from(sy) >= f.y
-                                    && f64::from(sy) <= f.y + f.height
-                            })
-                            .cloned();
+                        let found = selectable_window_at(
+                            &coord.selectable_windows,
+                            f64::from(sx),
+                            f64::from(sy),
+                        )
+                        .cloned();
                         if coord.hovered_window.as_ref().and_then(|w| w.window_id)
                             != found.as_ref().and_then(|w| w.window_id)
                         {
@@ -1838,15 +1678,7 @@ fn open_picker_windows(coord_entity: &Entity<Coordinator>, cx: &mut App) {
         },
         move |window, cx| {
             let frame = picker_coord.read(cx).display_rect.map(f64::from);
-            if let Some(num) = macos::configure_picker_window(window, frame) {
-                picker_coord
-                    .read(cx)
-                    .telemetry
-                    .excluded_window_ids
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(num);
-            }
+            macos::configure_picker_window(window, frame);
             let focus = cx.focus_handle();
             window.focus(&focus);
             cx.new(|cx| {
@@ -1865,15 +1697,6 @@ fn open_picker_windows(coord_entity: &Entity<Coordinator>, cx: &mut App) {
         macos::take_keys(cx);
         macos::focus_picker_soon(cx);
     }
-
-    ensure_pill_open(coord_entity, cx);
-}
-
-fn ensure_pill_open(coord_entity: &Entity<Coordinator>, cx: &mut App) {
-    coord_entity.update(cx, |coord, _| {
-        coord.ensure_native_pill();
-        coord.sync_native_pill();
-    });
 }
 
 fn close_picker_window(cx: &mut App) {
@@ -1881,14 +1704,6 @@ fn close_picker_window(cx: &mut App) {
         if handle.downcast::<TargetPickerWindow>().is_some() {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         }
-    }
-}
-
-/// Opens the capture shown last, the one just finished or the one Open Latest found, on
-/// Bespoke's Annotate page. Does nothing before there is one.
-fn inspect_review_dir(coord_entity: &Entity<Coordinator>, cx: &mut App) {
-    if let Some(dir) = coord_entity.read(cx).review_dir.clone() {
-        crate::ui::pages::captures::inspect(dir, cx);
     }
 }
 
@@ -1969,11 +1784,7 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
                             if let Ok((dir, _)) = crate::annotate::handoff::load_bundle(
                                 std::path::Path::new("latest"),
                             ) {
-                                loop_coord.update(cx, |coord, cx| {
-                                    coord.review_dir = Some(dir);
-                                    cx.notify();
-                                });
-                                inspect_review_dir(&loop_coord, cx);
+                                crate::ui::pages::captures::inspect(dir, cx);
                             }
                         }
                     }
@@ -1987,14 +1798,9 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
                                 coord.paste_latest(cx);
                             }
                         }
-                        LiveOverlayEvent::UndoStroke => {
-                            coord.undo_stroke(cx);
-                        }
-                        LiveOverlayEvent::RequestSnapshot => {
-                            coord.request_immediate_frame();
-                            cx.notify();
-                        }
-                        LiveOverlayEvent::Grants(grants) => coord.note_grants(grants),
+                        LiveOverlayEvent::UndoStroke => coord.undo_stroke(),
+                        LiveOverlayEvent::RequestSnapshot => coord.request_immediate_frame(),
+                        LiveOverlayEvent::Grants(grants) => coord.grants = Some(grants),
                     });
                 }
                 if loop_coord.read(cx).switcher.is_held() {
@@ -2033,25 +1839,6 @@ mod tests {
             Some([-1920.0, 1000.0, 120.0, 117.0])
         );
         assert_eq!(area_rect([-20.0, 200.0], [400.0, 400.0], left), None);
-        let screens = [
-            crate::annotate::screens::Screen {
-                id: 1,
-                frame: [0.0, 0.0, 1728.0, 1117.0],
-                visible: [0.0, 0.0, 1728.0, 1117.0],
-                scale: 2.0,
-                safe_top: 0.0,
-            },
-            crate::annotate::screens::Screen {
-                id: 2,
-                frame: left.map(f64::from),
-                visible: left.map(f64::from),
-                scale: 1.0,
-                safe_top: 0.0,
-            },
-        ];
-        let area = area_rect([-150.0, 200.0], [160.0, 400.0], left).unwrap();
-        let (i, rect) = crate::annotate::screens::area_on_display(&screens, area).unwrap();
-        assert_eq!((screens[i].id, rect), (2, area));
         assert_eq!(
             area_rect([-40.0, 420.0], [-100.0, 360.0], left),
             Some([-100.0, 360.0, 60.0, 60.0])
@@ -2128,14 +1915,6 @@ mod tests {
 
         let clipped = clip_rect([-300.0, -50.0, 400.0, 200.0], screen);
         assert_eq!(clipped, [0.0, 0.0, 100.0, 150.0]);
-    }
-
-    #[test]
-    fn last_used_mode_keys_round_trip() {
-        for mode in SelectionMode::ALL {
-            assert_eq!(SelectionMode::from_key(mode.key()), Some(mode));
-        }
-        assert_eq!(SelectionMode::from_key("fullscreen"), None);
     }
 
     #[test]

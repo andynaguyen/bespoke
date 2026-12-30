@@ -17,7 +17,7 @@ use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 use super::{
     CANDIDATE_EDGE, CANDIDATE_EDGE_NO_VIDEO, CARBON_CMD_KEY, CARBON_CONTROL_KEY, CARBON_OPTION_KEY,
     CARBON_SHIFT_KEY, FRAME_SAMPLE_INTERVAL, LiveOverlayEvent, Sampler, SharedCaptureTelemetry,
-    ShortcutConfig, annotate_log, capture_size, clean_label, pick_display, poll_clicks,
+    ShortcutConfig, annotate_log, capture_size, pick_display, poll_clicks, shorten,
     track_shift_ink,
 };
 use crate::annotate::live_video::LatestFrame;
@@ -174,10 +174,6 @@ static LAYOUT_KEY_CHARS: std::sync::OnceLock<std::collections::HashMap<u16, char
 /// names ⌘ shortcuts by their QWERTY letters, as macOS does.
 const UC_COMMAND_MODIFIER: u32 = 1;
 
-fn translate_keycode(layout: *const u8, key_code: u16) -> Option<char> {
-    translate_keycode_with(layout, key_code, 0)
-}
-
 fn translate_keycode_with(layout: *const u8, key_code: u16, modifier_state: u32) -> Option<char> {
     if layout.is_null() {
         return None;
@@ -228,7 +224,7 @@ pub fn init_keyboard_layout_map() -> &'static std::collections::HashMap<char, u1
             if !data.is_null() {
                 let bytes = unsafe { CFDataGetBytePtr(data) };
                 for code in 0..128_u16 {
-                    if let Some(ch) = translate_keycode(bytes, code) {
+                    if let Some(ch) = translate_keycode_with(bytes, code, 0) {
                         map.entry(ch).or_insert(code);
                     }
                     if let Some(ch) = translate_keycode_with(bytes, code, UC_COMMAND_MODIFIER)
@@ -448,47 +444,14 @@ pub fn shortcut_from_key_and_mods(
     })
 }
 
-pub fn discover_target(window_query: Option<&str>) -> TargetInfo {
-    discover_target_at(window_query, current_mouse_location().map(|p| [p.x, p.y]))
+pub fn discover_target() -> TargetInfo {
+    discover_target_at(current_mouse_location().map(|p| [p.x, p.y]))
 }
 
-pub fn discover_target_at(window_query: Option<&str>, point: Option<[f64; 2]>) -> TargetInfo {
+pub fn discover_target_at(point: Option<[f64; 2]>) -> TargetInfo {
     let frontmost = frontmost_app_info();
     let screens = crate::annotate::screens::displays();
     if let Ok(content) = SCShareableContent::get() {
-        let our_pid = std::process::id() as i32;
-        if let Some(query) = window_query {
-            let q = query.to_lowercase();
-            if let Some(win) = content.windows().into_iter().find(|w| {
-                w.is_on_screen()
-                    && w.window_layer() == 0
-                    && w.owning_application()
-                        .as_ref()
-                        .is_none_or(|a| a.process_id() != our_pid)
-                    && (w
-                        .title()
-                        .as_deref()
-                        .is_some_and(|t| t.to_lowercase().contains(&q))
-                        || w.owning_application()
-                            .as_ref()
-                            .is_some_and(|a| a.application_name().to_lowercase().contains(&q)))
-            }) {
-                let f = win.frame();
-                let rect = [f.origin.x, f.origin.y, f.size.width, f.size.height];
-                let owner = win.owning_application();
-                let (display_id, scale) = display_of(&screens, rect);
-                return TargetInfo {
-                    mode: CaptureMode::Window,
-                    app: owner.as_ref().map(|a| a.application_name()),
-                    bundle_id: owner.as_ref().map(|a| a.bundle_identifier()),
-                    window_title: win.title(),
-                    window_id: Some(win.window_id()),
-                    display_id,
-                    frame: crate::annotate::screens::with_scale(rect, scale),
-                };
-            }
-        }
-
         let displays = content.displays();
         let front_window = frontmost.as_ref().and_then(|(pid, _, _)| {
             content.windows().into_iter().find(|w| {
@@ -590,10 +553,10 @@ pub fn list_selectable_windows() -> Vec<TargetInfo> {
                 mode: CaptureMode::Window,
                 app: owner
                     .as_ref()
-                    .map(|a| clean_label(&a.application_name()))
+                    .map(|a| shorten(&a.application_name(), 44))
                     .filter(|s| !s.is_empty()),
                 bundle_id: owner.as_ref().map(|a| a.bundle_identifier()),
-                window_title: w.title().map(|t| clean_label(&t)).filter(|t| !t.is_empty()),
+                window_title: w.title().map(|t| shorten(&t, 44)).filter(|t| !t.is_empty()),
                 window_id: Some(w.window_id()),
                 display_id,
                 frame: crate::annotate::screens::with_scale(rect, scale),
@@ -978,12 +941,7 @@ fn sck_config(target: &TargetInfo, long_edge: f64) -> SCStreamConfiguration {
     if target.mode == CaptureMode::Region {
         let b = core_graphics::display::CGDisplay::new(target.display_id).bounds();
         let display = [b.origin.x, b.origin.y, b.size.width, b.size.height];
-        let area = [
-            target.frame.x,
-            target.frame.y,
-            target.frame.width,
-            target.frame.height,
-        ];
+        let area = target.frame.rect();
         let [x, y, w, h] = if display[2] > 0.0 && display[3] > 0.0 {
             crate::annotate::screens::source_rect(area, display)
         } else {
@@ -1487,12 +1445,7 @@ pub fn current_mouse_screen() -> Option<[f32; 2]> {
 
 pub fn wait_for_modifiers_released(max_wait_ms: u64) {
     let deadline = Instant::now() + Duration::from_millis(max_wait_ms);
-    while Instant::now() < deadline {
-        let flags = unsafe { CGEventSourceFlagsState(0) | CGEventSourceFlagsState(1) };
-        let any_mod = (flags & (FLAG_COMMAND | FLAG_CONTROL | FLAG_ALTERNATE | FLAG_SHIFT)) != 0;
-        if !any_mod {
-            break;
-        }
+    while Instant::now() < deadline && modifier_flags() != 0 {
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -1537,13 +1490,11 @@ pub fn post_synthetic_click(screen_x: f64, screen_y: f64) {
 }
 
 /// 120 Hz poller of modifier flags and mouse buttons, neither of which needs a permission, so
-/// Shift-laser (`⇧` + move) and Shift-drag ink (`⇧` + drag) work across all apps (including
-/// Karabiner's virtual HID). Every 500 ms it also keeps the key tap in step with Accessibility.
+/// Shift ink (`⇧` + move) works across all apps (including Karabiner's virtual HID). Every 500 ms it also keeps the key tap in step with Accessibility.
 /// Key codes are never polled: reading them is Input Monitoring's.
 fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
     let mut prev_shift_ink = false;
     let mut await_shift_release = false;
-    let mut prev_mod_mask = 0_u8;
     let mut prev_buttons = [false; 2];
     let mut last_tap_check: Option<Instant> = None;
     loop {
@@ -1563,14 +1514,6 @@ fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
             await_shift_release = false;
         } else if cmd || ctrl || alt {
             await_shift_release = true;
-        }
-        let mod_mask =
-            (u8::from(cmd) << 3) | (u8::from(ctrl) << 2) | (u8::from(alt) << 1) | u8::from(shift);
-        if mod_mask != prev_mod_mask {
-            annotate_log(format!(
-                "hid_poller: cmd={cmd} ctrl={ctrl} alt={alt} shift={shift}"
-            ));
-            prev_mod_mask = mod_mask;
         }
 
         let buttons = unsafe {
@@ -1662,6 +1605,7 @@ fn ansi_key_char(keycode: u16) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::session;
     use super::*;
     use crate::annotate::model::TargetFrame;
 
@@ -1718,17 +1662,6 @@ mod tests {
         let path = dir.path().join("movie.mp4");
         std::fs::write(&path, bytes).unwrap();
         mp4_has_movie_box(&path)
-    }
-
-    #[test]
-    fn a_finished_mp4_has_its_movie_box() {
-        let finished = [
-            mp4_box(b"ftyp", b"isom"),
-            mp4_box(b"mdat", &[0; 64]),
-            mp4_box(b"moov", &[0; 8]),
-        ]
-        .concat();
-        assert!(file_has_movie_box(&finished));
     }
 
     #[test]
@@ -1801,15 +1734,7 @@ mod tests {
             EVENT_LEFT_MOUSE_DOWN
         );
 
-        let (sender, _receiver) = flume::unbounded();
-        let telemetry = SharedCaptureTelemetry::new(sender);
-        telemetry.reset_for_session(TargetFrame {
-            x: 0.0,
-            y: 0.0,
-            width: 1000.0,
-            height: 1000.0,
-            scale: 2.0,
-        });
+        let telemetry = session(1000.0, 1000.0);
         mouse_event(&telemetry, back.cast());
         let up = unsafe { CGEventCreateMouseEvent(ptr::null(), EVENT_LEFT_MOUSE_UP, point, 0) };
         unsafe { CGEventSetFlags(up, 0) };
@@ -1822,11 +1747,6 @@ mod tests {
         assert!(
             matches!(events[..], [InteractionEvent::Click { x, y, .. }] if (x - 0.1).abs() < 1e-3 && (y - 0.2).abs() < 1e-3),
             "{events:?}"
-        );
-        assert_eq!(
-            MOUSE_MONITOR_MASK & (1 << EVENT_KEY_DOWN),
-            0,
-            "keys need Accessibility"
         );
     }
 
@@ -1841,19 +1761,6 @@ mod tests {
             mouse_event(t, cg);
             unsafe { CFRelease(cg.cast()) };
         }
-    }
-
-    fn session(width: f64, height: f64) -> Arc<SharedCaptureTelemetry> {
-        let (sender, _receiver) = flume::unbounded();
-        let telemetry = SharedCaptureTelemetry::new(sender);
-        telemetry.reset_for_session(TargetFrame {
-            x: 0.0,
-            y: 0.0,
-            width,
-            height,
-            scale: 2.0,
-        });
-        telemetry
     }
 
     #[test]

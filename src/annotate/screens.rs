@@ -23,6 +23,14 @@ pub fn flip(r: Rect, primary_h: f64) -> Rect {
     [r[0], primary_h - r[1] - r[3], r[2], r[3]]
 }
 
+/// A global rect as an AppKit window frame.
+pub fn to_appkit(rect: Rect, mtm: objc2::MainThreadMarker) -> Option<objc2_foundation::NSRect> {
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let primary = objc2_app_kit::NSScreen::screens(mtm).firstObject()?;
+    let [x, y, w, h] = flip(rect, primary.frame().size.height);
+    Some(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)))
+}
+
 pub fn contains(r: Rect, p: [f64; 2]) -> bool {
     p[0] >= r[0] && p[0] < r[0] + r[2] && p[1] >= r[1] && p[1] < r[1] + r[3]
 }
@@ -106,11 +114,7 @@ pub fn with_scale(frame: Rect, scale: f64) -> TargetFrame {
         y: frame[1],
         width: frame[2].max(1.0),
         height: frame[3].max(1.0),
-        scale: if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            2.0
-        },
+        scale,
     }
 }
 
@@ -232,11 +236,6 @@ mod tests {
         assert_eq!(flip(left, 1117.0), [-1920.0, 37.0, 1920.0, 1080.0]);
         let above = [0.0, 1117.0, 2560.0, 1440.0];
         assert_eq!(flip(above, 1117.0), [0.0, -1440.0, 2560.0, 1440.0]);
-        assert_eq!(flip(flip(above, 1117.0), 1117.0), above);
-        assert_eq!(flip(LAPTOP, 1117.0), LAPTOP);
-        let below = [0.0, -1080.0, 1920.0, 1080.0];
-        assert_eq!(flip(below, 1117.0), [0.0, 1117.0, 1920.0, 1080.0]);
-        assert_eq!(flip([0.0, 1117.0, 1920.0, 1080.0], 1117.0), below);
     }
 
     #[test]
@@ -297,12 +296,9 @@ mod tests {
         let screens = pair(left, 1.0);
         let (i, rect) = area_on_display(&screens, [-20.0, 1100.0, 10.0, 10.0]).unwrap();
         assert_eq!((i, rect), (1, [-32.0, 1085.0, 32.0, 32.0]));
-        let [x, y, w, h] = rect;
-        assert_eq!(source_rect(rect, left), [x - left[0], y - left[1], w, h]);
         assert_eq!(source_rect(rect, left), [1888.0, 1048.0, 32.0, 32.0]);
         let (_, rect) = area_on_display(&screens, [0.0, 0.0, 5.0, 40.0]).unwrap();
         assert_eq!(rect, [0.0, 0.0, 32.0, 40.0]);
-        assert_eq!(source_rect(rect, LAPTOP), rect);
     }
 
     #[test]

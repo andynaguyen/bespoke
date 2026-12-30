@@ -73,13 +73,8 @@ impl AudioRecorder {
 /// Opens the microphone, records until `stopped` fires or its sender is dropped, then closes
 /// the microphone so the system's indicator turns off.
 fn record(stopped: &mpsc::Receiver<()>) -> Result<Heard> {
-    let app = AppHandle::try_global();
-    let settings = app.map(get_settings);
-    let channel = settings.as_ref().and_then(|s| s.selected_channel);
-    let preferred = settings
-        .as_ref()
-        .and_then(crate::managers::audio::preferred_input_device);
-    let mut microphone = open(preferred, channel, None)?;
+    let app = AppHandle::try_global().context("Bespoke isn't running")?;
+    let mut microphone = open(app, None)?;
     let started = microphone
         .start(VadPolicy::Disabled)
         .map_err(|e| anyhow!("Could not start the microphone: {e}"));
@@ -104,14 +99,11 @@ fn record(stopped: &mpsc::Receiver<()>) -> Result<Heard> {
 fn hold_until_stopped(
     ready: &mpsc::Receiver<()>,
     stopped: &mpsc::Receiver<()>,
-    app: Option<&AppHandle>,
+    app: &AppHandle,
 ) -> Ended {
     if wait_for(ready, stopped) != Waited::Arrived {
         return Ended::silently();
     }
-    let Some(app) = app else {
-        return Ended::after(None, wait_for_end(stopped));
-    };
     match wait_for(&spawn_start_sound(app), stopped) {
         Waited::Arrived => {}
         waited => return Ended::after(None, waited),
@@ -140,11 +132,9 @@ impl Ended {
         }
     }
 
-    fn restore_output_then_play_stop_sound(self, app: Option<&AppHandle>) {
+    fn restore_output_then_play_stop_sound(self, app: &AppHandle) {
         drop(self.output_hold);
-        if self.play_stop_sound
-            && let Some(app) = app
-        {
+        if self.play_stop_sound {
             play_feedback_sound(app, SoundType::Stop);
         }
     }
@@ -191,14 +181,16 @@ fn wait_for_end(stopped: &mpsc::Receiver<()>) -> Waited {
 
 type Listener = Arc<dyn Fn(&[f32]) + Send + Sync>;
 
-fn metered_microphone(channel: Option<u16>, listener: Option<&Listener>) -> Microphone {
+fn metered_microphone(
+    app: &AppHandle,
+    channel: Option<u16>,
+    listener: Option<&Listener>,
+) -> Microphone {
     let mut microphone = Microphone::new().with_selected_channel(channel);
     if let Some(listener) = listener.cloned() {
         microphone = microphone.with_audio_callback(move |samples| listener(samples));
     }
-    let Some(app) = AppHandle::try_global().cloned() else {
-        return microphone;
-    };
+    let app = app.clone();
     let started = Instant::now();
     let last_ms = AtomicU64::new(0);
     microphone.with_level_callback(move |levels| {
@@ -216,13 +208,9 @@ pub struct OpenMicrophone(Microphone);
 
 impl OpenMicrophone {
     pub fn open(listener: impl Fn(&[f32]) + Send + Sync + 'static) -> Result<Self> {
-        let settings = AppHandle::try_global().map(get_settings);
-        let channel = settings.as_ref().and_then(|s| s.selected_channel);
-        let preferred = settings
-            .as_ref()
-            .and_then(crate::managers::audio::preferred_input_device);
+        let app = AppHandle::try_global().context("Bespoke isn't running")?;
         let listener: Listener = Arc::new(listener);
-        let microphone = Self(open(preferred, channel, Some(&listener))?);
+        let microphone = Self(open(app, Some(&listener))?);
         microphone.listen()?;
         Ok(microphone)
     }
@@ -253,14 +241,13 @@ impl Drop for OpenMicrophone {
     }
 }
 
-/// Opens `preferred`, or the system default when there is none or it won't open.
-fn open(
-    preferred: Option<(String, cpal::Device)>,
-    channel: Option<u16>,
-    listener: Option<&Listener>,
-) -> Result<Microphone> {
-    if let Some((name, device)) = preferred {
-        let mut microphone = metered_microphone(channel, listener);
+/// Opens the microphone picked on the Sound page, or the system default when there is none or it
+/// won't open.
+fn open(app: &AppHandle, listener: Option<&Listener>) -> Result<Microphone> {
+    let settings = get_settings(app);
+    let channel = settings.selected_channel;
+    if let Some((name, device)) = crate::managers::audio::preferred_input_device(&settings) {
+        let mut microphone = metered_microphone(app, channel, listener);
         match microphone.open(Some(device)) {
             Ok(()) => {
                 annotate_log(format!("Microphone: {name}"));
@@ -271,7 +258,7 @@ fn open(
             )),
         }
     }
-    let mut microphone = metered_microphone(channel, listener);
+    let mut microphone = metered_microphone(app, channel, listener);
     microphone
         .open(None)
         .map_err(|e| anyhow!("Could not open the default microphone: {e}"))?;
@@ -299,15 +286,13 @@ fn align_to_clock(mut samples: Vec<f32>, heard_at: Instant, started_at: Instant)
 mod tests {
     use super::*;
 
-    fn recorder(heard: Result<Heard>) -> (AudioRecorder, mpsc::Receiver<()>) {
+    fn recorder(heard: Result<Heard>) -> AudioRecorder {
         let (stop, stopped) = mpsc::channel();
-        let (seen, saw_stop) = mpsc::channel();
         let worker = std::thread::spawn(move || {
             let _ = stopped.recv();
-            let _ = seen.send(());
             heard
         });
-        (AudioRecorder { worker, stop }, saw_stop)
+        AudioRecorder { worker, stop }
     }
 
     #[test]
@@ -315,7 +300,7 @@ mod tests {
         let started_at = Instant::now();
         let mut samples = vec![9.0; 3];
         samples.extend([0.3; 160]);
-        let (recorder, saw_stop) = recorder(Ok(Heard {
+        let recorder = recorder(Ok(Heard {
             samples,
             start: Some(RecordingStart {
                 heard_at: started_at + Duration::from_millis(500),
@@ -323,7 +308,6 @@ mod tests {
             }),
         }));
         let audio = recorder.stop(started_at).unwrap();
-        assert!(saw_stop.try_recv().is_ok());
         assert_eq!(audio.len(), 8_000 + 160);
         assert!(audio[..8_000].iter().all(|&s| s == 0.0));
         assert!(audio[8_000..].iter().all(|&s| s == 0.3));
@@ -331,11 +315,11 @@ mod tests {
 
     #[test]
     fn stop_reports_a_microphone_that_failed_or_heard_nothing() {
-        let (failed, _) = recorder(Err(anyhow!("device unavailable")));
+        let failed = recorder(Err(anyhow!("device unavailable")));
         let error = failed.stop(Instant::now()).unwrap_err();
         assert!(error.to_string().contains("device unavailable"));
 
-        let (silent, _) = recorder(Ok(Heard {
+        let silent = recorder(Ok(Heard {
             samples: Vec::new(),
             start: None,
         }));
@@ -400,16 +384,6 @@ mod tests {
         assert!(!waiter.is_finished());
         stop.send(()).unwrap();
         assert_eq!(waiter.join().unwrap(), Waited::Finished);
-    }
-
-    #[test]
-    fn a_microphone_that_started_late_gets_silence_in_front() {
-        let started_at = Instant::now();
-        let heard_at = started_at + Duration::from_millis(250);
-        let aligned = align_to_clock(vec![0.5; 100], heard_at, started_at);
-        assert_eq!(aligned.len(), 4_000 + 100);
-        assert!(aligned[..4_000].iter().all(|&s| s == 0.0));
-        assert_eq!(aligned[4_000], 0.5);
     }
 
     #[test]

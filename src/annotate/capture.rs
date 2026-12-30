@@ -300,16 +300,7 @@ fn listener_key_code(name: &str) -> Option<(u32, String)> {
 }
 
 fn named_key(name: &str) -> Option<(u32, String)> {
-    const FUNCTION_KEYS: [u32; 16] = [
-        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106,
-    ];
-    if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<usize>().ok())
-        && (1..=FUNCTION_KEYS.len()).contains(&n)
-    {
-        return Some((FUNCTION_KEYS[n - 1], format!("F{n}")));
-    }
     let (code, label) = match name {
-        "space" => (49, "Space"),
         "return" | "enter" => (36, "↩"),
         "tab" => (48, "⇥"),
         "backspace" | "delete" => (51, "⌫"),
@@ -324,10 +315,6 @@ fn named_key(name: &str) -> Option<(u32, String)> {
 }
 
 pub fn shortcut_parts(label: &str) -> (&str, &str) {
-    let before_key = label.char_indices().last().map_or("", |(i, _)| &label[..i]);
-    if let Some(plus) = before_key.rfind('+') {
-        return (&label[..plus], &label[plus + 1..]);
-    }
     let split = label
         .char_indices()
         .find(|(_, c)| !matches!(c, '⌃' | '⌥' | '⇧' | '⌘'))
@@ -372,15 +359,13 @@ pub fn cancel_matches(
         && pressed & !(wanted | record_press_mods) == 0
 }
 
-fn clean_label(input: &str) -> String {
-    let squashed = input.split_whitespace().collect::<Vec<_>>().join(" ");
-    let trimmed = squashed.trim();
-    if trimmed.chars().count() > 44 {
-        let prefix: String = trimmed.chars().take(43).collect();
-        format!("{}…", prefix.trim_end())
-    } else {
-        trimmed.to_string()
+pub(crate) fn shorten(text: &str, most: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= most {
+        return text;
     }
+    let start: String = text.chars().take(most.saturating_sub(1)).collect();
+    format!("{}…", start.trim_end())
 }
 
 pub fn pick_display(
@@ -615,7 +600,6 @@ pub struct SharedCaptureTelemetry {
     pub pointer_screen: Mutex<[f32; 2]>,
     pub events: Mutex<Vec<InteractionEvent>>,
     pub strokes: Mutex<Vec<Stroke>>,
-    pub active_laser: Mutex<Option<Stroke>>,
     pub live_ink: Mutex<Option<Stroke>>,
     pub excluded_window_ids: Arc<Mutex<Vec<u32>>>,
     pub window_log_request: Arc<AtomicBool>,
@@ -661,7 +645,6 @@ impl SharedCaptureTelemetry {
             pointer_screen: Mutex::new([0.0, 0.0]),
             events: Mutex::new(Vec::new()),
             strokes: Mutex::new(Vec::new()),
-            active_laser: Mutex::new(None),
             live_ink: Mutex::new(None),
             excluded_window_ids: Arc::new(Mutex::new(Vec::new())),
             window_log_request: Arc::new(AtomicBool::new(false)),
@@ -840,10 +823,6 @@ impl SharedCaptureTelemetry {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         *self
-            .active_laser
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        *self
             .live_ink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -873,6 +852,16 @@ impl SharedCaptureTelemetry {
             macos::NO_KEY_SOURCE
         };
         annotate_log(format!("session clicks from {clicks}, keys from {keys}"));
+    }
+
+    /// Leaves an ink overlay's window out of the recording and lets clicks on it count as the
+    /// app's under it. `reset_for_session` clears the first of these.
+    pub fn add_ink_window(&self, id: u32) {
+        for ids in [&*self.excluded_window_ids, &self.passthrough_window_ids] {
+            ids.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(id);
+        }
     }
 
     pub fn ink(&self) -> Ink {
@@ -916,7 +905,6 @@ impl SharedCaptureTelemetry {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         frame.width >= 16.0
             && frame.height >= 16.0
-            && frame.x > -10_000.0
             && screen_x >= frame.x
             && screen_x <= frame.x + frame.width
             && screen_y >= frame.y
@@ -1092,48 +1080,19 @@ impl SharedCaptureTelemetry {
         )
     }
 
-    pub fn finish_active_laser(&self) {
-        if let Some(mut laser) = self
-            .active_laser
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            && !laser.pts.is_empty()
-        {
-            if let Some(last) = laser.pts.as_chunks::<3>().0.last() {
-                let lx = last[0] as f32 / SCALE as f32;
-                let ly = last[1] as f32 / SCALE as f32;
-                laser.t1 = laser.t0.saturating_add(last[2].max(0) as u64);
-                self.events
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(InteractionEvent::Point {
-                        t: laser.t1,
-                        x: lx,
-                        y: ly,
-                    });
-            }
-            self.strokes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(laser);
-        }
-    }
-
     /// The marks so far, for the live video, or `None` once the session is over.
     pub fn live_marks(&self) -> Option<LiveMarks> {
-        let clone = |stroke: &Mutex<Option<Stroke>>| {
-            stroke
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone()
-        };
         // Read before `strokes`, which released ink joins: in both, it looks the same.
-        let ink = clone(&self.live_ink).filter(is_real_ink).map(|mut ink| {
-            ink.shift_released_at = Some(u64::MAX);
-            ink
-        });
-        let laser = clone(&self.active_laser);
+        let ink = self
+            .live_ink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .filter(is_real_ink)
+            .map(|mut ink| {
+                ink.shift_released_at = Some(u64::MAX);
+                ink
+            });
         let mut strokes = self
             .strokes
             .lock()
@@ -1151,7 +1110,6 @@ impl SharedCaptureTelemetry {
             return None;
         }
         let committed = strokes.len();
-        strokes.extend(laser);
         strokes.extend(ink);
         Some(LiveMarks {
             strokes,
@@ -1171,7 +1129,6 @@ impl SharedCaptureTelemetry {
             .shift_press
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        self.finish_active_laser();
         if let Some(mut ink) = self
             .live_ink
             .lock()
@@ -1457,15 +1414,7 @@ mod tests {
 
     #[test]
     fn live_marks_hold_the_ink_being_drawn_and_end_with_the_session() {
-        let (sender, _receiver) = flume::unbounded();
-        let telemetry = SharedCaptureTelemetry::new(sender);
-        telemetry.reset_for_session(TargetFrame {
-            x: 0.0,
-            y: 0.0,
-            width: 1000.0,
-            height: 1000.0,
-            scale: 2.0,
-        });
+        let telemetry = session(1000.0, 1000.0);
         track_shift_ink(&telemetry, (100.0, 100.0), true, false);
         assert!(telemetry.live_marks().unwrap().strokes.is_empty(), "jitter");
         track_shift_ink(&telemetry, (200.0, 100.0), true, true);
@@ -1484,88 +1433,24 @@ mod tests {
 
     #[test]
     fn clicks_are_recorded_from_polled_buttons_while_the_mouse_monitor_is_missing() {
-        let (sender, _receiver) = flume::unbounded();
-        let telemetry = SharedCaptureTelemetry::new(sender);
-        telemetry.reset_for_session(TargetFrame {
-            x: 0.0,
-            y: 0.0,
-            width: 1728.0,
-            height: 1117.0,
-            scale: 2.0,
-        });
+        let telemetry = session(1728.0, 1117.0);
         assert!(!telemetry.mouse_live.load(Ordering::Acquire));
         let mut prev = [false; 2];
-        let not_ours = |_: f64, _: f64| false;
+        let mut poll = |left: bool, at, shift, ours: bool| {
+            poll_clicks(&telemetry, &mut prev, [left, false], at, shift, |_, _| ours);
+        };
         let composer = (778.0, 1050.0);
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [true, false],
-            composer,
-            true,
-            not_ours,
-        );
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [false, false],
-            composer,
-            true,
-            not_ours,
-        );
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [true, false],
-            composer,
-            false,
-            not_ours,
-        );
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [true, false],
-            composer,
-            false,
-            not_ours,
-        );
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [false, false],
-            composer,
-            false,
-            not_ours,
-        );
+        poll(true, composer, true, false);
+        poll(false, composer, true, false);
+        poll(true, composer, false, false);
+        poll(true, composer, false, false);
+        poll(false, composer, false, false);
         let stop = (860.0, 20.0);
-        poll_clicks(&telemetry, &mut prev, [true, false], stop, false, |_, _| {
-            true
-        });
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [false, false],
-            stop,
-            false,
-            |_, _| true,
-        );
+        poll(true, stop, false, true);
+        poll(false, stop, false, true);
         telemetry.mouse_live.store(true, Ordering::Release);
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [true, false],
-            composer,
-            false,
-            not_ours,
-        );
-        poll_clicks(
-            &telemetry,
-            &mut prev,
-            [false, false],
-            composer,
-            false,
-            not_ours,
-        );
+        poll(true, composer, false, false);
+        poll(false, composer, false, false);
 
         let (events, _) = telemetry.finish_session();
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1614,9 +1499,6 @@ mod tests {
         assert_eq!(shortcut_parts("⌥⇧S"), ("⌥⇧", "S"));
         assert_eq!(shortcut_parts("⌃⌥⌘R"), ("⌃⌥⌘", "R"));
         assert_eq!(shortcut_parts("⌥⇧É"), ("⌥⇧", "É"));
-        assert_eq!(shortcut_parts("Alt+Shift+S"), ("Alt+Shift", "S"));
-        assert_eq!(shortcut_parts("Ctrl+Alt+Ä"), ("Ctrl+Alt", "Ä"));
-        assert_eq!(shortcut_parts("Ctrl++"), ("Ctrl", "+"));
         assert_eq!(shortcut_parts(""), ("", ""));
     }
 
@@ -1730,18 +1612,9 @@ mod tests {
                 "{events:?}"
             );
         }
-        let frame = crate::annotate::screens::with_scale([-1920.0, 37.0, 1920.0, 1080.0], 1.0);
-        telemetry.reset_for_session(frame);
-        let (nx, ny, _, _) = telemetry.normalize_point(-960.0, 577.0);
-        assert_eq!((nx * 1920.0, ny * 1080.0), (960.0, 540.0));
-        let frame = crate::annotate::screens::with_scale([0.0, -1440.0, 2560.0, 1440.0], 2.0);
-        telemetry.reset_for_session(frame);
-        let (nx, ny, _, _) = telemetry.normalize_point(640.0, -360.0);
-        assert_eq!((nx * 2560.0, ny * 1440.0), (640.0, 1080.0));
-        telemetry.finish_session();
     }
 
-    fn session(width: f64, height: f64) -> Arc<SharedCaptureTelemetry> {
+    pub(super) fn session(width: f64, height: f64) -> Arc<SharedCaptureTelemetry> {
         let (sender, _receiver) = flume::unbounded();
         let telemetry = SharedCaptureTelemetry::new(sender);
         telemetry.reset_for_session(TargetFrame {

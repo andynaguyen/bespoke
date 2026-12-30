@@ -116,6 +116,12 @@ pub struct TargetFrame {
     pub scale: f64,
 }
 
+impl TargetFrame {
+    pub fn rect(&self) -> [f64; 4] {
+        [self.x, self.y, self.width, self.height]
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptData {

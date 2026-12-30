@@ -305,29 +305,12 @@ fn app_meta_of(pid: i32) -> AppMeta {
 /// difference between the screen's frame and visible frame. `None` when the Dock hides or off
 /// the main thread (`NSScreen` is main-thread only).
 pub fn dock_rect(frame: TargetFrame) -> Option<[f64; 4]> {
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::NSScreen;
-    let mtm = MainThreadMarker::new()?;
-    let screens = NSScreen::screens(mtm);
-    // AppKit's origin is the primary display's bottom-left corner, y up.
-    let primary_h = screens.firstObject()?.frame().size.height;
-    let flip = |r: objc2_foundation::NSRect| {
-        [
-            r.origin.x,
-            primary_h - r.origin.y - r.size.height,
-            r.size.width,
-            r.size.height,
-        ]
-    };
-    let screen = screens.iter().find(|s| {
-        let [x, y, w, h] = flip(s.frame());
-        (x - frame.x).abs() < 1.0
-            && (y - frame.y).abs() < 1.0
-            && (w - frame.width).abs() < 1.0
-            && (h - frame.height).abs() < 1.0
-    })?;
-    let [fx, fy, fw, fh] = flip(screen.frame());
-    let [vx, vy, vw, vh] = flip(screen.visibleFrame());
+    let on = frame.rect();
+    let screen = crate::annotate::screens::current()
+        .into_iter()
+        .find(|s| (0..4).all(|i| (s.frame[i] - on[i]).abs() < 1.0))?;
+    let [fx, fy, fw, fh] = screen.frame;
+    let [vx, vy, vw, vh] = screen.visible;
     let (left, right, bottom) = (vx - fx, (fx + fw) - (vx + vw), (fy + fh) - (vy + vh));
     // A hidden Dock still leaves a few points at the edge.
     let min = 8.0;

@@ -78,16 +78,10 @@ fn live_ink(telemetry: &SharedCaptureTelemetry) -> Option<u64> {
 
 pub fn look_at(drawn: &Drawn, telemetry: &SharedCaptureTelemetry, target: &TargetInfo) -> SeenMark {
     let mark = &drawn.mark;
-    let frame = [
-        target.frame.x,
-        target.frame.y,
-        target.frame.width,
-        target.frame.height,
-    ];
     SeenMark {
         t0: mark.t0,
         t1: mark.t1,
-        description: describe(mark, frame, ax::describe_in, ax::describe_at),
+        description: describe(mark, target.frame.rect(), ax::describe_in, ax::describe_at),
         png: picture(drawn, telemetry, target),
     }
 }

@@ -150,25 +150,17 @@ pub struct AnnotateCapsule {
     _subscription: Subscription,
 }
 
-/// Where the capsule's window goes on the screen under `point`: at the top (upstream's
-/// `pill_origin`) or above the Dock.
-pub(super) fn capsule_origin(
-    point: [f64; 2],
-    size: [f64; 2],
-    at_top: bool,
-    gap: f64,
-) -> Option<[f64; 2]> {
+/// Where the capsule's window goes on the screen under `point`, counting the window's shadow
+/// padding: at the top (upstream's `pill_origin`) or above the Dock.
+pub(super) fn capsule_origin(point: [f64; 2], size: [f64; 2], at_top: bool) -> Option<[f64; 2]> {
     let screens = crate::annotate::screens::current();
-    let index = crate::annotate::screens::index_at(&screens, point).or(if screens.is_empty() {
-        None
-    } else {
-        Some(0)
-    })?;
-    let screen = &screens[index];
+    let screen = &screens[crate::annotate::screens::index_at(&screens, point)?];
     Some(if at_top {
-        crate::annotate::screens::pill_origin(screen, size[0], gap)
+        let [x, y] = crate::annotate::screens::pill_origin(screen, size[0], EDGE_GAP);
+        [x, y - f64::from(PAD_TOP)]
     } else {
-        crate::annotate::screens::pill_origin_bottom(screen, size, gap)
+        let [x, y] = crate::annotate::screens::pill_origin_bottom(screen, size, EDGE_GAP);
+        [x, y + f64::from(PAD_BOTTOM)]
     })
 }
 
@@ -279,15 +271,9 @@ impl AnnotateCapsule {
         let at_top = get_settings(AppHandle::global()).overlay_position == OverlayPosition::Top;
         self.at_top = at_top;
         let size = [f64::from(WINDOW_W), f64::from(WINDOW_H)];
-        let Some(mut origin) = capsule_origin(anchor, size, at_top, EDGE_GAP) else {
-            return;
-        };
-        if at_top {
-            origin[1] -= f64::from(PAD_TOP);
-        } else {
-            origin[1] += f64::from(PAD_BOTTOM);
+        if let Some(origin) = capsule_origin(anchor, size, at_top) {
+            window.move_to(origin, cx);
         }
-        window.move_to(origin, cx);
     }
 
     fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
@@ -406,7 +392,7 @@ impl AnnotateCapsule {
             .rounded_full()
             .bg(c.chip)
             .when(rtl, |el| el.flex_row_reverse())
-            .children(SelectionMode::available().iter().map(|&mode| {
+            .children(SelectionMode::ALL.iter().map(|&mode| {
                 let (key, icon_name) = match mode {
                     SelectionMode::Area => ("annotate.capsule.area", "square-dashed"),
                     SelectionMode::Window => ("annotate.capsule.window", "app-window"),
@@ -420,7 +406,7 @@ impl AnnotateCapsule {
                 };
                 let (text, secondary) = (c.text, c.secondary);
                 div()
-                    .id(SharedString::from(format!("mode-{}", mode.label())))
+                    .id(SharedString::from(format!("mode-{}", mode.key())))
                     .h(px(capsule::CHIP - 4.))
                     .px(px(9.))
                     .flex()
