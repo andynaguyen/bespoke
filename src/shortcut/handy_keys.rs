@@ -504,7 +504,7 @@ pub fn start_handy_keys_recording(app: AppHandle) -> Result<(), String> {
     // binding with it (cjpais/Handy#1578). Refuse instead; the frontend maps this
     // marker to a localized explanation, and the noted impact makes the
     // warning banner appear with the full story.
-    if crate::secure_input::is_enabled_now() {
+    if crate::secure_input::is_enabled() {
         crate::secure_input::note_recorder_blocked(&app);
         return Err("secure-input-active".into());
     }

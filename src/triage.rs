@@ -436,7 +436,7 @@ fn permissions() -> Vec<String> {
     }
     lines.push(format!(
         "Secure Input on now: {}",
-        match bounded(crate::secure_input::is_enabled_now) {
+        match bounded(crate::secure_input::is_enabled) {
             Some(true) => "yes (global shortcuts may not fire)",
             Some(false) => "no",
             None => NO_ANSWER,

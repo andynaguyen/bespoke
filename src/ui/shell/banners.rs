@@ -121,7 +121,7 @@ impl SecureInputWarning {
         })
         .detach();
         Self {
-            status: crate::secure_input::get_secure_input_status(AppHandle::global().clone()),
+            status: crate::secure_input::status(AppHandle::global()),
             dismissed: false,
         }
     }
