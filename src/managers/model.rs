@@ -4,7 +4,7 @@ use super::model_capabilities::{
 use crate::app_handle::AppHandle;
 use crate::settings::{self, get_settings};
 use anyhow::Result;
-use hf_hub::api::tokio::{ApiBuilder, CancellationToken, Progress};
+use hf_hub::api::tokio::{ApiBuilder, ApiError, ApiRepo, CancellationToken, Progress};
 use hf_hub::{Cache, Repo, RepoType};
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
@@ -308,9 +308,17 @@ struct HfDownloadProgress {
     state: Arc<Mutex<HfProgressState>>,
 }
 
+/// One download's progress, kept across its attempts.
 struct HfProgressState {
     total: u64,
+    /// Bytes this attempt has on disk or in memory. The offset it resumed from comes first.
     downloaded: u64,
+    /// The most the user has seen. An attempt that starts behind it shows this until it catches up.
+    shown: u64,
+    /// The server sent more bytes than the file has, so it ignores Range.
+    ignores_range: bool,
+    /// Stops the current attempt.
+    attempt: CancellationToken,
     last_emit: Instant,
     last_activity: Instant,
 }
@@ -323,14 +331,29 @@ impl HfDownloadProgress {
             state: Arc::new(Mutex::new(HfProgressState {
                 total: 0,
                 downloaded: 0,
+                shown: 0,
+                ignores_range: false,
+                attempt: CancellationToken::new(),
                 last_emit: Instant::now(),
                 last_activity: Instant::now(),
             })),
         }
     }
 
+    /// Readies the progress for another attempt, which `attempt` stops.
+    fn start_attempt(&self, attempt: CancellationToken) {
+        let mut st = self.state.lock().unwrap();
+        st.ignores_range = false;
+        st.attempt = attempt;
+        st.last_activity = Instant::now();
+    }
+
     fn last_activity(&self) -> Instant {
         self.state.lock().unwrap().last_activity
+    }
+
+    fn ignores_range(&self) -> bool {
+        self.state.lock().unwrap().ignores_range
     }
 
     fn emit(&self, downloaded: u64, total: u64) {
@@ -353,41 +376,97 @@ impl HfDownloadProgress {
 
 impl Progress for HfDownloadProgress {
     async fn init(&mut self, size: usize, _filename: &str) {
-        {
+        let shown = {
             let mut st = self.state.lock().unwrap();
-            st.total = size as u64;
+            if st.total != size as u64 {
+                st.total = size as u64;
+                st.shown = 0;
+            }
             st.downloaded = 0;
             st.last_emit = Instant::now();
             st.last_activity = Instant::now();
-        }
-        self.emit(0, size as u64);
+            st.shown
+        };
+        self.emit(shown, size as u64);
     }
 
     async fn update(&mut self, size: usize) {
-        let (downloaded, total, emit) = {
+        let (shown, total, emit) = {
             let mut st = self.state.lock().unwrap();
             st.downloaded = st.downloaded.saturating_add(size as u64);
+            // hf-hub writes whatever a chunk's response holds, so a server that ignores Range and
+            // sends the whole file every time would leave a corrupt model. Stopping here is in
+            // time: hf-hub writes a chunk after its last byte, and drops it once cancelled. The
+            // extra byte is hf-hub's own, whose offset ends one past the file.
+            if st.downloaded > st.total + 1 {
+                st.ignores_range = true;
+                st.attempt.cancel();
+            }
+            st.shown = st.shown.max(st.downloaded).min(st.total);
             let now = Instant::now();
             st.last_activity = now;
             let emit = now.duration_since(st.last_emit) >= Duration::from_millis(100)
-                || (st.total > 0 && st.downloaded >= st.total);
+                || st.downloaded == st.total;
             if emit {
                 st.last_emit = now;
             }
-            (st.downloaded, st.total, emit)
+            (st.shown, st.total, emit)
         };
         if emit {
-            self.emit(downloaded, total);
+            self.emit(shown, total);
         }
     }
 
     async fn finish(&mut self) {
-        let total = {
-            let st = self.state.lock().unwrap();
-            st.total.max(st.downloaded)
-        };
+        let total = self.state.lock().unwrap().total;
         self.emit(total, total);
     }
+}
+
+/// Runs one attempt at a download, until `attempt` stops it.
+///
+/// hf-hub queues every 10 MB chunk at once behind a fair semaphore, and an interrupted download
+/// resumes from the end of the unbroken run of chunks at the start of the file. On the app's
+/// multi-threaded runtime the chunks reach the semaphore in random order, so that run stays near
+/// zero and a dropped connection costs most of the download. A current-thread runtime polls new
+/// tasks in the order they were spawned, so the chunks start in file order.
+async fn download_hf_file(
+    repo: ApiRepo,
+    filename: String,
+    progress: HfDownloadProgress,
+    attempt: CancellationToken,
+) -> Result<PathBuf, ApiError> {
+    let download = move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let result = runtime.block_on(async {
+            // hf-hub only observes its token inside the chunk loop. The metadata request and
+            // cache lock run before it, so a hang there would ignore the cancel entirely. Race
+            // the whole future against the token: on cancel, grant a short grace so an attempt
+            // that IS in the chunk loop can unwind gracefully (committing the `.sync.part`
+            // resume offset), then drop the future outright, which aborts whatever request it
+            // was wedged in.
+            let mut download = std::pin::pin!(repo.download_with_progress_cancellable(
+                &filename,
+                progress,
+                attempt.clone()
+            ));
+            tokio::select! {
+                r = &mut download => r,
+                _ = attempt.cancelled() => {
+                    match tokio::time::timeout(Duration::from_secs(5), &mut download).await {
+                        Ok(r) => r,
+                        Err(_) => Err(ApiError::Cancelled),
+                    }
+                }
+            }
+        });
+        // Dropping the runtime would wait for a DNS lookup that a dead network holds up.
+        runtime.shutdown_background();
+        result
+    };
+    tokio::task::spawn_blocking(download).await?
 }
 
 struct RescanGuard {
@@ -1705,6 +1784,7 @@ impl ModelManager {
         // the known-compatible request pattern.
         const ATTEMPT_STREAMS: [usize; 4] = [4, 1, 1, 1];
         let mut attempt: usize = 1;
+        let progress = HfDownloadProgress::new(self.app_handle.clone(), model_id.clone());
         let hf_error = loop {
             let stream_count = ATTEMPT_STREAMS[attempt - 1];
             info!(
@@ -1728,14 +1808,13 @@ impl ModelManager {
                 RepoType::Model,
                 revision.clone(),
             ));
-            let progress = HfDownloadProgress::new(self.app_handle.clone(), model_id.clone());
-
             // hf-hub has no internal timeouts, so a wedged connection would
             // otherwise hang this attempt forever and neither the retry loop
             // nor the mirror fallback would ever fire. The watchdog cancels a
             // per-attempt child token when progress goes stale; a user cancel
             // on the parent propagates through the same child.
             let attempt_token = cancel_token.child_token();
+            progress.start_attempt(attempt_token.clone());
             let watchdog = tokio::spawn({
                 let probe = progress.clone();
                 let attempt_token = attempt_token.clone();
@@ -1752,53 +1831,46 @@ impl ModelManager {
                     }
                 }
             });
-            // hf-hub only observes its token inside the chunk loop — the
-            // metadata/resolve request and cache lock run before it, so a hang
-            // there would ignore the cancel entirely. Race the whole future
-            // against the token: on cancel, grant a short grace so an attempt
-            // that IS in the chunk loop can unwind gracefully (committing the
-            // `.sync.part` resume offset), then drop the future outright,
-            // which aborts whatever request it was wedged in.
-            let mut download = std::pin::pin!(repo.download_with_progress_cancellable(
-                &filename,
-                progress,
-                attempt_token.clone()
-            ));
-            let result = tokio::select! {
-                r = &mut download => r,
-                _ = attempt_token.cancelled() => {
-                    match tokio::time::timeout(Duration::from_secs(5), &mut download).await {
-                        Ok(r) => r,
-                        Err(_) => Err(hf_hub::api::tokio::ApiError::Cancelled),
-                    }
-                }
-            };
+            let result = download_hf_file(
+                repo,
+                filename.clone(),
+                progress.clone(),
+                attempt_token.clone(),
+            )
+            .await;
             watchdog.abort();
 
             match result {
                 Ok(_) => break None,
-                Err(hf_hub::api::tokio::ApiError::Cancelled) if cancel_token.is_cancelled() => {
+                Err(ApiError::Cancelled) if cancel_token.is_cancelled() => {
                     // User cancelled. hf-hub leaves the partially downloaded
                     // `.sync.part` in the shared cache, so a later attempt resumes
                     // instead of restarting. The guard resets is_downloading and
                     info!("HF download cancelled for: {}", model_id);
                     return Ok(());
                 }
-                Err(hf_hub::api::tokio::ApiError::Cancelled) => {
-                    let err = anyhow::anyhow!(
-                        "transfer stalled: no progress for {}s",
-                        DOWNLOAD_STALL_TIMEOUT.as_secs()
-                    );
+                Err(ApiError::Cancelled) => {
+                    let err = if progress.ignores_range() {
+                        anyhow::anyhow!(
+                            "the server ignores Range and sent the whole file for a chunk"
+                        )
+                    } else {
+                        anyhow::anyhow!(
+                            "transfer stalled: no progress for {}s",
+                            DOWNLOAD_STALL_TIMEOUT.as_secs()
+                        )
+                    };
                     if stream_count == 1 || attempt >= ATTEMPT_STREAMS.len() {
                         break Some(err);
                     }
                     let delay = Duration::from_secs(1_u64 << attempt);
                     warn!(
-                        "HF download attempt {}/{} stalled for {} using {} concurrent stream(s); retrying with {} stream(s) in {}s",
+                        "HF download attempt {}/{} stopped for {} using {} concurrent stream(s): {}; retrying with {} stream(s) in {}s",
                         attempt,
                         ATTEMPT_STREAMS.len(),
                         model_id,
                         stream_count,
+                        err,
                         ATTEMPT_STREAMS[attempt],
                         delay.as_secs()
                     );
