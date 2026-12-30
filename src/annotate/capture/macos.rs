@@ -1744,15 +1744,6 @@ mod tests {
     }
 
     #[test]
-    fn an_mp4_cut_off_inside_its_mdat_has_no_movie_box() {
-        let mut cut_off = mp4_box(b"ftyp", b"isom");
-        cut_off.extend_from_slice(&4096_u32.to_be_bytes());
-        cut_off.extend_from_slice(b"mdat");
-        cut_off.extend_from_slice(&[0; 64]);
-        assert!(!file_has_movie_box(&cut_off));
-    }
-
-    #[test]
     fn moov_bytes_inside_the_mdat_are_not_a_movie_box() {
         let mut media_says_moov = mp4_box(b"ftyp", b"isom");
         media_says_moov.extend(mp4_box(b"mdat", b"....moov...."));

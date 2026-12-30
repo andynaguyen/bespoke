@@ -2193,6 +2193,17 @@ mod tests {
             apply_spoken_cuts("Nothing to cut.".to_string(), &settings),
             ("Nothing to cut.".to_string(), false)
         );
+        assert_eq!(
+            apply_spoken_cuts("Draft email. Scrub that.".to_string(), &settings),
+            (String::new(), true)
+        );
+        assert_eq!(
+            apply_spoken_cuts(
+                "Old text scrub that \u{2014} new text".to_string(),
+                &settings
+            ),
+            ("New text".to_string(), true)
+        );
     }
 
     #[test]
@@ -2219,28 +2230,6 @@ mod tests {
             evidence,
             OutputLanguageEvidence::UserSelected("nb".to_string())
         );
-    }
-
-    #[test]
-    fn auto_language_without_detection_skips_gated_filler_removal() {
-        let settings = AppSettings {
-            selected_language: "auto".to_string(),
-            ..Default::default()
-        };
-        let evidence =
-            resolve_output_language_evidence(&settings, None, &languages(&["en", "pt"]), false);
-
-        let result = post_process_transcription_text_with_fixes(
-            "um uhm ok".to_string(),
-            &settings,
-            false,
-            &evidence,
-            &languages(&["en", "pt"]),
-        )
-        .0;
-
-        assert_eq!(evidence, OutputLanguageEvidence::Unknown);
-        assert_eq!(result, "um ok");
     }
 
     #[test]

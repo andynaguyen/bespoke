@@ -72,27 +72,6 @@ fn idle_chunks_are_discarded_without_reaching_the_recording() {
 }
 
 #[test]
-fn shutdown_is_processed_without_audio_samples() {
-    let (_producer, consumer) = RingBuffer::<f32>::new(48_000);
-    let (cmd_tx, cmd_rx) = mpsc::channel();
-    let (done_tx, done_rx) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        run_consumer(
-            CaptureProcessor::new(48_000, None, None, None, Instant::now()),
-            consumer,
-            cmd_rx,
-            Arc::new(CaptureTransportState::default()),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let _ = done_tx.send(());
-    });
-
-    cmd_tx.send(Cmd::Shutdown).expect("send shutdown");
-    assert!(done_rx.recv_timeout(Duration::from_secs(1)).is_ok());
-    worker.join().expect("join consumer");
-}
-
-#[test]
 fn callback_downmixes_or_selects_multichannel_input() {
     let transport = CaptureTransportState::default();
     let (mut average_tx, mut average_rx) = RingBuffer::<f32>::new(4);

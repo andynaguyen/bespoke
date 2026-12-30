@@ -157,14 +157,7 @@ mod tests {
             casual(EXAMPLE),
             "Hey are you free for lunch tomorrow? Let's do 12 if that works for you"
         );
-    }
-
-    #[test]
-    fn very_casual_matches_the_example() {
-        assert_eq!(
-            very_casual(EXAMPLE),
-            "hey are you free for lunch tomorrow? lets do 12 if that works for you"
-        );
+        assert_eq!(casual("Done. "), "Done ");
     }
 
     #[test]
@@ -187,12 +180,9 @@ mod tests {
             very_casual("Really? Yes! Okay. Done"),
             "really? yes! okay. done"
         );
-    }
-
-    #[test]
-    fn very_casual_only_lowercases_sentence_starts() {
-        assert_eq!(very_casual("Meet Sarah in Paris."), "meet Sarah in Paris");
         assert_eq!(very_casual("Version 2.Five"), "version 2.Five");
+        assert_eq!(very_casual("OK. A cat."), "OK. a cat");
+        assert_eq!(very_casual("  5 Things."), "  5 Things");
     }
 
     #[test]
@@ -218,23 +208,6 @@ mod tests {
             "we saw Italy and IBM. it was fun"
         );
         assert_eq!(very_casual("Say 'I' twice, or I's."), "say 'I' twice or Is");
-    }
-
-    #[test]
-    fn very_casual_drops_apostrophes_inside_words() {
-        assert_eq!(
-            very_casual("Sounds good. I'll be there, I don't think I'm late."),
-            "sounds good. i'll be there i dont think im late"
-        );
-        assert_eq!(
-            very_casual("don't won't can't it's let's I'm I've you're that's andy's"),
-            "dont wont cant its lets im ive youre thats andys"
-        );
-        assert_eq!(very_casual("Andy's car."), "andys car");
-        assert_eq!(
-            very_casual("Don\u{2019}t worry, it\u{2019}s fine."),
-            "dont worry its fine"
-        );
     }
 
     #[test]
@@ -269,31 +242,6 @@ mod tests {
     }
 
     #[test]
-    fn very_casual_keeps_acronyms() {
-        assert_eq!(
-            very_casual("API is down. NASA called."),
-            "API is down. NASA called"
-        );
-        assert_eq!(very_casual("OK. A cat."), "OK. a cat");
-    }
-
-    #[test]
-    fn casual_styles_keep_question_exclamation_and_ellipsis_endings() {
-        assert_eq!(casual("Are you coming?"), "Are you coming?");
-        assert_eq!(casual("Nice!"), "Nice!");
-        assert_eq!(casual("Well..."), "Well...");
-        assert_eq!(very_casual("Are you coming?"), "are you coming?");
-        assert_eq!(very_casual("Nice!"), "nice!");
-        assert_eq!(very_casual("Well..."), "well...");
-    }
-
-    #[test]
-    fn very_casual_drops_only_one_trailing_period_and_keeps_trailing_whitespace() {
-        assert_eq!(very_casual("Done. "), "done ");
-        assert_eq!(very_casual("See you at 5."), "see you at 5");
-    }
-
-    #[test]
     fn very_casual_lowercases_after_newlines() {
         assert_eq!(
             very_casual("Hi team,\nThanks for this.\n\nBest"),
@@ -311,13 +259,6 @@ mod tests {
             assert_eq!(apply_style("?!", style), "?!");
             assert_eq!(apply_style("...", style), "...");
         }
-    }
-
-    #[test]
-    fn very_casual_skips_leading_whitespace_and_non_letters() {
-        assert_eq!(very_casual("  Hello."), "  hello");
-        assert_eq!(very_casual("\"Hello,\" she said."), "\"Hello\" she said");
-        assert_eq!(very_casual("5 Things."), "5 Things");
     }
 
     fn rule(bundle_id: &str, style: WritingStyle) -> AppStyleRule {

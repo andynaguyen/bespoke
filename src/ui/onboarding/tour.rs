@@ -302,6 +302,10 @@ mod tests {
             first_stage(tour, true, false, true, true),
             Stage::Accessibility
         );
+        assert_eq!(
+            first_stage(TourProgress::Annotate, true, false, true, true),
+            Stage::Accessibility
+        );
     }
 
     #[test]
@@ -319,14 +323,6 @@ mod tests {
         let tour = TourProgress::Annotate;
         assert_eq!(first_stage(tour, true, true, true, false), Stage::Screen);
         assert_eq!(first_stage(tour, true, true, true, true), Stage::Record);
-    }
-
-    #[test]
-    fn a_lost_permission_comes_before_a_resumed_step() {
-        assert_eq!(
-            first_stage(TourProgress::Annotate, true, false, true, true),
-            Stage::Accessibility
-        );
     }
 
     #[test]

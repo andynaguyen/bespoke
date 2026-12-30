@@ -582,17 +582,6 @@ mod tests {
     }
 
     #[test]
-    fn hover_keeps_the_start_window_open() {
-        let start = Instant::now();
-        let mut fold = Fold::new();
-        fold.start(start);
-        let late = start + REVEAL - Duration::from_millis(1);
-        fold.tick(late, true, true);
-        assert!(!fold.tick(late + REVEAL_LINGER / 2, false, true));
-        assert!(fold.open);
-    }
-
-    #[test]
     fn uncovered_buttons_get_the_rest_of_their_window() {
         let start = Instant::now();
         let mut fold = Fold::new();

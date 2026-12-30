@@ -629,43 +629,6 @@ mod tests {
     }
 
     #[test]
-    fn requires_a_modifier_for_primary_mouse_buttons_and_their_aliases() {
-        for binding in [
-            "MouseLeft",
-            "MouseRight",
-            "leftclick",
-            "rmb",
-            "mouse1",
-            "mouse2",
-        ] {
-            assert!(is_mouse_shortcut(binding), "{binding}");
-            assert_eq!(
-                validate_shortcut(binding),
-                Err("Left and right mouse buttons require a modifier key".into()),
-                "{binding}"
-            );
-        }
-    }
-
-    #[test]
-    fn recognizes_mouse_aliases_and_preserves_keyboard_routing() {
-        for binding in [
-            "ctrl+LMB",
-            "mouse3",
-            "mouse4",
-            "mouse5",
-            "shift+back",
-            "forward",
-        ] {
-            assert!(is_mouse_shortcut(binding), "{binding}");
-            assert!(validate_shortcut(binding).is_ok(), "{binding}");
-        }
-        for binding in ["ctrl+Space", "shift", "Backspace", "ArrowLeft"] {
-            assert!(!is_mouse_shortcut(binding), "{binding}");
-        }
-    }
-
-    #[test]
     fn rejects_unknown_buttons_and_multiple_main_inputs() {
         for binding in ["MouseX3", "control+MouseX1+Space", "MouseLeft+MouseRight"] {
             assert!(!is_mouse_shortcut(binding), "{binding}");

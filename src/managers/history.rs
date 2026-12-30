@@ -1104,39 +1104,18 @@ mod tests {
     }
 
     #[test]
-    fn get_latest_completed_entry_returns_none_when_empty() {
+    fn latest_completed_entry_is_the_newest_with_text() {
         let conn = setup_conn();
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest entry");
-        assert!(entry.is_none());
-    }
-
-    #[test]
-    fn get_latest_completed_entry_returns_newest_entry() {
-        let conn = setup_conn();
+        let latest = || HistoryManager::get_latest_completed_entry_with_conn(&conn).expect("fetch");
+        assert!(latest().is_none());
         insert_entry(&conn, 100, "first", None);
         insert_entry(&conn, 200, "second", Some("processed"));
+        insert_entry(&conn, 300, "", None);
 
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest entry")
-            .expect("entry exists");
+        let entry = latest().expect("entry exists");
 
         assert_eq!(entry.timestamp, 200);
         assert_eq!(entry.transcription_text, "second");
         assert_eq!(entry.post_processed_text.as_deref(), Some("processed"));
-    }
-
-    #[test]
-    fn get_latest_completed_entry_skips_empty_entries() {
-        let conn = setup_conn();
-        insert_entry(&conn, 100, "completed", None);
-        insert_entry(&conn, 200, "", None);
-
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest completed entry")
-            .expect("completed entry exists");
-
-        assert_eq!(entry.timestamp, 100);
-        assert_eq!(entry.transcription_text, "completed");
     }
 }

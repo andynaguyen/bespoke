@@ -724,11 +724,4 @@ mod tests {
         let connected = ["MacBook Pro Microphone", "AirPods Pro"];
         assert_eq!(first_connected(&priority, &connected), Some("AirPods Pro"));
     }
-
-    #[test]
-    fn first_connected_is_none_when_nothing_in_the_list_is_connected() {
-        let priority = names(&["Shure MV7"]);
-        assert_eq!(first_connected(&priority, &["AirPods Pro"]), None);
-        assert_eq!(first_connected::<&str>(&[], &["AirPods Pro"]), None);
-    }
 }

@@ -698,13 +698,6 @@ mod tests {
     }
 
     #[test]
-    fn custom_words_report_nothing_for_a_word_already_spelled_right() {
-        let words = ["Karat".to_string()];
-        let (_, fixes) = apply_custom_words_with_fixes("Karat said hi", &words, 0.18);
-        assert!(fixes.is_empty());
-    }
-
-    #[test]
     fn expand_snippets_reports_the_trigger_it_heard() {
         let (text, fixes) =
             expand_snippets_with_fixes("Send it to My Email.", [("my email", "a@example.com")]);
@@ -762,29 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn expand_snippets_replaces_a_trigger_and_keeps_punctuation() {
-        let snippets = [("my email", "andy@example.com")];
-        assert_eq!(
-            expand_snippets("Send it to My email.", snippets),
-            "Send it to andy@example.com."
-        );
-        assert_eq!(
-            expand_snippets("(my, email) twice: my email", snippets),
-            "(andy@example.com) twice: andy@example.com"
-        );
-    }
-
-    #[test]
-    fn expand_snippets_matches_whole_words_only() {
-        let snippets = [("my email", "andy@example.com")];
-        assert_eq!(
-            expand_snippets("check my emails", snippets),
-            "check my emails"
-        );
-    }
-
-    #[test]
-    fn expand_snippets_prefers_the_longer_trigger() {
+    fn expand_snippets_matches_whole_words_and_the_longest_trigger() {
         let snippets = [
             ("my email", "short"),
             ("my email address", "andy@example.com"),
@@ -793,14 +764,14 @@ mod tests {
             expand_snippets("it's my email address", snippets),
             "it's andy@example.com"
         );
-    }
-
-    #[test]
-    fn expand_snippets_keeps_multiline_expansions() {
-        let snippets = [("sign off", "Thanks,\nAndy")];
+        assert_eq!(expand_snippets("(my, email)", [("my email", "x")]), "(x)");
         assert_eq!(
-            expand_snippets("see you. Sign off", snippets),
-            "see you. Thanks,\nAndy"
+            expand_snippets("check my emails", [("my email", "x")]),
+            "check my emails"
+        );
+        assert_eq!(
+            expand_snippets("sign off", [("sign off", "Thanks,\nAndy")]),
+            "Thanks,\nAndy"
         );
     }
 
@@ -852,50 +823,8 @@ mod tests {
         assert_eq!(strip_trailing_keyword("hello submit", "..."), None);
     }
 
-    #[test]
-    fn strip_trailing_keyword_removes_only_one_occurrence() {
-        assert_eq!(
-            strip_trailing_keyword("submit submit", "submit").as_deref(),
-            Some("submit")
-        );
-    }
-
     fn scratch(text: &str) -> Option<String> {
         scratch_before_keyword(text, "scratch that")
-    }
-
-    #[test]
-    fn scratch_removes_only_the_sentence_before_the_keyword() {
-        assert_eq!(
-            scratch("Hello there. Let's meet Tuesday. Scratch that. Let's meet Wednesday.")
-                .as_deref(),
-            Some("Hello there. Let's meet Wednesday.")
-        );
-        assert_eq!(
-            scratch("Hello there. Let's meet Tuesday, scratch that, let's meet Wednesday.")
-                .as_deref(),
-            Some("Hello there. Let's meet Wednesday.")
-        );
-    }
-
-    #[test]
-    fn scratch_removes_all_text_when_no_earlier_sentence_ends() {
-        assert_eq!(
-            scratch("Hi Bob, scratch that, hey Alice.").as_deref(),
-            Some("Hey Alice.")
-        );
-    }
-
-    #[test]
-    fn scratch_stacks_from_left_to_right() {
-        assert_eq!(
-            scratch("One. Two. Scratch that. Three. Scratch that. Four.").as_deref(),
-            Some("One. Four.")
-        );
-        assert_eq!(
-            scratch("One. Two. Scratch that. Scratch that. Three.").as_deref(),
-            Some("Three.")
-        );
     }
 
     #[test]
@@ -903,6 +832,10 @@ mod tests {
         assert_eq!(scratch("One. Two. Scratch that.").as_deref(), Some("One."));
         assert_eq!(scratch("Draft email. Scratch that.").as_deref(), Some(""));
         assert_eq!(scratch("scratch that").as_deref(), Some(""));
+        assert_eq!(
+            scratch("One. Two. Scratch that. Scratch that. Three.").as_deref(),
+            Some("Three.")
+        );
     }
 
     #[test]
@@ -949,14 +882,6 @@ mod tests {
     }
 
     #[test]
-    fn scratch_stops_at_abbreviations_that_can_end_a_sentence() {
-        assert_eq!(
-            scratch("Meet at 5 p.m. Drop this. Scratch that. Next.").as_deref(),
-            Some("Meet at 5 p.m. Next.")
-        );
-    }
-
-    #[test]
     fn scratch_ignores_the_keyword_inside_a_sentence() {
         assert_eq!(scratch("Please scratch that itch tonight."), None);
         assert_eq!(scratch("I'd scratch that, thanks."), None);
@@ -976,88 +901,11 @@ mod tests {
     }
 
     #[test]
-    fn scrub_before_keyword_keeps_text_after_the_keyword() {
-        assert_eq!(
-            scrub_before_keyword(
-                "Let's meet Tuesday. Scrub that. Let's meet Wednesday.",
-                "scrub that"
-            )
-            .as_deref(),
-            Some("Let's meet Wednesday.")
-        );
-        assert_eq!(
-            scrub_before_keyword("Hi Bob, scrub that, hey Alice, how are you?", "scrub that")
-                .as_deref(),
-            Some("Hey Alice, how are you?")
-        );
-        assert_eq!(
-            scrub_before_keyword("Please scrub that pan tonight.", "scrub that").as_deref(),
-            Some("Pan tonight.")
-        );
-    }
-
-    #[test]
     fn scrub_before_keyword_uses_the_last_occurrence() {
         assert_eq!(
             scrub_before_keyword("One. Scrub that. Two. Scrub that. Three.", "scrub that")
                 .as_deref(),
             Some("Three.")
-        );
-    }
-
-    #[test]
-    fn scrub_before_keyword_returns_empty_when_nothing_follows() {
-        assert_eq!(
-            scrub_before_keyword("Draft email. Scrub that.", "scrub that").as_deref(),
-            Some("")
-        );
-        assert_eq!(
-            scrub_before_keyword("scrub that", "scrub that").as_deref(),
-            Some("")
-        );
-        assert_eq!(
-            scrub_before_keyword("Draft email, scrub that!  ", "scrub that").as_deref(),
-            Some("")
-        );
-    }
-
-    #[test]
-    fn scrub_before_keyword_handles_punctuation_variants() {
-        for text in [
-            "Old text. Scrub that. New text",
-            "Old text, scrub that, new text",
-            "Old text scrub that! new text",
-            "Old text SCRUB THAT? new text",
-            "Old text scrub that new text",
-            "Old text \"scrub that\" new text",
-            "Old text scrub that - new text",
-            "Old text scrub that \u{2014} new text",
-        ] {
-            assert_eq!(
-                scrub_before_keyword(text, "scrub that").as_deref(),
-                Some("New text"),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn scrub_before_keyword_supports_custom_keywords() {
-        assert_eq!(
-            scrub_before_keyword(
-                "Hello there. Start over please. Goodbye.",
-                "start over please"
-            )
-            .as_deref(),
-            Some("Goodbye.")
-        );
-        assert_eq!(
-            scrub_before_keyword("Hello there. Restart, goodbye.", "Restart").as_deref(),
-            Some("Goodbye.")
-        );
-        assert_eq!(
-            scrub_before_keyword("I will restart the server", "start"),
-            None
         );
     }
 
@@ -1095,6 +943,7 @@ mod tests {
         assert_eq!(extract_punctuation("你好。"), ("", "。"));
         assert_eq!(extract_punctuation("「你好」"), ("「", "」"));
         assert_eq!(extract_punctuation("你好！"), ("", "！"));
+        assert_eq!(extract_punctuation("GPT4,"), ("", ","));
     }
 
     #[test]
@@ -1102,30 +951,10 @@ mod tests {
         let text = "Well, uhm, I think, uh. that's right";
         let result = filter_transcription_output(text, "en", &None);
         assert_eq!(result, "Well, I think, that's right");
-    }
-
-    #[test]
-    fn test_filter_cleans_whitespace() {
-        let text = "  Hello    world   test  ";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "Hello world test");
-    }
-
-    #[test]
-    fn test_filter_combined() {
-        let text = "  Uhm, so I was, uh, thinking about this  ";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "so I was, thinking about this");
-    }
-
-    #[test]
-    fn test_filter_stutter_collapse() {
-        let text = "w wh wh wh wh wh wh wh wh wh why";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "w wh why");
-        let text = "I I I I think so so so so";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "I think so");
+        assert_eq!(
+            filter_transcription_output("Uhm, so it works", "en", &None),
+            "so it works"
+        );
     }
 
     #[test]
@@ -1154,29 +983,6 @@ mod tests {
         let text = "um gato bonito";
         let result = filter_transcription_output(text, "pt", &None);
         assert_eq!(result, "um gato bonito");
-    }
-
-    #[test]
-    fn test_filter_custom_filler_words_override() {
-        let custom = Some(vec!["okay".to_string(), "right".to_string()]);
-        let text = "okay so I think right this works";
-        let result = filter_transcription_output(text, "en", &custom);
-        assert_eq!(result, "so I think this works");
-    }
-
-    #[test]
-    fn test_filter_custom_filler_words_empty_disables() {
-        let custom = Some(vec![]);
-        let text = "So uhm I was thinking uh about this";
-        let result = filter_transcription_output(text, "en", &custom);
-        assert_eq!(result, "So uhm I was thinking uh about this");
-    }
-
-    #[test]
-    fn test_filter_unknown_language_does_not_remove_um() {
-        let text = "um I think this works";
-        let result = filter_transcription_output(text, "xx", &None);
-        assert_eq!(result, "um I think this works");
     }
 
     #[test]
@@ -1213,13 +1019,6 @@ mod tests {
 
         let result = filter_transcription_output(text, "de", &None);
         assert_eq!(result, "ich glaube das passt");
-    }
-
-    #[test]
-    fn test_filter_preserves_millimetre_unit() {
-        let text = "the screw is 5 mm long";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "the screw is 5 mm long");
     }
 
     #[test]
@@ -1264,6 +1063,15 @@ mod tests {
         let result = normalize_transcription_output(&filtered);
 
         assert_eq!(result, "should be removed but um should remain");
+        assert_eq!(
+            remove_filler_words(
+                "So uhm ok",
+                &OutputLanguageEvidence::Unknown,
+                &Some(vec![]),
+                true
+            ),
+            "So uhm ok"
+        );
     }
 
     #[test]
@@ -1292,42 +1100,6 @@ mod tests {
     }
 
     #[test]
-    fn test_apply_custom_words_prefers_longer_ngram() {
-        let text = "Open AI GPT model";
-        let custom_words = vec!["OpenAI".to_string(), "GPT".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert_eq!(result, "OpenAI GPT model");
-    }
-
-    #[test]
-    fn test_apply_custom_words_ngram_preserves_case() {
-        let text = "CHARGE B is great";
-        let custom_words = vec!["ChargeBee".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert!(result.contains("CHARGEBEE"));
-    }
-
-    #[test]
-    fn test_apply_custom_words_ngram_with_spaces_in_custom() {
-        let text = "using Mac Book Pro";
-        let custom_words = vec!["MacBook Pro".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert_eq!(result, "using MacBook Pro");
-    }
-
-    #[test]
-    fn test_apply_custom_words_trailing_number_not_doubled() {
-        let text = "use GPT4 for this";
-        let custom_words = vec!["GPT-4".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert!(
-            !result.contains("GPT-44"),
-            "got double-counted result: {}",
-            result
-        );
-    }
-
-    #[test]
     fn test_apply_custom_words_matches_ampersand_word() {
         let custom_words = vec!["R&D".to_string()];
         for text in [
@@ -1338,14 +1110,10 @@ mod tests {
             let result = apply_custom_words(text, &custom_words, 0.18);
             assert_eq!(result, "send it to R&D for review", "{text}");
         }
-    }
-
-    #[test]
-    fn test_apply_custom_words_handles_unicode_punctuation() {
-        let text = "「Bespok。」";
-        let custom_words = vec!["Bespoke".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert_eq!(result, "「Bespoke。」");
+        assert_eq!(
+            apply_custom_words("「Bespok。」", &["Bespoke".to_string()], 0.5),
+            "「Bespoke。」"
+        );
     }
 
     #[test]

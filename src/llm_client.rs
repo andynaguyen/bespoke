@@ -612,16 +612,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_provider_uses_top_level_reasoning_effort() {
-        let params = reasoning_disable_params(&provider("custom", "http://localhost:11434/v1"));
-        let json = request_json(params);
-        assert_eq!(json["reasoning_effort"], "none");
-        assert!(json.get("reasoning").is_none());
-        assert!(json.get("thinking").is_none());
-    }
-
-    #[test]
-    fn openrouter_uses_nested_reasoning_object() {
+    fn openrouter_nests_reasoning_and_custom_providers_do_not() {
         let params =
             reasoning_disable_params(&provider("openrouter", "https://openrouter.ai/api/v1"));
         let json = request_json(params);
@@ -629,6 +620,13 @@ mod tests {
         assert_eq!(json["reasoning"]["effort"], "none");
         assert_eq!(json["reasoning"]["exclude"], true);
         assert!(json.get("thinking").is_none());
+        assert_eq!(
+            request_json(reasoning_disable_params(&provider(
+                "custom",
+                "http://localhost:11434/v1"
+            )))["reasoning_effort"],
+            "none"
+        );
     }
 
     #[test]

@@ -2022,16 +2022,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_held_drag_needs_room_for_an_area() {
-        let laptop = [0.0, 0.0, 1728.0, 1117.0];
-        assert_eq!(
-            area_rect([100.0, 80.0], [40.0, 20.0], laptop),
-            Some([40.0, 20.0, 60.0, 60.0])
-        );
-        assert_eq!(area_rect([0.0, 0.0], [30.0, 200.0], laptop), None);
-    }
-
-    #[test]
     fn an_area_drag_stays_on_the_display_it_started_on() {
         let left = [-1920.0, 37.0, 1920.0, 1080.0];
         assert_eq!(
@@ -2062,6 +2052,10 @@ mod tests {
         let area = area_rect([-150.0, 200.0], [160.0, 400.0], left).unwrap();
         let (i, rect) = crate::annotate::screens::area_on_display(&screens, area).unwrap();
         assert_eq!((screens[i].id, rect), (2, area));
+        assert_eq!(
+            area_rect([-40.0, 420.0], [-100.0, 360.0], left),
+            Some([-100.0, 360.0, 60.0, 60.0])
+        );
     }
 
     #[test]

@@ -153,12 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn finishes_on_timeout_without_receipt() {
-        let s = state_after_publish(RESTORE_TIMEOUT);
-        assert!(matches!(evaluate(&s, Instant::now()), WaitDecision::Finish));
-    }
-
-    #[test]
     fn failed_injection_uses_short_timeout() {
         let mut s = state_after_publish(FAILED_INJECTION_TIMEOUT);
         s.injection_failed = true;

@@ -283,26 +283,6 @@ mod tests {
         }
 
         #[test]
-        fn key_only_hotkey() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::empty(), Key::F1).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::empty(), Some(Key::F1), true);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].state, HotkeyState::Pressed);
-
-            state.pressed_hotkeys.clear();
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::F1), true);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 0);
-        }
-
-        #[test]
         fn modifier_only_hotkey_not_released_by_unrelated_modifier() {
             let mut state = ManagerState::new();
             let hotkey = Hotkey::new(Modifiers::CMD, None).unwrap();

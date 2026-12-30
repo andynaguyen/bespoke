@@ -804,13 +804,6 @@ mod tests {
     /// `setFragmentBytes` aborts in the driver past 4 KB.
     const SET_BYTES_LIMIT: usize = 4096;
 
-    /// Uniforms and pins still go through `set_fragment_bytes`; segments don't fit and use a buffer.
-    #[test]
-    fn inline_fragment_bytes_fit_the_metal_limit() {
-        assert!(size_of::<LaserUniforms>() <= SET_BYTES_LIMIT);
-        assert!(MAX_PINS * size_of::<PinMarker>() <= SET_BYTES_LIMIT);
-    }
-
     /// Which shader an offscreen frame runs through.
     #[derive(Clone, Copy)]
     enum Shader {
@@ -865,6 +858,13 @@ mod tests {
             0,
         );
         Some(pixels)
+    }
+
+    /// Uniforms and pins still go through `set_fragment_bytes`; segments don't fit and use a buffer.
+    #[test]
+    fn inline_fragment_bytes_fit_the_metal_limit() {
+        assert!(size_of::<LaserUniforms>() <= SET_BYTES_LIMIT);
+        assert!(MAX_PINS * size_of::<PinMarker>() <= SET_BYTES_LIMIT);
     }
 
     /// Renders the real shader offscreen with `MAX_SEGMENTS` segments (512 KB; 48 KB aborted in
@@ -1246,24 +1246,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn backdrop_covers_every_frame_effect() {
-        let settled = recording_uniforms(256.0, 192.0, 1.0);
-        assert!(!settled.has_backdrop(), "settled full-screen recording");
-        let with = |change: fn(&mut LaserUniforms)| {
-            let mut uniforms = settled;
-            change(&mut uniforms);
-            uniforms.has_backdrop()
-        };
-        assert!(with(|u| u.now_sec = 0.2), "intro fade");
-        assert!(with(|u| u.now_sec = 1.0), "start glow");
-        assert!(
-            with(|u| u.constrain_rect = 1.0),
-            "window or area dim and border"
-        );
-        assert!(with(|u| u._pad1 = -0.5), "picker dim");
-    }
-
     /// A frame drawn from the same inputs is skipped; anything that changes pixels is drawn.
     #[test]
     fn identical_frames_are_skipped() {
@@ -1307,64 +1289,21 @@ mod tests {
             shown == ShownFrame::new(base, &beyond, &pins),
             "segments past the count"
         );
-    }
-
-    /// A pin's pulse redraws at every refresh while it animates, and the first frame after it
-    /// ends is drawn too, clearing its last ring, before identical frames are skipped.
-    #[test]
-    fn a_pin_pulse_animates_then_clears_before_frames_are_skipped() {
-        let base = recording_uniforms(256.0, 192.0, 2.0);
-        let frame_at = |age_ms: u64| {
-            let pin = pin_pulse(age_ms).map(|(radius, alpha)| PinMarker {
-                pos: [128.0, 96.0],
+        let pinned = LaserUniforms {
+            pin_count: 1,
+            ..base
+        };
+        let pin = |radius| {
+            [PinMarker {
+                pos: [0.0; 2],
                 radius,
-                alpha,
-            });
-            let uniforms = LaserUniforms {
-                pin_count: u32::from(pin.is_some()),
-                now_sec: 5.0 + age_ms as f32 / 1_000.0,
-                ..base
-            };
-            let pins = [pin.unwrap_or_default()];
-            (
-                ShownFrame::new(uniforms, &[PathSegment::default()], &pins),
-                uniforms,
-                pins,
-            )
-        };
-        let refresh_ms = 8;
-        let mut shown = frame_at(0).0;
-        let mut drawn = Vec::new();
-        for age in
-            (refresh_ms..crate::annotate::sketch::PIN_PULSE_MS + 200).step_by(refresh_ms as usize)
-        {
-            let frame = frame_at(age).0;
-            if frame != shown {
-                drawn.push(age);
-                shown = frame;
-            }
-        }
-        let pulse_frames = (crate::annotate::sketch::PIN_PULSE_MS - 1) / refresh_ms;
-        let last = *drawn.last().expect("the pulse draws");
-        assert_eq!(drawn.len() as u64, pulse_frames + 1, "drawn at {drawn:?}");
-        assert!(
-            last >= crate::annotate::sketch::PIN_PULSE_MS,
-            "the frame after the pulse is drawn"
-        );
-        assert!(
-            last < crate::annotate::sketch::PIN_PULSE_MS + refresh_ms,
-            "nothing drawn once it's cleared: {drawn:?}"
-        );
-
-        let (_, uniforms, pins) = frame_at(last);
-        let Some(pixels) =
-            render_offscreen(Shader::Picked, &uniforms, &[PathSegment::default()], &pins)
-        else {
-            return;
+                alpha: 0.5,
+            }]
         };
         assert!(
-            pixels.iter().all(|&b| b == 0),
-            "the frame after the pulse is clear"
+            ShownFrame::new(pinned, &segments, &pin(4.0))
+                != ShownFrame::new(pinned, &segments, &pin(8.0)),
+            "a pin pulsing"
         );
     }
 

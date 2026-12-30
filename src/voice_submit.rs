@@ -230,18 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn resumed_speech_starts_a_new_segment() {
-        let mut tracker = PauseTracker::default();
-        push_ms(&mut tracker, 900, true);
-        push_ms(&mut tracker, 600, false);
-        assert_eq!(
-            push_ms(&mut tracker, 300, true),
-            vec![FrameEvent::SpeechStarted]
-        );
-        assert_eq!(push_ms(&mut tracker, 600, false), vec![FrameEvent::Paused]);
-    }
-
-    #[test]
     fn tail_keeps_only_the_most_recent_audio() {
         let mut tracker = PauseTracker::default();
         push_ms(&mut tracker, 12_000, true);

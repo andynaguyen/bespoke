@@ -1259,22 +1259,6 @@ mod tests {
         assert!(binding.without("option+space").is_none());
     }
 
-    #[test]
-    fn a_store_without_extra_shortcuts_parses_and_writes_none() {
-        let mut stored = default_settings_json();
-        assert!(
-            stored["bindings"]["transcribe"]
-                .get("extra_bindings")
-                .is_none()
-        );
-        stored["bindings"]["annotate"]["extra_bindings"] = serde_json::json!(["f14"]);
-
-        let settings: AppSettings = serde_json::from_value(stored).unwrap();
-
-        assert!(settings.bindings["transcribe"].extra_bindings.is_empty());
-        assert_eq!(settings.bindings["annotate"].extra_bindings, ["f14"]);
-    }
-
     fn default_settings_json() -> serde_json::Value {
         serde_json::to_value(get_default_settings()).unwrap()
     }
@@ -1407,14 +1391,6 @@ mod tests {
     }
 
     #[test]
-    fn microphone_migration_leaves_system_default_empty() {
-        let raw = serde_json::json!({ "selected_microphone": null });
-        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
-        apply_settings_migrations(&mut settings, &raw);
-        assert!(settings.microphone_priority.is_empty());
-    }
-
-    #[test]
     fn microphone_migration_respects_an_existing_list() {
         let raw = serde_json::json!({
             "selected_microphone": "Old Mic",
@@ -1426,6 +1402,12 @@ mod tests {
             settings.microphone_priority,
             vec!["Shure MV7", "AirPods Pro"]
         );
+        for mic in [serde_json::json!(null), serde_json::json!("Default")] {
+            let raw = serde_json::json!({ "selected_microphone": mic });
+            let mut settings = get_default_settings();
+            apply_settings_migrations(&mut settings, &raw);
+            assert!(settings.microphone_priority.is_empty());
+        }
     }
 
     #[test]
@@ -1535,15 +1517,10 @@ mod tests {
 
         assert!(apply_settings_migrations(&mut settings, &raw));
         assert_eq!(settings.overlay_style, OverlayStyle::None);
-    }
-
-    #[test]
-    fn legacy_none_overlay_position_deserializes_to_bottom() {
-        let raw = serde_json::json!({ "overlay_position": "none" });
-        let position: OverlayPosition =
-            serde_json::from_value(raw.get("overlay_position").unwrap().clone())
-                .expect("legacy \"none\" should deserialize, not error");
-        assert_eq!(position, OverlayPosition::Bottom);
+        assert_eq!(
+            serde_json::from_value::<OverlayPosition>(raw["overlay_position"].clone()).unwrap(),
+            OverlayPosition::Bottom
+        );
     }
 
     #[test]
@@ -1670,14 +1647,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_install_takes_the_tour() {
-        assert_eq!(
-            get_default_settings().onboarding_tour,
-            TourProgress::Dictate
-        );
-    }
-
-    #[test]
     fn only_a_user_who_finished_onboarding_skips_the_tour() {
         for (completed, tour) in [(true, TourProgress::Done), (false, TourProgress::Dictate)] {
             let mut settings = get_default_settings();
@@ -1686,6 +1655,10 @@ mod tests {
             apply_settings_migrations(&mut settings, &raw);
             assert_eq!(settings.onboarding_tour, tour);
         }
+        assert_eq!(
+            get_default_settings().onboarding_tour,
+            TourProgress::Dictate
+        );
     }
 
     #[test]

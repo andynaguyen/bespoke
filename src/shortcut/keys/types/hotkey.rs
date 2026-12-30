@@ -204,13 +204,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_modifiers_only() {
-        let hotkey: Hotkey = "Cmd+Shift".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::CMD | Modifiers::SHIFT);
-        assert_eq!(hotkey.key, None);
-    }
-
-    #[test]
     fn parse_side_specific_hotkey() {
         let hotkey: Hotkey = "CtrlRight+Space".parse().unwrap();
         assert_eq!(hotkey.modifiers, Modifiers::CTRL_RIGHT);

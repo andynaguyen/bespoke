@@ -95,7 +95,6 @@ fn is_valid_portable_marker(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     #[test]
     fn only_the_magic_string_enables_portable() {
@@ -106,16 +105,7 @@ mod tests {
             std::fs::write(&marker, content).unwrap();
             assert!(!is_valid_portable_marker(&marker), "{content:?}");
         }
-    }
-
-    #[test]
-    fn test_magic_string_with_whitespace_enables_portable() {
-        let dir = std::env::temp_dir().join("bespoke_test_ws");
-        std::fs::create_dir_all(&dir).unwrap();
-        let marker = dir.join("portable");
-        let mut f = std::fs::File::create(&marker).unwrap();
-        writeln!(f, "  Bespoke Portable Mode").unwrap();
-        assert!(is_valid_portable_marker(&marker));
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::write(&marker, "  Bespoke Portable Mode\n").unwrap();
+        assert!(is_valid_portable_marker(&marker), "whitespace");
     }
 }

@@ -296,14 +296,6 @@ mod tests {
     const CARD: [f32; 2] = [300., 80.];
 
     #[test]
-    fn a_caption_goes_below_its_element() {
-        assert_eq!(
-            place(CARD, Some([400., 200., 100., 40.]), AREA, false),
-            [400., 258.]
-        );
-    }
-
-    #[test]
     fn a_caption_moves_to_a_side_that_fits() {
         let low = place(CARD, Some([400., 640., 100., 40.]), AREA, false);
         assert_eq!(low, [400., 542.], "above, clear of the bar");

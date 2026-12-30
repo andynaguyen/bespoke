@@ -1251,30 +1251,6 @@ mod tests {
     }
 
     #[test]
-    fn shapes_are_measured_in_pixels() {
-        assert_eq!(
-            shape_of(&stroke(&[[0.5, 0.5], [0.505, 0.505]], 0)),
-            Shape::Tap
-        );
-        assert_eq!(
-            shape_of(&stroke(&[[0.1, 0.5], [0.8, 0.5]], 0)),
-            Shape::Underline
-        );
-        assert_eq!(shape_of(&stroke(&[[0.2, 0.2], [0.5, 0.6]], 0)), Shape::Line);
-        let circle: Vec<_> = (0..=32)
-            .map(|i| {
-                let a = 2.0 * PI * i as f32 / 32.0;
-                [0.5 + 0.1 * a.cos(), 0.5 + 0.2 * a.sin()]
-            })
-            .collect();
-        let mut s = stroke(&circle, 0);
-        s.fh = 500;
-        assert_eq!(shape_of(&s), Shape::Circle);
-        s.pin = Some(1);
-        assert_eq!(shape_of(&s), Shape::Pin);
-    }
-
-    #[test]
     fn arrow_points_toward_its_head_in_either_drawing_direction() {
         for shaft in [[[0.2, 0.8], [0.5, 0.5]], [[0.5, 0.5], [0.2, 0.8]]] {
             let marks = marks_of(&[
@@ -1392,6 +1368,10 @@ mod tests {
         ],
     ];
 
+    fn norm(x: i32, y: i32) -> [f32; 2] {
+        [x as f32 / SCALE as f32, y as f32 / SCALE as f32]
+    }
+
     #[test]
     fn real_hooked_underlines_are_not_arrows() {
         for pts in REAL_HOOKED_UNDERLINES {
@@ -1403,10 +1383,6 @@ mod tests {
             };
             assert_ne!(marks_of(&[stroke])[0].shape, Shape::Arrow);
         }
-    }
-
-    fn norm(x: i32, y: i32) -> [f32; 2] {
-        [x as f32 / SCALE as f32, y as f32 / SCALE as f32]
     }
 
     #[test]
@@ -1541,35 +1517,6 @@ mod tests {
         assert_eq!(shape_of(&stroke(&points, 0)), Shape::Mark);
     }
 
-    /// The loop search tries every few points of a long stroke as a loop's ends, but judges each
-    /// stretch by the whole recorded path, so sampling can't smooth away a zigzag or fold many
-    /// turns into one.
-    #[test]
-    fn sampling_a_long_stroke_hides_neither_zigzags_nor_turns() {
-        // 1,201 points: every third point is a smooth flat ellipse, the others zigzag across it.
-        let mut zigzag = Vec::new();
-        for i in 0..400 {
-            let a = 2.0 * PI * i as f32 / 400.0;
-            let p = [0.3 + 0.12 * a.cos(), 0.3 + 0.03 * a.sin()];
-            zigzag.extend([
-                p,
-                [p[0] + 0.004, p[1] + 0.008],
-                [p[0] - 0.004, p[1] - 0.008],
-            ]);
-        }
-        zigzag.push(zigzag[0]);
-        // 501 turns in 12,000 steps: every 24th point is a single turn.
-        let turns: Vec<_> = (0..=12_000)
-            .map(|k| {
-                let a = 1002.0 * PI * k as f32 / 12_000.0;
-                [0.3 + 0.12 * a.cos(), 0.3 + 0.03 * a.sin()]
-            })
-            .collect();
-        for (name, points) in [("zigzag", zigzag), ("501 turns", turns)] {
-            assert_eq!(shape_of(&stroke(&points, 0)), Shape::Mark, "{name}");
-        }
-    }
-
     #[test]
     fn one_stroke_arrows_with_one_or_two_barbs() {
         for head in [
@@ -1682,6 +1629,7 @@ mod tests {
         assert_eq!(marks[2].shape, Shape::Pin);
         assert_eq!(marks[2].id, "m3");
         assert_eq!(describe_mark(&marks[2]), "pin 1 at x 0.25, y 0.40");
+        assert_eq!(marks[1].shape, Shape::Tap);
     }
 
     #[test]

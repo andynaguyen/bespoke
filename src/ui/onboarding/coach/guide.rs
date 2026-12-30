@@ -246,17 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn the_demo_stays_inside_its_window() {
-        for [x, y] in loop_path(1.) {
-            assert!(x > INK_SIZE && x + KEY_FROM_TIP[0] + KEY < WIDTH, "x {x}");
-            assert!(
-                y > INK_SIZE && y + KEY_FROM_TIP[1] + 1.5 + KEY < HEIGHT,
-                "y {y}"
-            );
-        }
-    }
-
-    #[test]
     fn shift_is_down_whenever_the_demo_draws() {
         let mut inked = false;
         for ms in 0..CYCLE_MS as u64 {

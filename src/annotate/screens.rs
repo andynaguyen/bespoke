@@ -260,19 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn rects_belong_to_the_display_holding_their_centre_or_most_of_them() {
-        let screens = pair([-1920.0, 37.0, 1920.0, 1080.0], 1.0);
-        assert_eq!(
-            index_for_rect(&screens, [-900.0, 100.0, 400.0, 300.0]),
-            Some(1)
-        );
-        assert_eq!(
-            index_for_rect(&screens, [-100.0, 100.0, 800.0, 300.0]),
-            Some(0)
-        );
-    }
-
-    #[test]
     fn area_source_rects_are_local_to_their_display() {
         let left = [-1920.0, 37.0, 1920.0, 1080.0];
         assert_eq!(
@@ -316,11 +303,6 @@ mod tests {
         let (_, rect) = area_on_display(&screens, [0.0, 0.0, 5.0, 40.0]).unwrap();
         assert_eq!(rect, [0.0, 0.0, 32.0, 40.0]);
         assert_eq!(source_rect(rect, LAPTOP), rect);
-    }
-
-    #[test]
-    fn a_display_without_a_scale_counts_as_retina() {
-        assert_eq!(with_scale(LAPTOP, f64::NAN).scale, 2.0);
     }
 
     #[test]

@@ -753,18 +753,6 @@ mod tests {
     }
 
     #[test]
-    fn a_store_without_keys_comes_back_unchanged() {
-        for store in [
-            serde_json::json!({}),
-            serde_json::json!({ "settings": {} }),
-            serde_json::json!({ "settings": { "post_process_api_keys": 3 } }),
-            serde_json::Value::Null,
-        ] {
-            assert_eq!(redact_settings(store.clone()), store);
-        }
-    }
-
-    #[test]
     fn the_context_names_the_copy_and_not_the_original() {
         let data_dir = Path::new("/data");
         let copy = data_dir

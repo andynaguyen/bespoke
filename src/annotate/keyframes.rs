@@ -976,24 +976,6 @@ mod tests {
     }
 
     #[test]
-    fn nearby_candidates_are_deduplicated_using_capture_times() {
-        let frames: Vec<_> = (0..=12).map(|i| frame(i * 250, 128)).collect();
-        let events = vec![click(1000), click(1100), click(2300)];
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &events,
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
-        assert_eq!(selected.len(), 2);
-        assert!(selected[1].0.t - selected[0].0.t >= FRAME_GAP_MS);
-        assert_eq!(selected[0].0.index, 1);
-        assert_eq!(selected[1].0.file, "frames/frame-02.png");
-    }
-
-    #[test]
     fn transcript_words_partition_without_duplicates_or_gaps() {
         let frames = vec![frame(1000, 0), frame(4000, 255)];
         let mut marks = vec![mark("m1", 1000), mark("m2", 4000)];

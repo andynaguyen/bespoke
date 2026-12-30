@@ -152,28 +152,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_single_modifiers() {
-        assert_eq!(Modifiers::parse_single("Cmd").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("command").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("meta").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("super").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("win").unwrap(), Modifiers::CMD);
-
-        assert_eq!(Modifiers::parse_single("Shift").unwrap(), Modifiers::SHIFT);
-        assert_eq!(Modifiers::parse_single("SHIFT").unwrap(), Modifiers::SHIFT);
-
-        assert_eq!(Modifiers::parse_single("Ctrl").unwrap(), Modifiers::CTRL);
-        assert_eq!(Modifiers::parse_single("control").unwrap(), Modifiers::CTRL);
-
-        assert_eq!(Modifiers::parse_single("Opt").unwrap(), Modifiers::OPT);
-        assert_eq!(Modifiers::parse_single("option").unwrap(), Modifiers::OPT);
-        assert_eq!(Modifiers::parse_single("alt").unwrap(), Modifiers::OPT);
-
-        assert_eq!(Modifiers::parse_single("Fn").unwrap(), Modifiers::FN);
-        assert_eq!(Modifiers::parse_single("function").unwrap(), Modifiers::FN);
-    }
-
-    #[test]
     fn parse_side_specific_modifiers() {
         assert_eq!(
             Modifiers::parse_single("CmdLeft").unwrap(),
@@ -222,6 +200,8 @@ mod tests {
             Modifiers::parse_single("AltGr").unwrap(),
             Modifiers::OPT_RIGHT
         );
+        assert_eq!(Modifiers::parse_single("command"), Some(Modifiers::CMD));
+        assert_eq!(Modifiers::parse_single("option"), Some(Modifiers::OPT));
     }
 
     #[test]

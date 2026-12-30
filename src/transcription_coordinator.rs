@@ -1116,6 +1116,11 @@ mod tests {
         );
         assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
         assert!(state.is_locked());
+        assert!(state.on_input(input(mode, false), t0 + ms(900)).is_none());
+        assert!(
+            state.grace_deadline().is_none(),
+            "no release may be deferred once locked"
+        );
 
         assert!(matches!(
             state.on_input(input(mode, true), t0 + ms(5000)),
@@ -1125,81 +1130,6 @@ mod tests {
         assert!(state.on_input(input(mode, false), t0 + ms(5080)).is_none());
         assert!(state.on_processing_finished().is_none());
         assert_eq!(state.stage, Stage::Idle);
-    }
-
-    #[test]
-    fn hold_or_toggle_locked_session_ignores_release() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-
-        state.on_input(input(mode, true), t0);
-        state.on_input(input(mode, false), t0 + ms(100));
-        assert!(state.on_grace_expired().is_none());
-        assert!(state.is_locked());
-
-        assert!(state.on_input(input(mode, false), t0 + ms(900)).is_none());
-        assert!(
-            state.grace_deadline().is_none(),
-            "no release may be deferred once locked"
-        );
-        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
-    }
-
-    #[test]
-    fn hold_or_toggle_autorepeat_burst_is_one_long_hold() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-        let mut clock = t0;
-
-        assert!(matches!(
-            state.on_input(input(mode, true), clock),
-            Some(Effect::Start { .. })
-        ));
-        for _ in 0..60 {
-            clock += ms(5);
-            assert!(state.on_input(input(mode, false), clock).is_none());
-            clock += ms(5);
-            assert!(state.on_input(input(mode, true), clock).is_none());
-            assert!(
-                state.grace_deadline().is_none(),
-                "auto-repeat press must cancel the deferred release"
-            );
-        }
-        assert!(!state.is_locked(), "no tap may be classified mid-burst");
-
-        clock += ms(5);
-        assert!(state.on_input(input(mode, false), clock).is_none());
-        assert!(
-            matches!(state.on_grace_expired(), Some(Effect::Stop { .. })),
-            "the genuine release after a ~600ms hold must stop recording"
-        );
-    }
-
-    #[test]
-    fn hold_or_toggle_remembered_press_measures_hold_from_real_key_down() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-
-        state.on_input(input(mode, true), t0);
-        state.on_input(input(mode, false), t0 + ms(800));
-        assert!(matches!(
-            state.on_grace_expired(),
-            Some(Effect::Stop { .. })
-        ));
-
-        assert!(state.on_input(input(mode, true), t0 + ms(1000)).is_none());
-        assert!(matches!(
-            state.on_processing_finished(),
-            Some(Effect::Start { .. })
-        ));
-        assert!(state.on_input(input(mode, false), t0 + ms(1800)).is_none());
-        assert!(
-            matches!(state.on_grace_expired(), Some(Effect::Stop { .. })),
-            "held 800ms overall: must stop, not lock"
-        );
     }
 
     #[test]

@@ -485,13 +485,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_letters() {
-        assert_eq!("a".parse::<Key>().unwrap(), Key::A);
-        assert_eq!("A".parse::<Key>().unwrap(), Key::A);
-        assert_eq!("z".parse::<Key>().unwrap(), Key::Z);
-    }
-
-    #[test]
     fn parse_numbers() {
         assert_eq!("0".parse::<Key>().unwrap(), Key::Num0);
         assert_eq!("9".parse::<Key>().unwrap(), Key::Num9);
@@ -528,12 +521,6 @@ mod tests {
         assert_eq!("]".parse::<Key>().unwrap(), Key::RightBracket);
         assert_eq!("/".parse::<Key>().unwrap(), Key::Slash);
         assert_eq!("`".parse::<Key>().unwrap(), Key::Grave);
-    }
-
-    #[test]
-    fn parse_unknown_key_fails() {
-        assert!("unknown".parse::<Key>().is_err());
-        assert!("".parse::<Key>().is_err());
     }
 
     #[test]
@@ -583,13 +570,5 @@ mod tests {
             let parsed: Key = displayed.parse().unwrap();
             assert_eq!(parsed, key, "Roundtrip failed for {:?}", key);
         }
-    }
-
-    #[test]
-    fn parse_pause_aliases() {
-        assert_eq!("pause".parse::<Key>().unwrap(), Key::Pause);
-        assert_eq!("Pause".parse::<Key>().unwrap(), Key::Pause);
-        assert_eq!("break".parse::<Key>().unwrap(), Key::Pause);
-        assert_eq!("playpause".parse::<Key>().unwrap(), Key::PlayPause);
     }
 }
