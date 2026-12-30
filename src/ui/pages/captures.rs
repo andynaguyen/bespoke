@@ -42,11 +42,7 @@ fn empty_hint(cx: &App) -> impl IntoElement {
     let Some((before, after)) = hint.split_once("{{record}}") else {
         return line.child(hint);
     };
-    let record = super::annotate::shortcut_label(
-        SettingsStore::get(cx),
-        crate::annotate::RECORD_BINDING,
-        crate::annotate::capture::ShortcutKind::Record,
-    );
+    let record = super::annotate::record_shortcut_label(SettingsStore::get(cx));
     let (before, after) = (before.trim_end(), after.trim_start());
     line.when(!before.is_empty(), |el| {
         el.child(SharedString::from(before.to_owned()))

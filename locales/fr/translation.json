@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Impossible de supprimer le raccourci : {{error}}",
-          "restore": "Échec de la restauration du raccourci original",
           "set": "Échec de la définition du raccourci : {{error}}",
-          "reset": "Échec de la réinitialisation du raccourci à sa valeur d'origine",
-          "updateBinding": "Échec de la mise à jour du raccourci"
+          "restore": "Échec de la restauration du raccourci original",
+          "reset": "Échec de la réinitialisation du raccourci à sa valeur d'origine"
         },
         "pressKeysOrMouse": "Appuyez sur des touches ou un bouton de souris..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Accélération Whisper",
           "description": "Accélération matérielle pour les modèles transcribe.cpp (famille Whisper). Auto utilise le GPU via Metal lorsqu'il est disponible."
-        },
-        "ort": {
-          "title": "Accélération ONNX",
-          "description": "Accélération matérielle pour les modèles ONNX (Parakeet, Canary, Moonshine, etc.). Les modèles peuvent échouer à transcrire."
         },
         "gpuDevice": {
           "auto": "Automatique"
@@ -784,11 +779,6 @@
   },
   "errors": {
     "loadDirectory": "Erreur lors du chargement du répertoire : {{error}}",
-    "micPermissionDeniedTitle": "Accès au microphone refusé",
-    "micPermissionDenied": {
-      "generic": "L'accès au microphone a été refusé par le système d'exploitation. Veuillez accorder l'autorisation du microphone dans les paramètres système.",
-      "macos": "Accordez l'accès au microphone dans Réglages du système → Confidentialité et sécurité → Microphone."
-    },
     "noInputDeviceTitle": "Aucun microphone trouvé",
     "noInputDevice": "Aucun périphérique d'entrée audio n'a été détecté. Veuillez connecter un microphone ou un casque et réessayer.",
     "recordingFailed": "Échec du démarrage de l'enregistrement : {{error}}",

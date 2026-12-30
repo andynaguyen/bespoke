@@ -150,7 +150,6 @@ fn stroke(telemetry: &Arc<SharedCaptureTelemetry>, at: impl Fn(f64) -> [f64; 2])
         t1: t0,
         fw: 0,
         fh: 0,
-        on: None,
         pin: None,
         laser: false,
         shift_released_at: None,

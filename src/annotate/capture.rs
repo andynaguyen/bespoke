@@ -125,41 +125,10 @@ pub struct ShortcutConfig {
     pub label: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ShortcutKind {
-    Record,
-    Paste,
-}
-
-impl ShortcutKind {
-    pub fn default_config(self) -> ShortcutConfig {
-        match self {
-            Self::Record => ShortcutConfig::default_record(),
-            Self::Paste => ShortcutConfig::default_paste(),
-        }
-    }
-
-    fn default_char(self) -> char {
-        match self {
-            Self::Record => 's',
-            Self::Paste => 'v',
-        }
-    }
-
-    pub(crate) fn ansi_code(self) -> u16 {
-        match self {
-            Self::Record => KEY_S,
-            Self::Paste => KEY_V,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shortcuts {
     pub record: ShortcutConfig,
     pub record_extra: Vec<ShortcutConfig>,
-    pub paste: ShortcutConfig,
     pub cancel: ShortcutConfig,
 }
 
@@ -180,17 +149,9 @@ impl ShortcutConfig {
         }
     }
 
-    pub fn default_paste() -> Self {
-        Self {
-            key_code: u32::from(layout_v_keycode()),
-            carbon_modifiers: CARBON_OPTION_KEY | CARBON_SHIFT_KEY,
-            label: shortcut_label(CARBON_OPTION_KEY | CARBON_SHIFT_KEY, "V"),
-        }
-    }
-
-    pub fn is_default_for(&self, kind: ShortcutKind) -> bool {
+    fn is_default_record(&self) -> bool {
         self.carbon_modifiers == CARBON_OPTION_KEY | CARBON_SHIFT_KEY
-            && shortcut_parts(&self.label).1 == kind.default_char().to_ascii_uppercase().to_string()
+            && shortcut_parts(&self.label).1 == "S"
     }
 }
 
@@ -216,8 +177,8 @@ pub fn annotate_log(msg: impl AsRef<str>) {
     let line = format!("[{ts}] {}\n", msg.as_ref());
     eprint!("{line}");
     // Without a running Bespoke, as in tests, the line goes to stderr only.
-    let Some(dir) = crate::app_handle::AppHandle::try_global()
-        .and_then(|app| crate::portable::app_log_dir(app).ok())
+    let Some(dir) =
+        crate::app_handle::AppHandle::try_global().and_then(|app| app.path().app_log_dir().ok())
     else {
         return;
     };
@@ -233,8 +194,8 @@ pub fn annotate_log(msg: impl AsRef<str>) {
 
 static TELEMETRY: OnceLock<Arc<SharedCaptureTelemetry>> = OnceLock::new();
 
-/// Keeps the telemetry `coordinator::start` made, for `press`, `pause_shortcuts` and
-/// `set_shortcuts`.
+/// Keeps the telemetry `coordinator::start` made, for `press_record`, `press_paste`,
+/// `pause_shortcuts` and `set_shortcuts`.
 pub(crate) fn set_telemetry(telemetry: Arc<SharedCaptureTelemetry>) {
     let _ = TELEMETRY.set(telemetry);
 }
@@ -244,14 +205,17 @@ pub(crate) fn telemetry() -> Option<&'static Arc<SharedCaptureTelemetry>> {
     TELEMETRY.get()
 }
 
-/// Reports a press of one of Bespoke's Annotate shortcuts. Does nothing before Annotate starts.
-pub fn press(kind: ShortcutKind) {
-    let Some(telemetry) = TELEMETRY.get() else {
-        return;
-    };
-    match kind {
-        ShortcutKind::Record => telemetry.emit_capture_shortcut(),
-        ShortcutKind::Paste => telemetry.emit_paste_shortcut(),
+/// Reports a press of Bespoke's record shortcut. Does nothing before Annotate starts.
+pub fn press_record() {
+    if let Some(telemetry) = TELEMETRY.get() {
+        telemetry.emit_capture_shortcut();
+    }
+}
+
+/// Reports a press of Bespoke's paste shortcut. Does nothing before Annotate starts.
+pub fn press_paste() {
+    if let Some(telemetry) = TELEMETRY.get() {
+        telemetry.emit_paste_shortcut();
     }
 }
 
@@ -262,7 +226,7 @@ pub fn pause_shortcuts(paused: bool) {
     }
 }
 
-/// Sets the record, paste and cancel combos the key tap matches. Does nothing before Annotate
+/// Sets the record and cancel combos the key tap matches. Does nothing before Annotate
 /// starts, which takes the first ones from `coordinator::start`.
 pub fn set_shortcuts(shortcuts: Shortcuts) {
     if let Some(telemetry) = TELEMETRY.get() {
@@ -380,29 +344,6 @@ pub fn is_capture_shortcut(
     alt: bool,
     shift: bool,
 ) -> bool {
-    shortcut_matches(
-        ShortcutKind::Record,
-        cfg,
-        s_code,
-        keycode,
-        cmd,
-        ctrl,
-        alt,
-        shift,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn shortcut_matches(
-    kind: ShortcutKind,
-    cfg: &ShortcutConfig,
-    layout_code: u16,
-    keycode: u16,
-    cmd: bool,
-    ctrl: bool,
-    alt: bool,
-    shift: bool,
-) -> bool {
     let want_cmd = (cfg.carbon_modifiers & CARBON_CMD_KEY) != 0;
     let want_ctrl = (cfg.carbon_modifiers & CARBON_CONTROL_KEY) != 0;
     let want_alt = (cfg.carbon_modifiers & CARBON_OPTION_KEY) != 0;
@@ -415,8 +356,8 @@ pub fn shortcut_matches(
     if exact {
         return true;
     }
-    let is_key = keycode == layout_code || keycode == kind.ansi_code();
-    cfg.is_default_for(kind) && is_key && alt && (shift || (ctrl && cmd))
+    let is_key = keycode == s_code || keycode == KEY_S;
+    cfg.is_default_record() && is_key && alt && (shift || (ctrl && cmd))
 }
 
 pub fn cancel_matches(
@@ -650,9 +591,8 @@ impl Drop for ScreenCaptureSession {
     }
 }
 
-/// Where a drag began: time, x and y as fractions of the target, the label of what was under
-/// the pointer, and the target then.
-type DragStart = (u64, f32, f32, Option<String>, TargetFrame);
+/// Where a drag began: time, x and y as fractions of the target, and the target then.
+type DragStart = (u64, f32, f32, TargetFrame);
 /// A ⇧-press waiting for its release: time, x and y in screen points, and the target then.
 type ShiftPress = (u64, f64, f64, TargetFrame);
 
@@ -663,7 +603,6 @@ pub struct SharedCaptureTelemetry {
     pub capture_mode: AtomicU64,
     pub shortcut: Mutex<ShortcutConfig>,
     pub extra_shortcuts: Mutex<Vec<ShortcutConfig>>,
-    pub paste_shortcut: Mutex<ShortcutConfig>,
     pub cancel_shortcut: Mutex<ShortcutConfig>,
     pub record_press_flags: AtomicU64,
     record_pressed_at: Mutex<Option<Instant>>,
@@ -704,7 +643,6 @@ impl SharedCaptureTelemetry {
             capture_mode: AtomicU64::new(0),
             shortcut: Mutex::new(ShortcutConfig::default_record()),
             extra_shortcuts: Mutex::new(Vec::new()),
-            paste_shortcut: Mutex::new(ShortcutConfig::default_paste()),
             cancel_shortcut: Mutex::new(ShortcutConfig::default_cancel()),
             record_press_flags: AtomicU64::new(0),
             record_pressed_at: Mutex::new(None),
@@ -750,7 +688,6 @@ impl SharedCaptureTelemetry {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
         };
         set(&self.shortcut, shortcuts.record);
-        set(&self.paste_shortcut, shortcuts.paste);
         set(&self.cancel_shortcut, shortcuts.cancel);
         *self
             .extra_shortcuts
@@ -1003,12 +940,11 @@ impl SharedCaptureTelemetry {
         *self
             .drag_start
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((t_ms, nx, ny, None, start_frame));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((t_ms, nx, ny, start_frame));
     }
 
     fn pointer_up(&self, t_ms: u64, screen_x: f64, screen_y: f64, right: bool) {
-        let Some((t0, x0, y0, start_label, start_frame)) = self
+        let Some((t0, x0, y0, start_frame)) = self
             .drag_start
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1032,8 +968,6 @@ impl SharedCaptureTelemetry {
                 x: x0,
                 y: y0,
                 button: Some(if right { "right" } else { "left" }.into()),
-                label: start_label,
-                role: None,
             }
         } else {
             InteractionEvent::Drag {
@@ -1043,9 +977,6 @@ impl SharedCaptureTelemetry {
                 y0,
                 x1: nx,
                 y1: ny,
-                label: start_label,
-                button: None,
-                path: Vec::new(),
             }
         };
         self.events
@@ -1115,7 +1046,6 @@ impl SharedCaptureTelemetry {
             t1: t_ms,
             fw,
             fh,
-            on: None,
             pin: Some(number),
             laser: false,
             shift_released_at: None,
@@ -1181,7 +1111,6 @@ impl SharedCaptureTelemetry {
                         t: laser.t1,
                         x: lx,
                         y: ly,
-                        label: None,
                     });
             }
             self.strokes
@@ -1386,7 +1315,6 @@ fn track_shift_ink(
             t1: t_ms,
             fw,
             fh,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -1683,33 +1611,6 @@ mod tests {
         assert!(!hit(&custom, s, (false, false, true, true)), "⌥⇧S");
         assert!(!hit(&custom, KEY_S, (true, true, true, true)), "hyper S");
 
-        let v = 9_u16;
-        let paste = ShortcutConfig {
-            key_code: u32::from(v),
-            carbon_modifiers: CARBON_OPTION_KEY | CARBON_SHIFT_KEY,
-            label: "⌥⇧V".into(),
-        };
-        let paste_hit = |cfg: &ShortcutConfig, key, (cmd, ctrl, alt, shift)| {
-            shortcut_matches(ShortcutKind::Paste, cfg, v, key, cmd, ctrl, alt, shift)
-        };
-        assert!(paste_hit(&paste, v, (false, false, true, true)), "⌥⇧V");
-        assert!(paste_hit(&paste, v, (true, true, true, false)), "⌃⌥⌘V");
-        assert!(
-            !paste_hit(&paste, s, (false, false, true, true)),
-            "⌥⇧S isn't paste"
-        );
-        let paste_custom = ShortcutConfig {
-            key_code: 35,
-            carbon_modifiers: CARBON_CONTROL_KEY | CARBON_OPTION_KEY,
-            label: "⌃⌥P".into(),
-        };
-        assert!(paste_hit(&paste_custom, 35, (false, true, true, false)));
-        assert!(!paste_hit(&paste_custom, v, (false, false, true, true)));
-        assert!(
-            paste.is_default_for(ShortcutKind::Paste)
-                && !paste.is_default_for(ShortcutKind::Record)
-        );
-
         assert_eq!(shortcut_parts("⌥⇧S"), ("⌥⇧", "S"));
         assert_eq!(shortcut_parts("⌃⌥⌘R"), ("⌃⌥⌘", "R"));
         assert_eq!(shortcut_parts("⌥⇧É"), ("⌥⇧", "É"));
@@ -1871,7 +1772,6 @@ mod tests {
             t1: 0,
             fw: 1000,
             fh: 1000,
-            on: None,
             pin,
             laser,
             shift_released_at: None,
@@ -1898,7 +1798,6 @@ mod tests {
             t1: 0,
             fw: 1000,
             fh: 1000,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,

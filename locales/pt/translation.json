@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "Não foi possível remover o atalho: {{error}}",
-          "restore": "Falha ao restaurar atalho original",
           "set": "Falha ao definir atalho: {{error}}",
-          "reset": "Falha ao redefinir atalho para o valor original",
-          "updateBinding": "Falha ao atualizar atalho"
+          "restore": "Falha ao restaurar atalho original",
+          "reset": "Falha ao redefinir atalho para o valor original"
         },
         "pressKeysOrMouse": "Pressione teclas ou um botão do mouse..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Aceleração Whisper",
           "description": "Aceleração por hardware para modelos transcribe.cpp (família Whisper). Auto usa a GPU via Metal quando disponível."
-        },
-        "ort": {
-          "title": "Aceleração ONNX",
-          "description": "Aceleração por hardware para modelos ONNX (Parakeet, Canary, Moonshine, etc.). Os modelos podem falhar na transcrição."
         },
         "gpuDevice": {
           "auto": "Automático"
@@ -784,11 +779,6 @@
   },
   "errors": {
     "loadDirectory": "Erro ao carregar diretório: {{error}}",
-    "micPermissionDeniedTitle": "Acesso ao microfone negado",
-    "micPermissionDenied": {
-      "generic": "O acesso ao microfone foi negado pelo sistema operacional. Conceda a permissão do microfone nas configurações do sistema.",
-      "macos": "Conceda o acesso ao microfone em Ajustes do Sistema → Privacidade e Segurança → Microfone."
-    },
     "noInputDeviceTitle": "Nenhum microfone encontrado",
     "noInputDevice": "Nenhum dispositivo de entrada de áudio foi detectado. Conecte um microfone ou fone de ouvido e tente novamente.",
     "recordingFailed": "Falha ao iniciar a gravação: {{error}}",

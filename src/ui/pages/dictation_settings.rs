@@ -9,7 +9,6 @@ use gpui_component::input::{InputEvent, InputState};
 use crate::i18n::{t, t_with};
 use crate::managers::history::HistoryManager;
 use crate::settings::{AppSettings, PasteMethod};
-use crate::shortcut;
 use crate::ui::components::{
     Dropdown, DropdownOption, RowDirection, SettingContainer, SettingsGroup, Spinner, TextField,
     Typography, reset_button,
@@ -23,7 +22,7 @@ use crate::ui::theme::{Alpha, palette};
 
 use super::keyword_field::{KeywordField, KeywordSetting};
 use super::language_picker::{LanguagePicker, PickerStyle};
-use super::rows::{self, set};
+use super::rows::{self, save};
 use super::shortcut_input::ShortcutInput;
 
 pub struct DictationSettings {
@@ -134,13 +133,7 @@ impl DictationSettings {
                     PickerStyle::Setting,
                     |code, _, cx| {
                         let code = code.to_string();
-                        let stored = code.clone();
-                        set(
-                            cx,
-                            "selected_language",
-                            move |s| s.selected_language = stored,
-                            move |app| shortcut::change_selected_language_setting(app, code),
-                        );
+                        save(cx, "selected_language", move |s| s.selected_language = code);
                     },
                     window,
                     cx,
@@ -153,7 +146,6 @@ impl DictationSettings {
                         i18n_prefix: "settings.advanced.voiceScrub.keyword",
                         read: |s| &s.scrub_keyword,
                         apply: |s, v| s.scrub_keyword = v,
-                        command: shortcut::change_scrub_keyword_setting,
                     },
                     window,
                     cx,
@@ -166,7 +158,6 @@ impl DictationSettings {
                         i18n_prefix: "settings.advanced.voiceScratch.keyword",
                         read: |s| &s.scratch_keyword,
                         apply: |s, v| s.scratch_keyword = v,
-                        command: shortcut::change_scratch_keyword_setting,
                     },
                     window,
                     cx,
@@ -179,7 +170,6 @@ impl DictationSettings {
                         i18n_prefix: "settings.advanced.voiceSubmit.keyword",
                         read: |s| &s.voice_submit_keyword,
                         apply: |s, v| s.voice_submit_keyword = v,
-                        command: shortcut::change_voice_submit_keyword_setting,
                     },
                     window,
                     cx,
@@ -284,15 +274,9 @@ impl DictationSettings {
                                         .defaults
                                         .selected_language
                                         .clone();
-                                    let stored = default.clone();
-                                    set(
-                                        cx,
-                                        "selected_language",
-                                        move |s| s.selected_language = stored,
-                                        move |app| {
-                                            shortcut::change_selected_language_setting(app, default)
-                                        },
-                                    );
+                                    save(cx, "selected_language", move |s| {
+                                        s.selected_language = default
+                                    });
                                 },
                                 cx,
                             )),
@@ -386,13 +370,7 @@ impl DictationSettings {
                                 "none" => PasteMethod::None,
                                 _ => PasteMethod::CtrlV,
                             };
-                            let value = value.to_string();
-                            set(
-                                cx,
-                                "paste_method",
-                                move |s| s.paste_method = method,
-                                move |app| shortcut::change_paste_method_setting(app, value),
-                            );
+                            save(cx, "paste_method", move |s| s.paste_method = method);
                         }),
                 ),
             )
@@ -564,14 +542,7 @@ impl DictationSettings {
                 "settings.advanced.voiceScrub.description",
                 s.scrub_enabled,
                 cx,
-                |v, cx| {
-                    set(
-                        cx,
-                        "scrub_enabled",
-                        move |s| s.scrub_enabled = v,
-                        move |app| shortcut::change_scrub_enabled_setting(app, v),
-                    )
-                },
+                |v, cx| save(cx, "scrub_enabled", move |s| s.scrub_enabled = v),
             ));
         if s.scrub_enabled {
             group = group.child(self.scrub_keyword.clone());
@@ -582,14 +553,7 @@ impl DictationSettings {
             "settings.advanced.voiceScratch.description",
             s.scratch_enabled,
             cx,
-            |v, cx| {
-                set(
-                    cx,
-                    "scratch_enabled",
-                    move |s| s.scratch_enabled = v,
-                    move |app| shortcut::change_scratch_enabled_setting(app, v),
-                )
-            },
+            |v, cx| save(cx, "scratch_enabled", move |s| s.scratch_enabled = v),
         ));
         if s.scratch_enabled {
             group = group.child(self.scratch_keyword.clone());
@@ -601,12 +565,9 @@ impl DictationSettings {
             s.voice_submit_enabled,
             cx,
             |v, cx| {
-                set(
-                    cx,
-                    "voice_submit_enabled",
-                    move |s| s.voice_submit_enabled = v,
-                    move |app| shortcut::change_voice_submit_enabled_setting(app, v),
-                )
+                save(cx, "voice_submit_enabled", move |s| {
+                    s.voice_submit_enabled = v
+                })
             },
         ));
         if s.voice_submit_enabled {

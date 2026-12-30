@@ -265,6 +265,10 @@ mod tests {
         assert_eq!(supported_language("zh-HK"), Some("zh-TW"));
         assert_eq!(supported_language("zh-Hans-CN"), Some("zh"));
         assert_eq!(supported_language("yue"), Some("zh-TW"));
+        assert_eq!(supported_language("yue-Hans-CN"), Some("zh"));
+        assert_eq!(supported_language("zh-MO"), Some("zh-TW"));
+        assert_eq!(supported_language("ZH-TW"), Some("zh-TW"));
+        assert_eq!(supported_language("zh_Hant_TW"), Some("zh-TW"));
         assert_eq!(supported_language("nb-NO"), None);
     }
 

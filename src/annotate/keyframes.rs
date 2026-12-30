@@ -510,11 +510,6 @@ pub fn select_keyframes(
     }
     for stroke in strokes.iter().filter(|s| s.laser) {
         let cursor = stroke.normalized_points().last().copied();
-        let label = stroke
-            .on
-            .as_ref()
-            .map(|on| format!(" “{on}”"))
-            .unwrap_or_default();
         let position = cursor
             .map(|[x, y]| format!(" (x {x:.2}, y {y:.2})"))
             .unwrap_or_default();
@@ -524,7 +519,7 @@ pub fn select_keyframes(
             score: 55.0,
             reason: KeyframeReason::Laser,
             marks: Vec::new(),
-            event: format!("pointed at{label}{position}"),
+            event: format!("pointed at{position}"),
             cursor,
         });
     }
@@ -860,7 +855,6 @@ mod tests {
             from: None,
             to: None,
             pin: None,
-            on: None,
             description: "tapped x 0.50, y 0.50".into(),
             frame: None,
         }
@@ -871,8 +865,6 @@ mod tests {
             t,
             x: 0.5,
             y: 0.5,
-            label: None,
-            role: None,
             button: None,
         }
     }
@@ -1336,7 +1328,6 @@ mod tests {
             t: 4_000,
             x: 0.5,
             y: 0.5,
-            label: None,
         };
         let selected = select_keyframes(
             &frames,

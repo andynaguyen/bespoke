@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "Det gick inte att ta bort kortkommandot: {{error}}",
-          "restore": "Misslyckades med att återställa ursprungligt kortkommando",
           "set": "Misslyckades med att ställa in kortkommando: {{error}}",
-          "reset": "Misslyckades med att återställa kortkommando till ursprungsvärdet",
-          "updateBinding": "Misslyckades med att uppdatera kortkommando"
+          "restore": "Misslyckades med att återställa ursprungligt kortkommando",
+          "reset": "Misslyckades med att återställa kortkommando till ursprungsvärdet"
         },
         "pressKeysOrMouse": "Tryck på tangenter eller en musknapp..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Whisper-acceleration",
           "description": "Hårdvaruacceleration för transcribe.cpp-modeller (Whisper-familjen). Auto använder GPU:n via Metal när en finns tillgänglig."
-        },
-        "ort": {
-          "title": "ONNX-acceleration",
-          "description": "Hårdvaruacceleration för ONNX-modeller (Parakeet, Canary, Moonshine, etc.). Modeller kan misslyckas med att transkribera."
         },
         "gpuDevice": {
           "auto": "Automatiskt"
@@ -782,11 +777,6 @@
   },
   "errors": {
     "loadDirectory": "Fel vid laddning av mapp: {{error}}",
-    "micPermissionDeniedTitle": "Mikrofonåtkomst nekad",
-    "micPermissionDenied": {
-      "generic": "Mikrofonåtkomst nekades av operativsystemet. Bevilja mikrofonbehörighet i dina systeminställningar.",
-      "macos": "Bevilja mikrofonåtkomst i Systeminställningar → Integritet och säkerhet → Mikrofon."
-    },
     "recordingFailed": "Misslyckades med att starta inspelning: {{error}}",
     "modelLoadFailed": "Misslyckades med att ladda modell: {{model}}",
     "modelLoadFailedUnknown": "okänd modell",

@@ -456,7 +456,6 @@ mod tests {
             t1: t0 + points.last().map_or(0, |p| p.2 as u64),
             fw: W,
             fh: H,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -473,8 +472,6 @@ mod tests {
             x,
             y,
             button: None,
-            label: None,
-            role: None,
         }
     }
 

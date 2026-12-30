@@ -21,12 +21,7 @@ fn resolve_sound_path(
 ) -> Option<PathBuf> {
     let sound_file = get_sound_path(settings, sound_type);
     let base_dir = get_sound_base_dir(settings);
-    match base_dir {
-        crate::app_handle::BaseDirectory::AppData => {
-            crate::portable::resolve_app_data(app, &sound_file).ok()
-        }
-        _ => app.path().resolve(&sound_file, base_dir).ok(),
-    }
+    app.path().resolve(&sound_file, base_dir).ok()
 }
 
 fn get_sound_path(settings: &AppSettings, sound_type: SoundType) -> String {

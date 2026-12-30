@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "无法移除快捷键：{{error}}",
-          "restore": "无法恢复原始快捷键",
           "set": "无法设置快捷键: {{error}}",
-          "reset": "无法将快捷键重置为原始值",
-          "updateBinding": "更新快捷键失败"
+          "restore": "无法恢复原始快捷键",
+          "reset": "无法将快捷键重置为原始值"
         },
         "pressKeysOrMouse": "请按下按键或鼠标按钮..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Whisper 加速",
           "description": "transcribe.cpp（Whisper 系列）模型的硬件加速。自动模式在可用时通过 Metal 使用 GPU。"
-        },
-        "ort": {
-          "title": "ONNX 加速",
-          "description": "ONNX 模型的硬件加速（Parakeet、Canary、Moonshine 等）。模型可能无法正常转录。"
         },
         "gpuDevice": {
           "auto": "自动"
@@ -781,11 +776,6 @@
   },
   "errors": {
     "loadDirectory": "加载目录时出错: {{error}}",
-    "micPermissionDeniedTitle": "麦克风访问被拒绝",
-    "micPermissionDenied": {
-      "generic": "操作系统拒绝了麦克风访问。请在系统设置中授予麦克风权限。",
-      "macos": "在系统设置 → 隐私与安全性 → 麦克风中授予麦克风访问权限。"
-    },
     "noInputDeviceTitle": "未找到麦克风",
     "noInputDevice": "未检测到音频输入设备。请连接麦克风或耳机后重试。",
     "recordingFailed": "录音启动失败: {{error}}",

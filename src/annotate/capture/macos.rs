@@ -1307,7 +1307,6 @@ fn mouse_event(telemetry: &SharedCaptureTelemetry, event: EventRef) {
                         y: ny,
                         dx,
                         dy,
-                        label: None,
                     });
             }
         }

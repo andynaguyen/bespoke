@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "No se pudo quitar el atajo: {{error}}",
-          "restore": "Error al restaurar el atajo original",
           "set": "Error al configurar el atajo: {{error}}",
-          "reset": "Error al restablecer el atajo al valor original",
-          "updateBinding": "Error al actualizar el atajo"
+          "restore": "Error al restaurar el atajo original",
+          "reset": "Error al restablecer el atajo al valor original"
         },
         "pressKeysOrMouse": "Pulsa teclas o un botón del ratón..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Aceleración de transcribe.cpp",
           "description": "Aceleración por hardware para modelos transcribe.cpp (familia Whisper). Auto usa la GPU a través de Metal si hay una disponible."
-        },
-        "ort": {
-          "title": "Aceleración de ONNX",
-          "description": "Aceleración por hardware para modelos ONNX (Parakeet, Canary, Moonshine, etc.). Los modelos pueden fallar al transcribir."
         },
         "gpuDevice": {
           "auto": "Automático"
@@ -784,11 +779,6 @@
   },
   "errors": {
     "loadDirectory": "Error al cargar el directorio: {{error}}",
-    "micPermissionDeniedTitle": "Acceso al micrófono denegado",
-    "micPermissionDenied": {
-      "generic": "El sistema operativo denegó el acceso al micrófono. Por favor, conceda el permiso del micrófono en la configuración del sistema.",
-      "macos": "Conceda el acceso al micrófono en Ajustes del Sistema → Privacidad y seguridad → Micrófono."
-    },
     "noInputDeviceTitle": "No se encontró micrófono",
     "noInputDevice": "No se detectó ningún dispositivo de entrada de audio. Conecta un micrófono o auriculares e inténtalo de nuevo.",
     "recordingFailed": "Error al iniciar la grabación: {{error}}",

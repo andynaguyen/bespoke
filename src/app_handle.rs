@@ -191,12 +191,7 @@ impl AppHandle {
     }
 
     pub fn store(&self, path: impl AsRef<Path>) -> Result<Arc<Store>, Error> {
-        let path = path.as_ref();
-        let path = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            self.path().app_data_dir()?.join(path)
-        };
+        let path = self.path().app_data_dir()?.join(path);
         let mut stores = self.inner.stores.lock();
         if let Some(store) = stores.get(&path) {
             return Ok(store.clone());

@@ -50,7 +50,7 @@ The Silero VAD model (`resources/models/silero_vad_v4.onnx`) is checked in, so a
 - `system_output.rs` - Turns the system volume down while Dictate or Annotate records, to the level on the Sound page, and back up when the last recording ends
 - `clipboard.rs`, `input.rs`, `paste_tx/` - Pasting text into the front app
 - `overlay.rs` - Recording overlay entry points
-- `tray.rs`, `tray_i18n.rs` - Menu bar icon and menu
+- `tray.rs` - Menu bar icon and menu
 - `single_instance.rs` - A second launch forwards its arguments to the running instance over a local socket, then exits
 - `signal_handle.rs` - `send_transcription_input()`, shared by Unix signal handlers and CLI flags
 - `updater.rs` - Self-updates through Sparkle (macOS). Only builds from `scripts/release.sh` embed `Sparkle.framework`, so `cargo run` and `install-local.sh` builds hide the update UI. A found update shows as a card in the sidebar, a row in Settings > General and an item in the tray menu. `release.sh --publish` posts each release, with its `appcast.xml`, to this repo's GitHub releases, which `SUFeedURL` in `Info.plist` reads. The repo must stay public, or installed copies can't reach the feed. Pushing a `v<version>` tag runs `.github/workflows/release.yml`, which does the same on a macOS runner with the signing identity and Sparkle key from repo secrets

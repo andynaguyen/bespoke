@@ -438,11 +438,8 @@ fn show_hint(cx: &App) -> impl IntoElement {
     let Some((before, after)) = hint.split_once("{{shortcut}}") else {
         return line.child(hint);
     };
-    let shortcut = super::annotate::shortcut_label(
-        crate::ui::stores::SettingsStore::get(cx),
-        crate::annotate::RECORD_BINDING,
-        crate::annotate::capture::ShortcutKind::Record,
-    );
+    let shortcut =
+        super::annotate::record_shortcut_label(crate::ui::stores::SettingsStore::get(cx));
     let (before, after) = (before.trim_end(), after.trim_start());
     line.when(!before.is_empty(), |el| {
         el.child(SharedString::from(before.to_owned()))

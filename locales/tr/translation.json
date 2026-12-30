@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Kısayol kaldırılamadı: {{error}}",
-          "restore": "Orijinal kısayol geri yüklenemedi",
           "set": "Kısayol ayarlanamadı: {{error}}",
-          "reset": "Kısayol orijinal değerine sıfırlanamadı",
-          "updateBinding": "Kısayol güncellenemedi"
+          "restore": "Orijinal kısayol geri yüklenemedi",
+          "reset": "Kısayol orijinal değerine sıfırlanamadı"
         },
         "pressKeysOrMouse": "Tuşlara veya bir fare düğmesine basın..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "transcribe.cpp Hızlandırması",
           "description": "transcribe.cpp (Whisper ailesi) modelleri için donanım hızlandırması. Otomatik mod, mevcutsa GPU'yu Metal üzerinden kullanır."
-        },
-        "ort": {
-          "title": "ONNX Hızlandırma",
-          "description": "ONNX modelleri için donanım hızlandırma (Parakeet, Canary, Moonshine vb.). Modeller transkripsiyon yapamayabilir."
         },
         "gpuDevice": {
           "auto": "Otomatik"
@@ -782,11 +777,6 @@
   },
   "errors": {
     "loadDirectory": "Dizin yüklenirken hata oluştu: {{error}}",
-    "micPermissionDeniedTitle": "Mikrofon erişimi reddedildi",
-    "micPermissionDenied": {
-      "generic": "Mikrofon erişimi işletim sistemi tarafından reddedildi. Lütfen sistem ayarlarından mikrofon iznini verin.",
-      "macos": "Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden mikrofon erişimini verin."
-    },
     "noInputDeviceTitle": "Mikrofon bulunamadı",
     "noInputDevice": "Ses giriş aygıtı algılanamadı. Lütfen bir mikrofon veya kulaklık bağlayın ve tekrar deneyin.",
     "recordingFailed": "Kayıt başlatılamadı: {{error}}",

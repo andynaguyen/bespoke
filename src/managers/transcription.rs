@@ -5,9 +5,7 @@ use crate::audio_toolkit::{
     scrub_before_keyword, strip_trailing_keyword,
 };
 use crate::managers::model::{EngineType, ModelManager};
-use crate::settings::{
-    AppSettings, OrtAcceleratorSetting, TranscribeAcceleratorSetting, get_settings,
-};
+use crate::settings::{AppSettings, TranscribeAcceleratorSetting, get_settings};
 use crate::voice_submit::VoiceSubmit;
 use anyhow::Result;
 use log::{debug, error, info, warn};
@@ -509,8 +507,6 @@ impl TranscriptionManager {
         model_id: &str,
         device_index: Option<usize>,
     ) -> Result<()> {
-        apply_accelerator_settings(&self.app_handle);
-
         let load_start = std::time::Instant::now();
         debug!("Starting to load model: {}", model_id);
 
@@ -1932,27 +1928,6 @@ fn transcribe_device_label(device: &transcribe_cpp::Device) -> String {
     }
 }
 
-pub fn apply_accelerator_settings(app: &crate::app_handle::AppHandle) {
-    use transcribe_rs::accel;
-
-    let settings = get_settings(app);
-
-    info!(
-        "transcribe.cpp accelerator preference: {:?} (applied on next model load)",
-        settings.transcribe_accelerator
-    );
-
-    let ort_pref = match settings.ort_accelerator {
-        OrtAcceleratorSetting::Auto => accel::OrtAccelerator::Auto,
-        OrtAcceleratorSetting::Cpu => accel::OrtAccelerator::CpuOnly,
-        OrtAcceleratorSetting::Cuda => accel::OrtAccelerator::Cuda,
-        OrtAcceleratorSetting::DirectMl => accel::OrtAccelerator::DirectMl,
-        OrtAcceleratorSetting::Rocm => accel::OrtAccelerator::Rocm,
-    };
-    accel::set_ort_accelerator(ort_pref);
-    info!("ORT accelerator set to: {}", ort_pref);
-}
-
 #[derive(Serialize, Clone, Debug)]
 pub struct GpuDeviceOption {
     pub id: String,
@@ -1990,7 +1965,7 @@ fn transcribe_compute_devices() -> &'static [transcribe_cpp::Device] {
     })
 }
 
-fn cached_gpu_devices() -> &'static [GpuDeviceOption] {
+pub fn gpu_devices() -> &'static [GpuDeviceOption] {
     GPU_DEVICES.get_or_init(|| {
         transcribe_compute_devices()
             .iter()
@@ -2002,28 +1977,6 @@ fn cached_gpu_devices() -> &'static [GpuDeviceOption] {
             })
             .collect()
     })
-}
-
-#[derive(Serialize, Clone, Debug)]
-pub struct AvailableAccelerators {
-    pub transcribe: Vec<String>,
-    pub ort: Vec<String>,
-    pub gpu_devices: Vec<GpuDeviceOption>,
-}
-
-pub fn get_available_accelerators() -> AvailableAccelerators {
-    use transcribe_rs::accel::OrtAccelerator;
-
-    let ort_options: Vec<String> = OrtAccelerator::available()
-        .into_iter()
-        .map(|a| a.to_string())
-        .collect();
-
-    AvailableAccelerators {
-        transcribe: vec!["auto".to_string(), "cpu".to_string(), "gpu".to_string()],
-        ort: ort_options,
-        gpu_devices: cached_gpu_devices().to_vec(),
-    }
 }
 
 #[cfg(test)]

@@ -350,12 +350,7 @@ impl AudioRecorder {
             }
             Ok(Err(error_message)) => {
                 let _ = worker.join();
-                let kind = if is_microphone_access_denied(&error_message) {
-                    std::io::ErrorKind::PermissionDenied
-                } else {
-                    std::io::ErrorKind::Other
-                };
-                Err(Box::new(Error::new(kind, error_message)))
+                Err(Box::new(Error::other(error_message)))
             }
             Err(recv_error) => {
                 let _ = worker.join();
@@ -586,11 +581,6 @@ fn acknowledge_pause_after_write(transport: &CaptureTransportState) {
     if transport.pause_requested.load(Ordering::Acquire) {
         transport.pause_acknowledged.store(true, Ordering::Release);
     }
-}
-
-pub fn is_microphone_access_denied(error_message: &str) -> bool {
-    let normalized = error_message.to_lowercase();
-    normalized.contains("access is denied") || normalized.contains("permission denied")
 }
 
 pub fn is_no_input_device_error(error_message: &str) -> bool {

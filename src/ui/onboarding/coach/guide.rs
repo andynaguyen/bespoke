@@ -6,7 +6,7 @@ use gpui::{
     point, prelude::*, px, relative, rgb,
 };
 
-use crate::annotate::sketch::{FreehandOptions, freehand_outline};
+use crate::annotate::sketch::freehand_outline;
 use crate::ui::popup::{Placement, PopupWindow, Spec, anchor};
 use crate::ui::theme::{Alpha, palette};
 
@@ -112,13 +112,7 @@ fn paint(path: PathBuilder, color: gpui::Hsla, window: &mut Window) {
 }
 
 fn paint_ink(points: &[[f32; 2]], origin: Point<Pixels>, opacity: f32, window: &mut Window) {
-    let outline = freehand_outline(
-        points,
-        &FreehandOptions {
-            size: INK_SIZE,
-            ..Default::default()
-        },
-    );
+    let outline = freehand_outline(points, INK_SIZE);
     if outline.len() < 3 {
         return;
     }
@@ -233,7 +227,6 @@ mod tests {
             t1: 0,
             fw: WIDTH as u32,
             fh: HEIGHT as u32,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,

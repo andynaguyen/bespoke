@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "無法移除快捷鍵：{{error}}",
-          "restore": "無法還原原始快捷鍵",
           "set": "無法設定快捷鍵: {{error}}",
-          "reset": "無法將快捷鍵重設為原始值",
-          "updateBinding": "更新快捷鍵失敗"
+          "restore": "無法還原原始快捷鍵",
+          "reset": "無法將快捷鍵重設為原始值"
         },
         "pressKeysOrMouse": "請按下按鍵或滑鼠按鈕..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Whisper 加速",
           "description": "transcribe.cpp（Whisper 系列）模型的硬體加速。自動模式在可用時透過 Metal 使用 GPU。"
-        },
-        "ort": {
-          "title": "ONNX 加速",
-          "description": "ONNX 模型的硬體加速（Parakeet、Canary、Moonshine 等）。模型可能無法正常轉錄。"
         },
         "gpuDevice": {
           "auto": "自動"
@@ -781,11 +776,6 @@
   },
   "errors": {
     "loadDirectory": "載入目錄時發生錯誤: {{error}}",
-    "micPermissionDeniedTitle": "麥克風存取被拒絕",
-    "micPermissionDenied": {
-      "generic": "作業系統拒絕了麥克風存取。請在系統設定中授予麥克風權限。",
-      "macos": "在系統設定 → 隱私與安全性 → 麥克風中授予麥克風存取權限。"
-    },
     "noInputDeviceTitle": "找不到麥克風",
     "noInputDevice": "未偵測到音訊輸入裝置。請連接麥克風或耳機後重試。",
     "recordingFailed": "錄音啟動失敗: {{error}}",

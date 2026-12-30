@@ -11,7 +11,6 @@ use crate::app_handle::AppEvent;
 use crate::audio_toolkit::{apply_custom_words_with_fixes, build_match_key, split_s_ending};
 use crate::i18n::{t, t_count, t_with};
 use crate::settings::{AppSettings, Snippet};
-use crate::shortcut;
 use crate::try_it::Take;
 use crate::ui::clay::keycap;
 use crate::ui::components::{
@@ -23,7 +22,7 @@ use crate::ui::shell::{close_dialog, open_dialog};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, MONO_FONT, palette, radius, tw};
 
-use super::rows::set;
+use super::rows::save;
 
 const MAX_PHRASE_LENGTH: usize = 50;
 const MAX_TEXT_LENGTH: usize = 4000;
@@ -53,23 +52,11 @@ fn trigger_key(trigger: &str) -> String {
 }
 
 fn set_words(words: Vec<String>, cx: &mut App) {
-    let stored = words.clone();
-    set(
-        cx,
-        "custom_words",
-        move |s| s.custom_words = stored,
-        move |app| shortcut::update_custom_words(app, words),
-    );
+    save(cx, "custom_words", move |s| s.custom_words = words);
 }
 
 fn set_snippets(snippets: Vec<Snippet>, cx: &mut App) {
-    let stored = snippets.clone();
-    set(
-        cx,
-        "snippets",
-        move |s| s.snippets = stored,
-        move |app| shortcut::update_snippets(app, snippets),
-    );
+    save(cx, "snippets", move |s| s.snippets = snippets);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

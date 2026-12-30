@@ -89,16 +89,12 @@ impl AnnotatePage {
     }
 }
 
-/// How the empty captures page names one of Annotate's shortcuts: Scrawl's short label (⌥⇧S)
+/// How the empty captures page names the record shortcut: Scrawl's short label (⌥⇧S)
 /// for a key combination, or Bespoke's label (Left Option + m8) for anything else, so it
 /// matches the binding the shortcut row shows.
-pub(super) fn shortcut_label(
-    settings: &AppSettings,
-    id: &str,
-    kind: crate::annotate::capture::ShortcutKind,
-) -> String {
-    let Some(binding) = settings.bindings.get(id) else {
-        return kind.default_config().label;
+pub(super) fn record_shortcut_label(settings: &AppSettings) -> String {
+    let Some(binding) = settings.bindings.get(crate::annotate::RECORD_BINDING) else {
+        return crate::annotate::capture::ShortcutConfig::default_record().label;
     };
     crate::annotate::capture::shortcut_from_binding(&binding.current_binding).map_or_else(
         || format_key_combination(&binding.current_binding),

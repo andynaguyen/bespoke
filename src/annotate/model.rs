@@ -164,8 +164,6 @@ pub struct Stroke {
     pub fw: u32,
     pub fh: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laser: bool,
@@ -227,8 +225,6 @@ pub struct Mark {
     pub to: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on: Option<String>,
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
@@ -243,10 +239,6 @@ pub enum InteractionEvent {
         y: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         button: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: Option<String>,
     },
     Drag {
         t: u64,
@@ -255,12 +247,6 @@ pub enum InteractionEvent {
         y0: f32,
         x1: f32,
         y1: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        button: Option<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        path: Vec<[f32; 2]>,
     },
     Scroll {
         t: u64,
@@ -268,25 +254,15 @@ pub enum InteractionEvent {
         y: f32,
         dx: f32,
         dy: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
     },
     Point {
         t: u64,
         x: f32,
         y: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
     },
     Key {
         t: u64,
         shortcut: String,
-    },
-    AppChange {
-        t: u64,
-        app: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        window_title: Option<String>,
     },
 }
 
@@ -297,8 +273,7 @@ impl InteractionEvent {
             | Self::Drag { t, .. }
             | Self::Scroll { t, .. }
             | Self::Point { t, .. }
-            | Self::Key { t, .. }
-            | Self::AppChange { t, .. } => *t,
+            | Self::Key { t, .. } => *t,
         }
     }
 }

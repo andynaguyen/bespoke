@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "ショートカットを削除できませんでした: {{error}}",
-          "restore": "元のショートカットを復元できませんでした",
           "set": "ショートカットを設定できませんでした: {{error}}",
-          "reset": "ショートカットを元の値にリセットできませんでした",
-          "updateBinding": "ショートカットの更新に失敗しました"
+          "restore": "元のショートカットを復元できませんでした",
+          "reset": "ショートカットを元の値にリセットできませんでした"
         },
         "pressKeysOrMouse": "キーまたはマウスボタンを押してください…"
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "transcribe.cpp アクセラレーション",
           "description": "transcribe.cpp (Whisper 系) モデルのハードウェアアクセラレーション。「自動」では利用可能な場合 Metal 経由で GPU を使用します。"
-        },
-        "ort": {
-          "title": "ONNX アクセラレーション",
-          "description": "ONNX モデルのハードウェアアクセラレーション (Parakeet、Canary、Moonshine など)。モデルの文字起こしに失敗する場合があります。"
         },
         "gpuDevice": {
           "auto": "自動"
@@ -781,11 +776,6 @@
   },
   "errors": {
     "loadDirectory": "ディレクトリの読み込みエラー: {{error}}",
-    "micPermissionDeniedTitle": "マイクへのアクセスが拒否されました",
-    "micPermissionDenied": {
-      "generic": "オペレーティングシステムによりマイクへのアクセスが拒否されました。システム設定でマイクの許可を付与してください。",
-      "macos": "システム設定 → プライバシーとセキュリティ → マイクでマイクへのアクセスを許可してください。"
-    },
     "noInputDeviceTitle": "マイクが見つかりません",
     "noInputDevice": "オーディオ入力デバイスが検出されませんでした。マイクまたはヘッドセットを接続してから再試行してください。",
     "recordingFailed": "録音の開始に失敗しました: {{error}}",

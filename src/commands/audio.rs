@@ -1,11 +1,9 @@
 use crate::app_handle::AppHandle;
-use crate::audio_feedback;
 use crate::audio_toolkit::audio::{
     AudioRecorder, CpalDeviceInfo, list_input_devices, list_output_devices,
 };
 use crate::managers::audio::{AudioRecordingManager, MicrophoneMode};
 use crate::settings;
-use log::warn;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -16,8 +14,9 @@ pub struct CustomSounds {
 }
 
 fn custom_sound_exists(app: &AppHandle, sound_type: &str) -> bool {
-    crate::portable::resolve_app_data(app, &format!("custom_{}.wav", sound_type))
-        .is_ok_and(|path| path.exists())
+    app.path()
+        .app_data_dir()
+        .is_ok_and(|dir| dir.join(format!("custom_{sound_type}.wav")).exists())
 }
 
 pub fn check_custom_sounds(app: AppHandle) -> CustomSounds {
@@ -91,30 +90,6 @@ pub async fn set_microphone_priority(app: AppHandle, priority: Vec<String>) -> R
 
 pub async fn get_available_output_devices() -> Result<Vec<AudioDevice>, String> {
     list_devices(list_output_devices, "Failed to list output devices").await
-}
-
-pub fn set_selected_output_device(app: AppHandle, device_name: String) -> Result<(), String> {
-    let device = (device_name != "default").then_some(device_name);
-    settings::update(&app, |settings| settings.selected_output_device = device);
-    Ok(())
-}
-
-pub async fn play_test_sound(app: AppHandle, sound_type: String) {
-    let sound = match sound_type.as_str() {
-        "start" => audio_feedback::SoundType::Start,
-        "stop" => audio_feedback::SoundType::Stop,
-        _ => {
-            warn!("Unknown sound type: {}", sound_type);
-            return;
-        }
-    };
-    audio_feedback::play_test_sound(&app, sound);
-}
-
-pub fn set_clamshell_microphone(app: AppHandle, device_name: String) -> Result<(), String> {
-    let device = (device_name != "default").then_some(device_name);
-    settings::update(&app, |settings| settings.clamshell_microphone = device);
-    Ok(())
 }
 
 pub async fn get_microphone_channels(device_name: String) -> Result<u16, String> {

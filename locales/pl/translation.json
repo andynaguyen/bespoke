@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Nie udało się usunąć skrótu: {{error}}",
-          "restore": "Nie udało się przywrócić oryginalnego skrótu",
           "set": "Nie udało się ustawić skrótu: {{error}}",
-          "reset": "Nie udało się zresetować skrótu do wartości domyślnej",
-          "updateBinding": "Nie udało się zaktualizować skrótu"
+          "restore": "Nie udało się przywrócić oryginalnego skrótu",
+          "reset": "Nie udało się zresetować skrótu do wartości domyślnej"
         },
         "pressKeysOrMouse": "Naciśnij klawisze lub przycisk myszy..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Akceleracja Whisper",
           "description": "Akceleracja sprzętowa dla modeli transcribe.cpp (z rodziny Whisper). Tryb automatyczny używa GPU przez Metal, jeśli jest dostępny."
-        },
-        "ort": {
-          "title": "Akceleracja ONNX",
-          "description": "Akceleracja sprzętowa dla modeli ONNX (Parakeet, Canary, Moonshine itp.). Modele mogą nie transkrybować poprawnie."
         },
         "gpuDevice": {
           "auto": "Automatycznie"
@@ -787,11 +782,6 @@
   },
   "errors": {
     "loadDirectory": "Błąd wczytywania katalogu: {{error}}",
-    "micPermissionDeniedTitle": "Odmowa dostępu do mikrofonu",
-    "micPermissionDenied": {
-      "generic": "System operacyjny odmówił dostępu do mikrofonu. Przyznaj uprawnienia do mikrofonu w ustawieniach systemowych.",
-      "macos": "Przyznaj dostęp do mikrofonu w Ustawienia systemowe → Prywatność i ochrona → Mikrofon."
-    },
     "noInputDeviceTitle": "Nie znaleziono mikrofonu",
     "noInputDevice": "Nie wykryto żadnego urządzenia wejściowego audio. Podłącz mikrofon lub słuchawki i spróbuj ponownie.",
     "recordingFailed": "Nie udało się rozpocząć nagrywania: {{error}}",

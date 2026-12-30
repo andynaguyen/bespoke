@@ -1,6 +1,7 @@
 use crate::actions::process_transcription_output;
 use crate::app_handle::{AppHandle, State};
 use crate::managers::{history::HistoryManager, transcription::TranscriptionManager};
+use crate::settings::RecordingRetentionPeriod;
 use std::sync::Arc;
 
 pub async fn retry_history_entry_transcription(
@@ -71,21 +72,10 @@ pub async fn update_history_limit(
 pub async fn update_recording_retention_period(
     app: AppHandle,
     history_manager: State<Arc<HistoryManager>>,
-    period: String,
+    period: RecordingRetentionPeriod,
 ) -> Result<(), String> {
-    use crate::settings::RecordingRetentionPeriod;
-
-    let retention_period = match period.as_str() {
-        "never" => RecordingRetentionPeriod::Never,
-        "preserve_limit" => RecordingRetentionPeriod::PreserveLimit,
-        "days3" => RecordingRetentionPeriod::Days3,
-        "weeks2" => RecordingRetentionPeriod::Weeks2,
-        "months3" => RecordingRetentionPeriod::Months3,
-        _ => return Err(format!("Invalid retention period: {}", period)),
-    };
-
     crate::settings::update(&app, |settings| {
-        settings.recording_retention_period = retention_period;
+        settings.recording_retention_period = period;
     });
 
     history_manager

@@ -1,6 +1,7 @@
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, rems};
 
 use crate::app_handle::AppHandle;
+use crate::audio_feedback::{SoundType, play_test_sound};
 use crate::commands::audio::AudioDevice;
 use crate::i18n::{t, t_with};
 use crate::settings::{
@@ -22,6 +23,19 @@ pub fn set(
     command: impl FnOnce(AppHandle) -> Result<(), String> + Send + 'static,
 ) {
     SettingsStore::global(cx).update(cx, |store, cx| store.update(key, apply, command, cx));
+}
+
+/// Changes a setting that needs no other work, in the UI's copy and on disk.
+pub fn save(
+    cx: &mut App,
+    key: &'static str,
+    change: impl FnOnce(&mut AppSettings) + Clone + Send + 'static,
+) {
+    let stored = change.clone();
+    set(cx, key, change, move |app| {
+        crate::settings::update(&app, stored);
+        Ok(())
+    });
 }
 
 fn store(cx: &App) -> &SettingsStore {
@@ -69,12 +83,9 @@ pub fn shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
         s.shortcut_activation,
         cx,
         |activation, cx| {
-            set(
-                cx,
-                "shortcut_activation",
-                move |s| s.shortcut_activation = activation,
-                move |app| shortcut::change_shortcut_activation_setting(app, activation),
-            );
+            save(cx, "shortcut_activation", move |s| {
+                s.shortcut_activation = activation
+            });
         },
     )
 }
@@ -86,12 +97,9 @@ pub fn annotate_shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
         s.annotate_shortcut_activation,
         cx,
         |activation, cx| {
-            set(
-                cx,
-                "annotate_shortcut_activation",
-                move |s| s.annotate_shortcut_activation = activation,
-                move |app| shortcut::change_annotate_shortcut_activation_setting(app, activation),
-            );
+            save(cx, "annotate_shortcut_activation", move |s| {
+                s.annotate_shortcut_activation = activation
+            });
         },
     )
 }
@@ -104,12 +112,9 @@ pub fn annotate_prepare_videos(s: &AppSettings, cx: &App) -> AnyElement {
         s.annotate_prepare_videos,
         cx,
         |enabled, cx| {
-            set(
-                cx,
-                "annotate_prepare_videos",
-                move |s| s.annotate_prepare_videos = enabled,
-                move |app| shortcut::change_annotate_prepare_videos_setting(app, enabled),
-            );
+            save(cx, "annotate_prepare_videos", move |s| {
+                s.annotate_prepare_videos = enabled
+            });
         },
     )
 }
@@ -182,14 +187,6 @@ fn device_selected(value: &Option<String>) -> SharedString {
     }
 }
 
-fn device_value(name: &str) -> String {
-    if name == "Default" {
-        "default".into()
-    } else {
-        name.into()
-    }
-}
-
 pub fn output_device(s: &AppSettings, disabled: bool, cx: &App) -> AnyElement {
     let store = store(cx);
     device_row(
@@ -206,14 +203,10 @@ pub fn output_device(s: &AppSettings, disabled: bool, cx: &App) -> AnyElement {
             refresh: SettingsStore::refresh_output_devices,
         },
         |name, cx| {
-            let value = device_value(&name);
-            let stored = (value != "default").then(|| value.clone());
-            set(
-                cx,
-                "selected_output_device",
-                move |s| s.selected_output_device = stored,
-                move |app| crate::commands::audio::set_selected_output_device(app, value),
-            );
+            let stored = (name != "Default").then_some(name);
+            save(cx, "selected_output_device", move |s| {
+                s.selected_output_device = stored
+            });
         },
         cx,
     )
@@ -235,14 +228,10 @@ pub fn clamshell_microphone(s: &AppSettings, cx: &App) -> AnyElement {
             refresh: SettingsStore::refresh_audio_devices,
         },
         |name, cx| {
-            let value = device_value(&name);
-            let stored = (value != "default").then(|| value.clone());
-            set(
-                cx,
-                "clamshell_microphone",
-                move |s| s.clamshell_microphone = stored,
-                move |app| crate::commands::audio::set_clamshell_microphone(app, value),
-            );
+            let stored = (name != "Default").then_some(name);
+            save(cx, "clamshell_microphone", move |s| {
+                s.clamshell_microphone = stored
+            });
         },
         cx,
     )
@@ -311,12 +300,9 @@ pub fn recording_output_volume(s: &AppSettings) -> AnyElement {
     )
     .format(|v| format!("{}%", (v * 100.).round() as i64))
     .on_change(|v, _, cx| {
-        set(
-            cx,
-            "recording_output_volume",
-            move |s| s.recording_output_volume = v,
-            move |app| shortcut::change_recording_output_volume_setting(app, v),
-        )
+        save(cx, "recording_output_volume", move |s| {
+            s.recording_output_volume = v
+        })
     })
     .into_any_element()
 }
@@ -329,12 +315,9 @@ pub fn translate_to_english(s: &AppSettings, cx: &App) -> AnyElement {
         s.translate_to_english,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "translate_to_english",
-                move |s| s.translate_to_english = v,
-                move |app| shortcut::change_translate_to_english_setting(app, v),
-            )
+            save(cx, "translate_to_english", move |s| {
+                s.translate_to_english = v
+            })
         },
     )
 }
@@ -346,14 +329,7 @@ pub fn vad_enabled(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.advanced.voiceActivityDetection.description",
         s.vad_enabled,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "vad_enabled",
-                move |s| s.vad_enabled = v,
-                move |app| shortcut::change_vad_enabled_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "vad_enabled", move |s| s.vad_enabled = v),
     )
 }
 
@@ -364,14 +340,7 @@ pub fn audio_feedback(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.sound.audioFeedback.description",
         s.audio_feedback,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "audio_feedback",
-                move |s| s.audio_feedback = v,
-                move |app| shortcut::change_audio_feedback_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "audio_feedback", move |s| s.audio_feedback = v),
     )
 }
 
@@ -386,12 +355,9 @@ pub fn volume(s: &AppSettings, disabled: bool) -> AnyElement {
     .disabled(disabled)
     .format(|v| format!("{}%", (v * 100.).round() as i64))
     .on_change(|v, _, cx| {
-        set(
-            cx,
-            "audio_feedback_volume",
-            move |s| s.audio_feedback_volume = v,
-            move |app| shortcut::change_audio_feedback_volume_setting(app, v),
-        )
+        save(cx, "audio_feedback_volume", move |s| {
+            s.audio_feedback_volume = v
+        })
     })
     .into_any_element()
 }
@@ -404,12 +370,9 @@ pub fn filler_word_removal(s: &AppSettings, cx: &App) -> AnyElement {
         s.filler_word_removal_enabled,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "filler_word_removal_enabled",
-                move |s| s.filler_word_removal_enabled = v,
-                move |app| shortcut::change_filler_word_removal_enabled_setting(app, v),
-            )
+            save(cx, "filler_word_removal_enabled", move |s| {
+                s.filler_word_removal_enabled = v
+            })
         },
     )
 }
@@ -422,12 +385,9 @@ pub fn append_trailing_space(s: &AppSettings, cx: &App) -> AnyElement {
         s.append_trailing_space,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "append_trailing_space",
-                move |s| s.append_trailing_space = v,
-                move |app| shortcut::change_append_trailing_space_setting(app, v),
-            )
+            save(cx, "append_trailing_space", move |s| {
+                s.append_trailing_space = v
+            })
         },
     )
 }
@@ -488,13 +448,9 @@ pub fn clipboard_handling(s: &AppSettings, cx: &App) -> AnyElement {
             } else {
                 ClipboardHandling::DontModify
             };
-            let value = value.to_string();
-            set(
-                cx,
-                "clipboard_handling",
-                move |s| s.clipboard_handling = handling,
-                move |app| shortcut::change_clipboard_handling_setting(app, value),
-            )
+            save(cx, "clipboard_handling", move |s| {
+                s.clipboard_handling = handling
+            })
         },
     )
 }
@@ -531,13 +487,7 @@ fn submit_key_options() -> Vec<DropdownOption> {
 
 fn set_submit_key(value: &str, cx: &mut App) {
     let key = parse_submit_key(value);
-    let value = value.to_string();
-    set(
-        cx,
-        "auto_submit_key",
-        move |s| s.auto_submit_key = key,
-        move |app| shortcut::change_auto_submit_key_setting(app, value),
-    );
+    save(cx, "auto_submit_key", move |s| s.auto_submit_key = key);
 }
 
 pub fn auto_submit(s: &AppSettings, cx: &App) -> AnyElement {
@@ -561,22 +511,12 @@ pub fn auto_submit(s: &AppSettings, cx: &App) -> AnyElement {
                 .disabled(store.is_updating("auto_submit") || store.is_updating("auto_submit_key"))
                 .on_select(move |value, _, cx| {
                     if value.as_ref() == "off" {
-                        set(
-                            cx,
-                            "auto_submit",
-                            |s| s.auto_submit = false,
-                            |app| shortcut::change_auto_submit_setting(app, false),
-                        );
+                        save(cx, "auto_submit", |s| s.auto_submit = false);
                         return;
                     }
                     set_submit_key(value, cx);
                     if !was_enabled {
-                        set(
-                            cx,
-                            "auto_submit",
-                            |s| s.auto_submit = true,
-                            |app| shortcut::change_auto_submit_setting(app, true),
-                        );
+                        save(cx, "auto_submit", |s| s.auto_submit = true);
                     }
                 }),
         )
@@ -647,13 +587,7 @@ pub fn theme(s: &AppSettings, cx: &App) -> AnyElement {
                 _ => Theme::System,
             };
             crate::ui::theme::apply_theme_setting(theme, cx);
-            let value = value.to_string();
-            set(
-                cx,
-                "theme",
-                move |s| s.theme = theme,
-                move |app| shortcut::change_theme_setting(app, value),
-            )
+            save(cx, "theme", move |s| s.theme = theme)
         },
     )
 }
@@ -684,12 +618,11 @@ pub fn overlay(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
                 "minimal" => OverlayStyle::Minimal,
                 _ => OverlayStyle::Live,
             };
-            let value = value.to_string();
             set(
                 cx,
                 "overlay_style",
                 move |s| s.overlay_style = style,
-                move |app| shortcut::change_overlay_style_setting(app, value),
+                move |app| shortcut::change_overlay_style_setting(app, style),
             )
         },
     )];
@@ -718,12 +651,11 @@ pub fn overlay(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
                 } else {
                     OverlayPosition::Bottom
                 };
-                let value = value.to_string();
                 set(
                     cx,
                     "overlay_position",
                     move |s| s.overlay_position = position,
-                    move |app| shortcut::change_overlay_position_setting(app, value),
+                    move |app| shortcut::change_overlay_position_setting(app, position),
                 )
             },
         ));
@@ -738,14 +670,7 @@ pub fn start_hidden(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.advanced.startHidden.description",
         s.start_hidden,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "start_hidden",
-                move |s| s.start_hidden = v,
-                move |app| shortcut::change_start_hidden_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "start_hidden", move |s| s.start_hidden = v),
     )
 }
 
@@ -793,12 +718,9 @@ pub fn show_whats_new(s: &AppSettings, cx: &App) -> AnyElement {
         s.show_whats_new_on_update,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "show_whats_new_on_update",
-                move |s| s.show_whats_new_on_update = v,
-                move |app| shortcut::change_show_whats_new_on_update_setting(app, v),
-            )
+            save(cx, "show_whats_new_on_update", move |s| {
+                s.show_whats_new_on_update = v
+            })
         },
     )
 }
@@ -860,12 +782,9 @@ pub fn experimental(s: &AppSettings, cx: &App) -> AnyElement {
         s.experimental_enabled,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "experimental_enabled",
-                move |s| s.experimental_enabled = v,
-                move |app| shortcut::change_experimental_enabled_setting(app, v),
-            )
+            save(cx, "experimental_enabled", move |s| {
+                s.experimental_enabled = v
+            })
         },
     )
 }
@@ -895,14 +814,7 @@ pub fn lazy_stream_close(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.advanced.lazyStreamClose.description",
         s.lazy_stream_close,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "lazy_stream_close",
-                move |s| s.lazy_stream_close = v,
-                move |app| shortcut::change_lazy_stream_close_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "lazy_stream_close", move |s| s.lazy_stream_close = v),
     )
 }
 
@@ -972,7 +884,10 @@ pub fn keyboard_implementation(s: &AppSettings, cx: &App) -> AnyElement {
         selected,
         cx,
         |value, cx| {
-            let implementation = value.to_string();
+            let implementation = match value.as_ref() {
+                "handy_keys" => KeyboardImplementation::HandyKeys,
+                _ => KeyboardImplementation::Tauri,
+            };
             let app = AppHandle::global().clone();
             cx.spawn(async move |cx| {
                 let result = crate::runtime::spawn_blocking(move || {
@@ -984,8 +899,8 @@ pub fn keyboard_implementation(s: &AppSettings, cx: &App) -> AnyElement {
                 let _ = cx.update(|cx| {
                     match result {
                         Err(error) => crate::ui::toast::error(error, cx),
-                        Ok(result) => {
-                            if !result.reset_bindings.is_empty() {
+                        Ok(reset_bindings) => {
+                            if !reset_bindings.is_empty() {
                                 crate::ui::toast::warning(
                                     t("settings.debug.keyboardImplementation.bindingsReset"),
                                     cx,
@@ -1126,13 +1041,7 @@ pub fn sound_theme(s: &AppSettings, cx: &App) -> AnyElement {
                                 "custom" => SoundTheme::Custom,
                                 _ => SoundTheme::Marimba,
                             };
-                            let value = value.to_string();
-                            set(
-                                cx,
-                                "sound_theme",
-                                move |s| s.sound_theme = theme,
-                                move |app| shortcut::change_sound_theme_setting(app, value),
-                            )
+                            save(cx, "sound_theme", move |s| s.sound_theme = theme)
                         }),
                 )
                 .child(
@@ -1144,12 +1053,8 @@ pub fn sound_theme(s: &AppSettings, cx: &App) -> AnyElement {
                         .on_click(|_, _, _| {
                             let app = AppHandle::global().clone();
                             crate::runtime::spawn(async move {
-                                crate::commands::audio::play_test_sound(
-                                    app.clone(),
-                                    "start".into(),
-                                )
-                                .await;
-                                crate::commands::audio::play_test_sound(app, "stop".into()).await;
+                                play_test_sound(&app, SoundType::Start);
+                                play_test_sound(&app, SoundType::Stop);
                             });
                         }),
                 ),
@@ -1167,24 +1072,18 @@ pub fn word_correction_threshold(s: &AppSettings) -> AnyElement {
     )
     .on_change(|v, _, cx| {
         let v = v as f64;
-        set(
-            cx,
-            "word_correction_threshold",
-            move |s| s.word_correction_threshold = v,
-            move |app| shortcut::change_word_correction_threshold_setting(app, v),
-        )
+        save(cx, "word_correction_threshold", move |s| {
+            s.word_correction_threshold = v
+        })
     })
     .on_reset(|_, cx| {
         let v = SettingsStore::global(cx)
             .read(cx)
             .defaults
             .word_correction_threshold;
-        set(
-            cx,
-            "word_correction_threshold",
-            move |s| s.word_correction_threshold = v,
-            move |app| shortcut::change_word_correction_threshold_setting(app, v),
-        )
+        save(cx, "word_correction_threshold", move |s| {
+            s.word_correction_threshold = v
+        })
     })
     .into_any_element()
 }
@@ -1199,18 +1098,17 @@ fn ms_slider(
     step: f32,
     apply: fn(&mut AppSettings, u64),
     default: fn(&AppSettings) -> u64,
-    command: fn(AppHandle, u64) -> Result<(), String>,
 ) -> AnyElement {
     Slider::new(key, t(title), t(description), value as f32, range)
         .step(step)
         .format(|v| format!("{}ms", v.round() as i64))
         .on_change(move |v, _, cx| {
             let v = v.round() as u64;
-            set(cx, key, move |s| apply(s, v), move |app| command(app, v))
+            save(cx, key, move |s| apply(s, v));
         })
         .on_reset(move |_, cx| {
             let v = default(&SettingsStore::global(cx).read(cx).defaults);
-            set(cx, key, move |s| apply(s, v), move |app| command(app, v))
+            save(cx, key, move |s| apply(s, v));
         })
         .into_any_element()
 }
@@ -1225,7 +1123,6 @@ pub fn paste_delay(s: &AppSettings) -> AnyElement {
         10.,
         |s, v| s.paste_delay_ms = v,
         |d| d.paste_delay_ms,
-        shortcut::change_paste_delay_ms_setting,
     )
 }
 
@@ -1239,7 +1136,6 @@ pub fn paste_delay_after(s: &AppSettings) -> AnyElement {
         10.,
         |s, v| s.paste_delay_after_ms = v,
         |d| d.paste_delay_after_ms,
-        shortcut::change_paste_delay_after_ms_setting,
     )
 }
 
@@ -1253,7 +1149,6 @@ pub fn hold_threshold(s: &AppSettings) -> AnyElement {
         50.,
         |s, v| s.hold_threshold_ms = v,
         |d| d.hold_threshold_ms,
-        shortcut::change_hold_threshold_ms_setting,
     )
 }
 
@@ -1267,7 +1162,6 @@ pub fn recording_buffer(s: &AppSettings) -> AnyElement {
         50.,
         |s, v| s.extra_recording_buffer_ms = v,
         |d| d.extra_recording_buffer_ms,
-        shortcut::change_extra_recording_buffer_setting,
     )
 }
 
@@ -1278,14 +1172,7 @@ pub fn reliable_paste(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.debug.reliablePaste.description",
         s.reliable_paste,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "reliable_paste",
-                move |s| s.reliable_paste = v,
-                move |app| shortcut::change_reliable_paste_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "reliable_paste", move |s| s.reliable_paste = v),
     )
 }
 
@@ -1348,7 +1235,6 @@ pub fn recording_retention(s: &AppSettings, cx: &App) -> AnyElement {
                     "months3" => RecordingRetentionPeriod::Months3,
                     _ => RecordingRetentionPeriod::PreserveLimit,
                 };
-                let value = value.to_string();
                 SettingsStore::global(cx).update(cx, |store, cx| {
                     let app = store.app().clone();
                     store.update_async(
@@ -1361,7 +1247,7 @@ pub fn recording_retention(s: &AppSettings, cx: &App) -> AnyElement {
                             crate::commands::history::update_recording_retention_period(
                                 app.clone(),
                                 hm,
-                                value,
+                                period,
                             )
                             .await
                         },

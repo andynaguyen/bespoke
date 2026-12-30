@@ -2,24 +2,17 @@ use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::i18n::t;
 use crate::settings::{AppStyleRule, WritingStyle};
-use crate::shortcut;
 use crate::ui::components::{RowDirection, Typography};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette};
 
 use super::app_board::{AppBoard, BoardApp, Column, DefaultChip};
-use super::rows::set;
+use super::rows::save;
 
 pub type StyleBoard = AppBoard<WritingStyle>;
 
 fn set_app_styles(rules: Vec<AppStyleRule>, cx: &mut App) {
-    let stored = rules.clone();
-    set(
-        cx,
-        "app_styles",
-        move |s| s.app_styles = stored,
-        move |app| shortcut::update_app_styles(app, rules),
-    );
+    save(cx, "app_styles", move |s| s.app_styles = rules);
 }
 
 fn specimen(style: WritingStyle) -> &'static str {
@@ -134,12 +127,7 @@ impl Column for WritingStyle {
     }
 
     fn move_default(self, cx: &mut App) {
-        set(
-            cx,
-            "default_style",
-            move |s| s.default_style = self,
-            move |app| shortcut::update_default_style(app, self),
-        );
+        save(cx, "default_style", move |s| s.default_style = self);
     }
 
     fn placed(cx: &App) -> Vec<(BoardApp, Self)> {

@@ -6,7 +6,7 @@ use gpui_component::scroll::ScrollableElement;
 
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::t;
-use crate::managers::transcription::AvailableAccelerators;
+use crate::managers::transcription::GpuDeviceOption;
 use crate::settings::{AppSettings, TranscribeAcceleratorSetting};
 use crate::shortcut;
 use crate::ui::components::{
@@ -21,7 +21,7 @@ use crate::ui::theme::{Alpha, palette, radius, tw};
 use super::annotate::{AnnotateSettings, AnnotateSettingsPage};
 use super::dictation_settings::{DictatePage, DictationSettings};
 use super::post_processing::{PostProcessingApi, PostProcessingPrompts};
-use super::rows::{self, set};
+use super::rows::{self, save};
 use super::shortcut_input::ShortcutInput;
 
 const DIALOG_WIDTH: f32 = 980.;
@@ -192,8 +192,8 @@ pub struct SettingsDialog {
     post_process_shortcut: Entity<ShortcutInput>,
     post_processing_api: Entity<PostProcessingApi>,
     post_processing_prompts: Entity<PostProcessingPrompts>,
-    accelerators: Option<AvailableAccelerators>,
-    accelerators_loading: bool,
+    gpu_devices: Option<&'static [GpuDeviceOption]>,
+    gpu_devices_loading: bool,
     app_dir: Result<String, String>,
     log_dir: Result<String, String>,
     device_poll: Option<Task<()>>,
@@ -226,8 +226,8 @@ impl SettingsDialog {
                 .new(|cx| ShortcutInput::new("transcribe_with_post_process", cx)),
             post_processing_api: cx.new(|cx| PostProcessingApi::new(window, cx)),
             post_processing_prompts: cx.new(|cx| PostProcessingPrompts::new(window, cx)),
-            accelerators: None,
-            accelerators_loading: false,
+            gpu_devices: None,
+            gpu_devices_loading: false,
             app_dir: crate::commands::get_app_dir_path(app.clone()),
             log_dir: crate::commands::get_log_dir_path(app),
             store,
@@ -238,7 +238,7 @@ impl SettingsDialog {
             annotate,
         };
 
-        this.load_accelerators_if_needed(cx);
+        this.load_gpu_devices_if_needed(cx);
         this.sync_device_poll(cx);
         this
     }
@@ -260,26 +260,26 @@ impl SettingsDialog {
     pub fn select(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
         if self.section != section {
             self.section = section;
-            self.load_accelerators_if_needed(cx);
+            self.load_gpu_devices_if_needed(cx);
             self.sync_device_poll(cx);
             self.scroll.set_offset(point(px(0.), px(0.)));
         }
         cx.notify();
     }
 
-    fn load_accelerators_if_needed(&mut self, cx: &mut Context<Self>) {
+    fn load_gpu_devices_if_needed(&mut self, cx: &mut Context<Self>) {
         if self.section != SettingsSection::Experimental
-            || self.accelerators.is_some()
-            || self.accelerators_loading
+            || self.gpu_devices.is_some()
+            || self.gpu_devices_loading
         {
             return;
         }
-        self.accelerators_loading = true;
+        self.gpu_devices_loading = true;
         cx.spawn(async move |this, cx| {
-            let available = crate::runtime::run(shortcut::get_available_accelerators()).await;
+            let devices = crate::runtime::run(shortcut::gpu_devices()).await;
             let _ = this.update(cx, |this, cx| {
-                this.accelerators_loading = false;
-                this.accelerators = Some(available);
+                this.gpu_devices_loading = false;
+                this.gpu_devices = Some(devices);
                 cx.notify();
             });
         })
@@ -320,34 +320,23 @@ impl SettingsDialog {
 
     fn acceleration_rows(&self, s: &AppSettings, cx: &App) -> Vec<AnyElement> {
         let mut transcribe = Vec::new();
-        let mut ort: Vec<String> = Vec::new();
-        if let Some(available) = &self.accelerators {
-            if available.transcribe.iter().any(|a| a == "auto") {
+        if let Some(devices) = self.gpu_devices {
+            transcribe.push(DropdownOption::new(
+                "auto",
+                t("settings.advanced.acceleration.gpuDevice.auto"),
+            ));
+            for device in devices {
+                let vram = if device.total_vram_mb >= 1024 {
+                    format!("{:.1} GB", device.total_vram_mb as f64 / 1024.)
+                } else {
+                    format!("{} MB", device.total_vram_mb)
+                };
                 transcribe.push(DropdownOption::new(
-                    "auto",
-                    t("settings.advanced.acceleration.gpuDevice.auto"),
+                    format!("gpu:{}", device.id),
+                    format!("{} ({vram})", device.name),
                 ));
             }
-            if available.transcribe.iter().any(|a| a == "gpu") {
-                for device in &available.gpu_devices {
-                    let vram = if device.total_vram_mb >= 1024 {
-                        format!("{:.1} GB", device.total_vram_mb as f64 / 1024.)
-                    } else {
-                        format!("{} MB", device.total_vram_mb)
-                    };
-                    transcribe.push(DropdownOption::new(
-                        format!("gpu:{}", device.id),
-                        format!("{} ({vram})", device.name),
-                    ));
-                }
-            }
-            if available.transcribe.iter().any(|a| a == "cpu") {
-                transcribe.push(DropdownOption::new("cpu", "CPU"));
-            }
-            ort = available.ort.clone();
-            if !ort.iter().any(|o| o == "auto") {
-                ort.insert(0, "auto".into());
-            }
+            transcribe.push(DropdownOption::new("cpu", "CPU"));
         }
 
         let current = match (s.transcribe_accelerator, &s.transcribe_gpu_device) {
@@ -361,7 +350,7 @@ impl SettingsDialog {
             transcribe.first().map(|o| o.value.to_string())
         };
         let store = self.store.read(cx);
-        let mut rows = vec![
+        vec![
             SettingContainer::new(t("settings.advanced.acceleration.transcribe.title"))
                 .description(t("settings.advanced.acceleration.transcribe.description"))
                 .child(
@@ -376,73 +365,14 @@ impl SettingsDialog {
                             } else {
                                 (TranscribeAcceleratorSetting::Auto, None)
                             };
-                            let stored = device.clone();
-                            set(
-                                cx,
-                                "transcribe_accelerator",
-                                move |s| {
-                                    s.transcribe_gpu_device = stored;
-                                    s.transcribe_accelerator = accelerator;
-                                },
-                                move |app| {
-                                    shortcut::change_transcribe_accelerator_setting(
-                                        app,
-                                        accelerator,
-                                        device,
-                                    )
-                                },
-                            );
+                            save(cx, "transcribe_accelerator", move |s| {
+                                s.transcribe_gpu_device = device;
+                                s.transcribe_accelerator = accelerator;
+                            });
                         }),
                 )
                 .into_any_element(),
-        ];
-
-        if ort.len() > 2 {
-            use crate::settings::OrtAcceleratorSetting;
-            let label = |v: &str| -> SharedString {
-                match v {
-                    "auto" => t("settings.advanced.acceleration.gpuDevice.auto"),
-                    "cpu" => "CPU".into(),
-                    "cuda" => "CUDA".into(),
-                    "directml" => "DirectML".into(),
-                    "rocm" => "ROCm".into(),
-                    other => other.to_string().into(),
-                }
-            };
-            let selected = match s.ort_accelerator {
-                OrtAcceleratorSetting::Auto => "auto",
-                OrtAcceleratorSetting::Cpu => "cpu",
-                OrtAcceleratorSetting::Cuda => "cuda",
-                OrtAcceleratorSetting::DirectMl => "directml",
-                OrtAcceleratorSetting::Rocm => "rocm",
-            };
-            rows.push(rows::dropdown(
-                "ort_accelerator",
-                "settings.advanced.acceleration.ort.title",
-                "settings.advanced.acceleration.ort.description",
-                ort.iter()
-                    .map(|v| DropdownOption::new(v.clone(), label(v)))
-                    .collect(),
-                selected,
-                cx,
-                |value, cx| {
-                    let accelerator = match value.as_ref() {
-                        "cpu" => OrtAcceleratorSetting::Cpu,
-                        "cuda" => OrtAcceleratorSetting::Cuda,
-                        "directml" => OrtAcceleratorSetting::DirectMl,
-                        "rocm" => OrtAcceleratorSetting::Rocm,
-                        _ => OrtAcceleratorSetting::Auto,
-                    };
-                    set(
-                        cx,
-                        "ort_accelerator",
-                        move |s| s.ort_accelerator = accelerator,
-                        move |app| shortcut::change_ort_accelerator_setting(app, accelerator),
-                    )
-                },
-            ));
-        }
-        rows
+        ]
     }
 
     fn render_section(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Impossibile rimuovere la scorciatoia: {{error}}",
-          "restore": "Errore nel ripristino della scorciatoia originale",
           "set": "Errore nella configurazione della scorciatoia: {{error}}",
-          "reset": "Errore nella reinizializzazione della scorciatoia al valore originale",
-          "updateBinding": "Errore nell'aggiornamento della scorciatoia"
+          "restore": "Errore nel ripristino della scorciatoia originale",
+          "reset": "Errore nella reinizializzazione della scorciatoia al valore originale"
         },
         "pressKeysOrMouse": "Premi dei tasti o un pulsante del mouse..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Accelerazione Whisper",
           "description": "Accelerazione hardware per i modelli transcribe.cpp (famiglia Whisper). Auto usa la GPU tramite Metal, se disponibile."
-        },
-        "ort": {
-          "title": "Accelerazione ONNX",
-          "description": "Accelerazione hardware per i modelli ONNX (Parakeet, Canary, Moonshine, ecc.). I modelli potrebbero non riuscire a trascrivere."
         },
         "gpuDevice": {
           "auto": "Automatico"
@@ -784,11 +779,6 @@
   },
   "errors": {
     "loadDirectory": "Errore di caricamento cartella: {{error}}",
-    "micPermissionDeniedTitle": "Accesso al microfono negato",
-    "micPermissionDenied": {
-      "generic": "L'accesso al microfono è stato negato dal sistema operativo. Concedi l'autorizzazione al microfono nelle impostazioni di sistema.",
-      "macos": "Concedi l'accesso al microfono in Impostazioni di Sistema → Privacy e sicurezza → Microfono."
-    },
     "noInputDeviceTitle": "Nessun microfono trovato",
     "noInputDevice": "Non è stato rilevato alcun dispositivo di ingresso audio. Collega un microfono o delle cuffie e riprova.",
     "recordingFailed": "Impossibile avviare la registrazione: {{error}}",

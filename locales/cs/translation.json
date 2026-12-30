@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Zkratku se nepodařilo odebrat: {{error}}",
-          "restore": "Nepodařilo se obnovit původní zkratku",
           "set": "Nepodařilo se nastavit zkratku: {{error}}",
-          "reset": "Nepodařilo se vrátit zkratku na původní hodnotu",
-          "updateBinding": "Nepodařilo se aktualizovat zkratku"
+          "restore": "Nepodařilo se obnovit původní zkratku",
+          "reset": "Nepodařilo se vrátit zkratku na původní hodnotu"
         },
         "pressKeysOrMouse": "Stiskněte klávesy nebo tlačítko myši..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Akcelerace Whisper",
           "description": "Hardwarová akcelerace pro modely transcribe.cpp (rodina Whisper). Automatický režim používá GPU přes Metal, pokud je k dispozici."
-        },
-        "ort": {
-          "title": "Akcelerace ONNX",
-          "description": "Hardwarová akcelerace pro modely ONNX (Parakeet, Canary, Moonshine atd.). Modely nemusí správně přepisovat."
         },
         "gpuDevice": {
           "auto": "Automaticky"
@@ -787,11 +782,6 @@
   },
   "errors": {
     "loadDirectory": "Chyba při načítání adresáře: {{error}}",
-    "micPermissionDeniedTitle": "Přístup k mikrofonu byl odepřen",
-    "micPermissionDenied": {
-      "generic": "Přístup k mikrofonu byl odepřen operačním systémem. Povolte prosím přístup k mikrofonu v nastavení systému.",
-      "macos": "Povolte přístup k mikrofonu v Nastavení systému → Soukromí a zabezpečení → Mikrofon."
-    },
     "noInputDeviceTitle": "Mikrofon nebyl nalezen",
     "noInputDevice": "Nebylo detekováno žádné zvukové vstupní zařízení. Připojte mikrofon nebo sluchátka a zkuste to znovu.",
     "recordingFailed": "Nepodařilo se spustit nahrávání: {{error}}",

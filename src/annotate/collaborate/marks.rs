@@ -234,7 +234,6 @@ mod tests {
             t1,
             fw: 1_000,
             fh: 500,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: Some(t1),

@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Tastenkürzel konnte nicht entfernt werden: {{error}}",
-          "restore": "Ursprüngliches Tastenkürzel konnte nicht wiederhergestellt werden",
           "set": "Tastenkürzel konnte nicht gesetzt werden: {{error}}",
-          "reset": "Tastenkürzel konnte nicht auf Originalwert zurückgesetzt werden",
-          "updateBinding": "Tastenkürzel konnte nicht aktualisiert werden"
+          "restore": "Ursprüngliches Tastenkürzel konnte nicht wiederhergestellt werden",
+          "reset": "Tastenkürzel konnte nicht auf Originalwert zurückgesetzt werden"
         },
         "pressKeysOrMouse": "Tasten oder eine Maustaste drücken..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Whisper-Beschleunigung",
           "description": "Hardwarebeschleunigung für transcribe.cpp-Modelle (Whisper-Familie). Automatisch nutzt die GPU über Metal, falls verfügbar."
-        },
-        "ort": {
-          "title": "ONNX-Beschleunigung",
-          "description": "Hardwarebeschleunigung für ONNX-Modelle (Parakeet, Canary, Moonshine usw.). Modelle können bei der Transkription fehlschlagen."
         },
         "gpuDevice": {
           "auto": "Automatisch"
@@ -782,11 +777,6 @@
   },
   "errors": {
     "loadDirectory": "Fehler beim Laden des Verzeichnisses: {{error}}",
-    "micPermissionDeniedTitle": "Mikrofonzugriff verweigert",
-    "micPermissionDenied": {
-      "generic": "Der Mikrofonzugriff wurde vom Betriebssystem verweigert. Bitte erteile die Mikrofonberechtigung in deinen Systemeinstellungen.",
-      "macos": "Erteile den Mikrofonzugriff in Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon."
-    },
     "noInputDeviceTitle": "Kein Mikrofon gefunden",
     "noInputDevice": "Es wurde kein Audio-Eingabegerät erkannt. Bitte schließe ein Mikrofon oder Headset an und versuche es erneut.",
     "recordingFailed": "Aufnahme konnte nicht gestartet werden: {{error}}",

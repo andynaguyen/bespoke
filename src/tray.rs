@@ -4,10 +4,10 @@
 //! concurrent rebuilds could interleave and leave a stale menu behind.
 
 use crate::app_handle::AppHandle;
+use crate::i18n::{t, t_with};
 use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::model::ModelManager;
 use crate::settings;
-use crate::tray_i18n::get_tray_translations;
 use crate::ui::pages::settings::SettingsSection;
 use log::{debug, error, info, trace, warn};
 use std::cell::RefCell;
@@ -64,7 +64,7 @@ struct MenuInputs {
     warning: bool,
     selected_model: String,
     downloaded_models: Vec<(String, String)>,
-    locale: String,
+    locale: &'static str,
     updates_enabled: bool,
     pending_update: Option<String>,
 }
@@ -234,7 +234,7 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
             warning,
             selected_model: settings.selected_model,
             downloaded_models,
-            locale: settings.app_language,
+            locale: crate::i18n::language(),
             updates_enabled: crate::updater::is_enabled(),
             pending_update: crate::updater::pending_version(),
         },
@@ -357,23 +357,14 @@ fn title_label() -> String {
 }
 
 fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Error> {
-    let strings = get_tray_translations(&inputs.locale);
-
-    let secure_input_warning = if inputs.warning {
-        let label = if strings.secure_input_warning.is_empty() {
-            get_tray_translations("en").secure_input_warning
-        } else {
-            strings.secure_input_warning.clone()
-        };
-        Some(MenuItem::with_id(
+    let secure_input_warning = inputs.warning.then(|| {
+        MenuItem::with_id(
             "secure_input_warning",
-            &label,
+            t("tray.secureInputWarning"),
             true,
             None,
-        ))
-    } else {
-        None
-    };
+        )
+    });
 
     let (settings_accelerator, quit_accelerator) = ("Cmd+,", "Cmd+Q");
     let accelerator = |s: &str| Accelerator::from_str(s).ok();
@@ -382,23 +373,23 @@ fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Er
     let title_i = MenuItem::with_id("title", &title_label, false, None);
     let settings_i = MenuItem::with_id(
         "settings",
-        &strings.settings,
+        t("tray.settings"),
         true,
         accelerator(settings_accelerator),
     );
     let copy_last_transcript_i = MenuItem::with_id(
         "copy_last_transcript",
-        &strings.copy_last_transcript,
+        t("tray.copyLastTranscript"),
         true,
         None,
     );
-    let triage_i = MenuItem::with_id("triage", &strings.triage, true, None);
-    let quit_i = MenuItem::with_id("quit", &strings.quit, true, accelerator(quit_accelerator));
+    let triage_i = MenuItem::with_id("triage", t("tray.triage"), true, None);
+    let quit_i = MenuItem::with_id("quit", t("tray.quit"), true, accelerator(quit_accelerator));
     let separator = PredefinedMenuItem::separator;
 
     let annotate_at = if inputs.busy { 6 } else { 7 };
     let menu = if inputs.busy {
-        let cancel_i = MenuItem::with_id("cancel", &strings.cancel, true, None);
+        let cancel_i = MenuItem::with_id("cancel", t("tray.cancel"), true, None);
         Menu::with_items(&[
             &title_i,
             &separator(),
@@ -417,7 +408,7 @@ fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Er
             .iter()
             .find(|(id, _)| *id == inputs.selected_model)
             .map(|(_, name)| name.clone())
-            .unwrap_or_else(|| strings.model.clone());
+            .unwrap_or_else(|| t("tray.model").to_string());
 
         let model_submenu = Submenu::with_id("model_submenu", &submenu_label, true);
         for (id, name) in &inputs.downloaded_models {
@@ -442,20 +433,19 @@ fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Er
     };
 
     if inputs.updates_enabled {
-        let check_i =
-            MenuItem::with_id("check_for_updates", &strings.check_for_updates, true, None);
+        let check_i = MenuItem::with_id("check_for_updates", t("tray.checkForUpdates"), true, None);
         menu.insert(&check_i, annotate_at + 1)?;
     }
 
     {
-        let annotate = Submenu::with_id("annotate_submenu", &strings.annotate, true);
+        let annotate = Submenu::with_id("annotate_submenu", t("tray.annotate"), true);
         annotate.append_items(&[
-            &MenuItem::with_id("annotate_record", &strings.annotate_record, true, None),
-            &MenuItem::with_id("annotate_choose", &strings.annotate_choose, true, None),
+            &MenuItem::with_id("annotate_record", t("tray.annotateRecord"), true, None),
+            &MenuItem::with_id("annotate_choose", t("tray.annotateChoose"), true, None),
             &separator(),
             &MenuItem::with_id(
                 "annotate_open_latest",
-                &strings.annotate_open_latest,
+                t("tray.annotateOpenLatest"),
                 true,
                 None,
             ),
@@ -465,7 +455,7 @@ fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Er
     }
 
     if let Some(version) = &inputs.pending_update {
-        let label = strings.update_to.replace("{{version}}", version);
+        let label = t_with("tray.updateTo", &[("version", version)]);
         menu.insert(&MenuItem::with_id("install_update", &label, true, None), 2)?;
         menu.insert(&separator(), 3)?;
     }
@@ -658,7 +648,7 @@ mod tests {
             warning: false,
             selected_model: "small".to_string(),
             downloaded_models: vec![("small".to_string(), "Small".to_string())],
-            locale: "en".to_string(),
+            locale: "en",
             updates_enabled: true,
             pending_update: None,
         }

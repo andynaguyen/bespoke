@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "Gagal menghapus pintasan: {{error}}",
-          "restore": "Gagal memulihkan pintasan asli",
           "set": "Gagal mengatur pintasan: {{error}}",
-          "reset": "Gagal mengembalikan pintasan ke nilai awal",
-          "updateBinding": "Gagal memperbarui pintasan"
+          "restore": "Gagal memulihkan pintasan asli",
+          "reset": "Gagal mengembalikan pintasan ke nilai awal"
         },
         "pressKeysOrMouse": "Tekan tombol keyboard atau mouse..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Akselerasi transcribe.cpp",
           "description": "Akselerasi perangkat keras untuk model transcribe.cpp (keluarga Whisper). Otomatis menggunakan GPU melalui Metal jika tersedia."
-        },
-        "ort": {
-          "title": "Akselerasi ONNX",
-          "description": "Akselerasi perangkat keras untuk model ONNX (Parakeet, Canary, Moonshine, dll.). Model mungkin gagal mentranskripsikan."
         },
         "gpuDevice": {
           "auto": "Otomatis"
@@ -784,11 +779,6 @@
   },
   "errors": {
     "loadDirectory": "Kesalahan saat memuat direktori: {{error}}",
-    "micPermissionDeniedTitle": "Akses Mikrofon Ditolak",
-    "micPermissionDenied": {
-      "generic": "Akses mikrofon ditolak oleh sistem operasi. Berikan izin mikrofon di pengaturan sistem Anda.",
-      "macos": "Berikan akses mikrofon di System Settings → Privacy & Security → Microphone."
-    },
     "noInputDeviceTitle": "Mikrofon Tidak Ditemukan",
     "noInputDevice": "Tidak ada perangkat masukan audio yang terdeteksi. Hubungkan mikrofon atau headset lalu coba lagi.",
     "recordingFailed": "Gagal memulai perekaman: {{error}}",

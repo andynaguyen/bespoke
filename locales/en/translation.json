@@ -292,10 +292,9 @@
         },
         "errors": {
           "remove": "Failed to remove shortcut: {{error}}",
-          "restore": "Failed to restore original shortcut",
           "set": "Failed to set shortcut: {{error}}",
-          "reset": "Failed to reset shortcut to original value",
-          "updateBinding": "Failed to update binding"
+          "restore": "Failed to restore original shortcut",
+          "reset": "Failed to reset shortcut to original value"
         }
       },
       "language": {
@@ -410,10 +409,6 @@
         "transcribe": {
           "title": "transcribe.cpp Acceleration",
           "description": "Hardware acceleration for transcribe.cpp (Whisper-family) models. Auto uses the GPU through Metal when one is available."
-        },
-        "ort": {
-          "title": "ONNX Acceleration",
-          "description": "Hardware acceleration for ONNX models (Parakeet, Canary, Moonshine, etc.). Models may fail to transcribe."
         },
         "gpuDevice": {
           "auto": "Auto"
@@ -886,11 +881,6 @@
   },
   "errors": {
     "loadDirectory": "Error loading directory: {{error}}",
-    "micPermissionDeniedTitle": "Microphone Access Denied",
-    "micPermissionDenied": {
-      "generic": "Microphone access was denied by the operating system. Please grant microphone permission in your system settings.",
-      "macos": "Grant microphone access in System Settings → Privacy & Security → Microphone."
-    },
     "noInputDeviceTitle": "No Microphone Found",
     "noInputDevice": "No audio input device was detected. Please connect a microphone or headset and try again.",
     "recordingFailed": "Failed to start recording: {{error}}",

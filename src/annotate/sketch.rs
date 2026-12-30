@@ -343,7 +343,6 @@ pub fn marks_of(strokes: &[Stroke]) -> Vec<Mark> {
                 from: None,
                 to: None,
                 pin: first.pin,
-                on: group.iter().find_map(|&j| strokes[j].on.clone()),
                 strokes: group.clone(),
                 description: String::new(),
                 frame: None,
@@ -445,7 +444,7 @@ pub fn describe_mark(mark: &Mark) -> String {
     } else {
         String::new()
     };
-    let mut text = match mark.shape {
+    match mark.shape {
         Shape::Circle => format!("circled region {region}{many}"),
         Shape::Underline => format!(
             "underlined x {x0:.2}–{x1:.2} at y {:.2}{many}",
@@ -464,18 +463,6 @@ pub fn describe_mark(mark: &Mark) -> String {
         Shape::Pin => format!("pin {} at {}", mark.pin.unwrap_or(1), at([x0, y0])),
         Shape::Tap => format!("tapped {}{many}", at([(x0 + x1) / 2.0, (y0 + y1) / 2.0])),
         Shape::Mark => format!("marked region {region}{many}"),
-    };
-    if let Some(on) = &mark.on {
-        text.push_str(&format!(" over {}", quote_label(on)));
-    }
-    text
-}
-
-pub(crate) fn quote_label(label: &str) -> String {
-    if label.contains('“') || label.starts_with('<') {
-        label.to_owned()
-    } else {
-        format!("“{label}”")
     }
 }
 
@@ -504,7 +491,6 @@ pub fn settled_events(events: &[InteractionEvent]) -> Vec<InteractionEvent> {
                     x: x0,
                     y: y0,
                     button: b0,
-                    label: l0,
                     ..
                 },
                 InteractionEvent::Click {
@@ -512,23 +498,15 @@ pub fn settled_events(events: &[InteractionEvent]) -> Vec<InteractionEvent> {
                     x: x1,
                     y: y1,
                     button: b1,
-                    label: l1,
                     ..
                 },
-            ) => {
-                b0 == b1
-                    && l0 == l1
-                    && b.saturating_sub(*a) <= 650
-                    && (x1 - x0).hypot(y1 - y0) <= 0.03
+            ) => b0 == b1 && b.saturating_sub(*a) <= 650 && (x1 - x0).hypot(y1 - y0) <= 0.03,
+            (InteractionEvent::Scroll { t: a, .. }, InteractionEvent::Scroll { t: b, .. }) => {
+                b.saturating_sub(*a) < 1500
             }
-            (
-                InteractionEvent::Scroll { t: a, label: x, .. },
-                InteractionEvent::Scroll { t: b, label: y, .. },
-            ) => x == y && b.saturating_sub(*a) < 1500,
-            (
-                InteractionEvent::Point { t: a, label: x, .. },
-                InteractionEvent::Point { t: b, label: y, .. },
-            ) => x == y && b.saturating_sub(*a) < 1000,
+            (InteractionEvent::Point { t: a, .. }, InteractionEvent::Point { t: b, .. }) => {
+                b.saturating_sub(*a) < 1000
+            }
             _ => false,
         });
         if let Some(i) = prior {
@@ -579,57 +557,18 @@ pub(crate) fn direction(dx: f32, dy: f32, threshold: f32) -> String {
 
 pub fn describe_event(event: &InteractionEvent) -> String {
     match event {
-        InteractionEvent::Click {
-            x, y, label, role, ..
-        } => {
-            let role = role
-                .as_deref()
-                .filter(|r| !r.is_empty())
-                .map(|r| format!(" {r}"))
-                .unwrap_or_default();
-            match label.as_deref() {
-                Some(l) if !l.is_empty() => {
-                    format!("clicked{role} {} ({})", quote_label(l), at([*x, *y]))
-                }
-                _ => format!("clicked{role} ({})", at([*x, *y])),
-            }
-        }
-        InteractionEvent::Drag {
-            x0,
-            y0,
-            x1,
-            y1,
-            label,
-            ..
-        } => format!(
-            "dragged{} {} ({} → {})",
-            label
-                .as_ref()
-                .filter(|s| !s.is_empty())
-                .map(|s| format!(" {}", quote_label(s)))
-                .unwrap_or_default(),
+        InteractionEvent::Click { x, y, .. } => format!("clicked ({})", at([*x, *y])),
+        InteractionEvent::Drag { x0, y0, x1, y1, .. } => format!(
+            "dragged {} ({} → {})",
             direction(x1 - x0, y1 - y0, 0.04),
             at([*x0, *y0]),
             at([*x1, *y1])
         ),
-        InteractionEvent::Scroll { dx, dy, label, .. } => match label.as_deref() {
-            Some(l) if !l.is_empty() => format!("scrolled “{l}” {}", direction(*dx, *dy, 0.0)),
-            _ => format!("scrolled {}", direction(*dx, *dy, 0.0)),
-        },
-        InteractionEvent::Point { x, y, label, .. } => match label.as_deref() {
-            Some(l) if !l.is_empty() => format!("pointed at “{l}” ({})", at([*x, *y])),
-            _ => format!("pointed at ({})", at([*x, *y])),
-        },
+        InteractionEvent::Scroll { dx, dy, .. } => {
+            format!("scrolled {}", direction(*dx, *dy, 0.0))
+        }
+        InteractionEvent::Point { x, y, .. } => format!("pointed at ({})", at([*x, *y])),
         InteractionEvent::Key { shortcut, .. } => format!("pressed {shortcut}"),
-        InteractionEvent::AppChange {
-            app, window_title, ..
-        } => format!(
-            "switched to {app}{}",
-            window_title
-                .as_ref()
-                .map(|s| format!(" — “{s}”"))
-                .unwrap_or_default()
-        ),
     }
 }
 
@@ -928,31 +867,6 @@ pub fn smooth_ink_points(points: &[[f32; 2]]) -> Vec<([f32; 2], f32)> {
     curve
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct FreehandOptions {
-    pub size: f32,
-    pub thinning: f32,
-    pub smoothing: f32,
-    pub streamline: f32,
-    pub simulate_pressure: bool,
-    pub taper_start: bool,
-    pub taper_end: bool,
-}
-
-impl Default for FreehandOptions {
-    fn default() -> Self {
-        Self {
-            size: 16.0,
-            thinning: 0.5,
-            smoothing: 0.5,
-            streamline: 0.5,
-            simulate_pressure: true,
-            taper_start: false,
-            taper_end: false,
-        }
-    }
-}
-
 fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     [a[0] + b[0], a[1] + b[1]]
 }
@@ -1000,8 +914,8 @@ struct StrokePoint {
 /// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 /// WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 /// CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[f32; 2]> {
-    if !options.size.is_finite() || options.size <= 0.0 {
+pub fn freehand_outline(points: &[[f32; 2]], size: f32) -> Vec<[f32; 2]> {
+    if !size.is_finite() || size <= 0.0 {
         return Vec::new();
     }
     let mut input: Vec<_> = points
@@ -1013,11 +927,9 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
     if input.is_empty() {
         return Vec::new();
     }
-    let size = options.size;
-    let thinning = options.thinning.clamp(-1.0, 1.0);
-    let radius = |pressure: f32| size * (0.5 - thinning * (0.5 - pressure));
+    let radius = |pressure: f32| size * (0.5 - 0.5 * (0.5 - pressure));
     if input.len() == 1 {
-        let r = radius(0.25).max(0.01);
+        let r = radius(0.25);
         let center = input[0];
         let mut circle: Vec<_> = (0..32)
             .map(|i| {
@@ -1032,7 +944,6 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
         let (a, b) = (input[0], input[1]);
         input = (0..=4).map(|i| lerp(a, b, i as f32 / 4.0)).collect();
     }
-    let streamline = 0.15 + (1.0 - options.streamline.clamp(0.0, 1.0)) * 0.85;
     let mut samples = vec![StrokePoint {
         point: input[0],
         vector: [0.0; 2],
@@ -1046,7 +957,7 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
         let point = if i == input.len() - 1 {
             p
         } else {
-            lerp(prev, p, streamline)
+            lerp(prev, p, 0.15 + 0.5 * 0.85)
         };
         let d = distance(prev, point);
         if d <= f32::EPSILON {
@@ -1067,7 +978,7 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
         });
     }
     if samples.len() == 1 {
-        return freehand_outline(&[samples[0].point], options);
+        return freehand_outline(&[samples[0].point], size);
     }
     samples[0].vector = samples[1].vector;
     let simulate = |pressure: f32, d: f32| {
@@ -1075,17 +986,10 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
         (pressure + (1.0 - speed - pressure) * (speed * 0.275)).min(1.0)
     };
     let mut pressure = 0.25;
-    for (i, sample) in samples.iter().take(10).enumerate() {
-        let next = if options.simulate_pressure {
-            simulate(pressure, sample.distance)
-        } else if i == 0 {
-            0.25
-        } else {
-            0.5
-        };
-        pressure = (pressure + next) / 2.0;
+    for sample in samples.iter().take(10) {
+        pressure = (pressure + simulate(pressure, sample.distance)) / 2.0;
     }
-    let min_distance = (size * options.smoothing.clamp(0.0, 1.0)).powi(2);
+    let min_distance = (size * 0.5).powi(2);
     let mut left = Vec::new();
     let mut right = Vec::new();
     let mut prev_vector = samples[0].vector;
@@ -1093,32 +997,13 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
     let mut prev_right = prev_left;
     let mut sharp = false;
     let mut end_radius = radius(pressure);
-    let taper_length = size.max(length);
     for (i, sample) in samples.iter().enumerate() {
         let last = i == samples.len() - 1;
         if !last && length - sample.length < 3.0 {
             continue;
         }
-        let p = if options.simulate_pressure {
-            simulate(pressure, sample.distance)
-        } else if i == 0 {
-            0.25
-        } else {
-            0.5
-        };
-        let start_t = (sample.length / taper_length).min(1.0);
-        let end_t = ((length - sample.length) / taper_length).min(1.0);
-        let start = if options.taper_start {
-            start_t * (2.0 - start_t)
-        } else {
-            1.0
-        };
-        let end = if options.taper_end {
-            1.0 - (1.0 - end_t).powi(3)
-        } else {
-            1.0
-        };
-        let r = (radius(p) * start.min(end)).max(0.01);
+        let p = simulate(pressure, sample.distance);
+        let r = radius(p);
         end_radius = r;
         let next = samples.get(i + 1).unwrap_or(sample).vector;
         let turn = dot(sample.vector, next);
@@ -1158,25 +1043,19 @@ pub fn freehand_outline(points: &[[f32; 2]], options: &FreehandOptions) -> Vec<[
         prev_vector = sample.vector;
     }
     let end = samples.last().unwrap().point;
-    if options.taper_end {
-        left.push(end);
-    } else {
-        let cap = add(
-            end,
-            mul(
-                normal(mul(samples.last().unwrap().vector, -1.0)),
-                end_radius,
-            ),
-        );
-        for step in 1..14 {
-            left.push(rotate(cap, end, PI * step as f32 / 14.0));
-        }
+    let cap = add(
+        end,
+        mul(
+            normal(mul(samples.last().unwrap().vector, -1.0)),
+            end_radius,
+        ),
+    );
+    for step in 1..14 {
+        left.push(rotate(cap, end, PI * step as f32 / 14.0));
     }
     let start_right = right.first().copied();
     left.extend(right.into_iter().rev());
-    if options.taper_start {
-        left.push(samples[0].point);
-    } else if let Some(p) = start_right {
+    if let Some(p) = start_right {
         for step in 1..=13 {
             left.push(rotate(p, samples[0].point, PI * step as f32 / 13.0));
         }
@@ -1233,7 +1112,6 @@ mod tests {
             t1: t + 100,
             fw: 1000,
             fh: 1000,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -1633,15 +1511,14 @@ mod tests {
     }
 
     #[test]
-    fn descriptions_include_group_count_and_label() {
-        let mut strokes = vec![
+    fn descriptions_include_group_count() {
+        let strokes = vec![
             stroke(&[[0.1, 0.5], [0.8, 0.5]], 0),
             stroke(&[[0.2, 0.5], [0.7, 0.5]], 200),
         ];
-        strokes[1].on = Some("Header".into());
         assert_eq!(
             marks_of(&strokes)[0].description,
-            "underlined x 0.10–0.80 at y 0.50 (2 strokes) over “Header”"
+            "underlined x 0.10–0.80 at y 0.50 (2 strokes)"
         );
     }
 
@@ -1653,14 +1530,8 @@ mod tests {
             y: 0.5,
             dx: 0.0,
             dy,
-            label: Some("Transcript".into()),
         };
-        let point = |t| InteractionEvent::Point {
-            t,
-            x: 0.3,
-            y: 0.12,
-            label: Some("Header".into()),
-        };
+        let point = |t| InteractionEvent::Point { t, x: 0.3, y: 0.12 };
         let events = settled_events(&[
             scroll(0, 10.0),
             point(100),
@@ -1678,19 +1549,14 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(describe_event(&events[1]), "scrolled “Transcript” down");
-        assert_eq!(
-            describe_event(&events[0]),
-            "pointed at “Header” (x 0.30, y 0.12)"
-        );
+        assert_eq!(describe_event(&events[1]), "scrolled down");
+        assert_eq!(describe_event(&events[0]), "pointed at (x 0.30, y 0.12)");
 
         let click = |t, x, y| InteractionEvent::Click {
             t,
             x,
             y,
             button: Some("left".into()),
-            label: None,
-            role: None,
         };
         let coalesced = settled_events(&[
             click(1000, 0.42, 0.18),
@@ -1704,39 +1570,22 @@ mod tests {
     }
 
     #[test]
-    fn outline_is_closed_finite_and_has_caps_and_taper() {
-        let options = FreehandOptions {
-            size: 10.0,
-            thinning: 0.0,
-            streamline: 0.0,
-            ..Default::default()
-        };
-        assert!(freehand_outline(&[], &options).is_empty());
+    fn outline_is_closed_finite_and_has_caps() {
+        assert!(freehand_outline(&[], 10.0).is_empty());
         for points in [
             vec![[0.0, 0.0]],
             vec![[0.0, 0.0]; 4],
             vec![[0.0, 0.0], [100.0, 0.0]],
             vec![[0.0, 0.0], [50.0, 0.0], [1.0, 1.0]],
         ] {
-            let outline = freehand_outline(&points, &options);
+            let outline = freehand_outline(&points, 10.0);
             assert!(outline.len() > 10);
             assert_eq!(outline.first(), outline.last());
             assert!(outline.iter().flatten().all(|n| n.is_finite()));
         }
         let line = [[0.0, 0.0], [100.0, 0.0]];
-        let plain = freehand_outline(&line, &options);
-        let b = bounds(&plain);
-        assert!(b[0] < -4.0 && b[2] > 104.0 && b[1] <= -4.9 && b[3] >= 4.9);
-        let tapered = freehand_outline(
-            &line,
-            &FreehandOptions {
-                taper_start: true,
-                taper_end: true,
-                ..options
-            },
-        );
-        assert!(tapered[0][1].abs() < 0.1);
-        assert!(tapered.contains(&[100.0, 0.0]));
+        let b = bounds(&freehand_outline(&line, 10.0));
+        assert!(b[0] < -3.0 && b[2] > 102.0 && b[1] < -3.0 && b[3] > 3.0);
     }
 
     #[test]

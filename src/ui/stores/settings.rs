@@ -4,8 +4,6 @@ use std::pin::Pin;
 
 use gpui::{App, AppContext, Context, Entity, Global, SharedString};
 
-use crate::shortcut::BindingResponse;
-
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::commands::audio::{AudioDevice, CustomSounds};
 use crate::settings::{self, AppSettings};
@@ -278,12 +276,11 @@ impl SettingsStore {
                 }
             },
             async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || {
-                        crate::shortcut::change_binding(app, id, binding)
-                    })
-                    .await,
-                )
+                crate::runtime::spawn_blocking(move || {
+                    crate::shortcut::change_binding(app, id, binding)
+                })
+                .await
+                .map_err(|e| e.to_string())?
             },
             on_done,
             cx,
@@ -316,12 +313,11 @@ impl SettingsStore {
                 }
             },
             async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || {
-                        crate::shortcut::set_extra_binding(app, id, previous, binding)
-                    })
-                    .await,
-                )
+                crate::runtime::spawn_blocking(move || {
+                    crate::shortcut::set_extra_binding(app, id, previous, binding)
+                })
+                .await
+                .map_err(|e| e.to_string())?
             },
             on_done,
             cx,
@@ -349,12 +345,11 @@ impl SettingsStore {
                 }
             },
             async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || {
-                        crate::shortcut::remove_shortcut(app, id, binding)
-                    })
-                    .await,
-                )
+                crate::runtime::spawn_blocking(move || {
+                    crate::shortcut::remove_shortcut(app, id, binding)
+                })
+                .await
+                .map_err(|e| e.to_string())?
             },
             on_done,
             cx,
@@ -368,10 +363,9 @@ impl SettingsStore {
             &key,
             |_| {},
             async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || crate::shortcut::reset_binding(app, id))
-                        .await,
-                )
+                crate::runtime::spawn_blocking(move || crate::shortcut::reset_binding(app, id))
+                    .await
+                    .map_err(|e| e.to_string())?
             },
             cx,
         );
@@ -398,19 +392,6 @@ impl SettingsStore {
             });
         })
         .detach();
-    }
-}
-
-fn binding_outcome(
-    result: Result<Result<BindingResponse, String>, tokio::task::JoinError>,
-) -> Result<(), String> {
-    let response = result.map_err(|e| e.to_string())??;
-    if response.success {
-        Ok(())
-    } else {
-        Err(response.error.unwrap_or_else(|| {
-            crate::i18n::t("settings.general.shortcut.errors.updateBinding").to_string()
-        }))
     }
 }
 

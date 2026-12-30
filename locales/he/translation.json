@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "הסרת הקיצור נכשלה: {{error}}",
-          "restore": "שחזור קיצור הדרך המקורי נכשל",
           "set": "הגדרת קיצור הדרך נכשלה: {{error}}",
-          "reset": "איפוס קיצור הדרך לערך המקורי נכשל",
-          "updateBinding": "עדכון קיצור הדרך נכשל"
+          "restore": "שחזור קיצור הדרך המקורי נכשל",
+          "reset": "איפוס קיצור הדרך לערך המקורי נכשל"
         },
         "pressKeysOrMouse": "לחץ על מקשים או על לחצן עכבר..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "האצת Whisper",
           "description": "האצת חומרה למודלי transcribe.cpp (משפחת Whisper). מצב אוטומטי משתמש ב-GPU דרך Metal כשהוא זמין."
-        },
-        "ort": {
-          "title": "האצת ONNX",
-          "description": "האצת חומרה למודלי ONNX (Parakeet, Canary, Moonshine ועוד). ייתכן שמודלים ייכשלו בתמלול."
         },
         "gpuDevice": {
           "auto": "אוטומטי"
@@ -785,11 +780,6 @@
   },
   "errors": {
     "loadDirectory": "שגיאה בטעינת תיקייה: {{error}}",
-    "micPermissionDeniedTitle": "הגישה למיקרופון נדחתה",
-    "micPermissionDenied": {
-      "generic": "מערכת ההפעלה חסמה את הגישה למיקרופון. תן הרשאת מיקרופון בהגדרות המערכת.",
-      "macos": "תן גישה למיקרופון ב-System Settings > Privacy & Security > Microphone."
-    },
     "noInputDeviceTitle": "לא נמצא מיקרופון",
     "noInputDevice": "לא זוהה התקן קלט שמע. חבר מיקרופון או אוזנייה ונסה שוב.",
     "recordingFailed": "הפעלת ההקלטה נכשלה: {{error}}",

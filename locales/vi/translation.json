@@ -208,10 +208,9 @@
         },
         "errors": {
           "remove": "Không thể xóa phím tắt: {{error}}",
-          "restore": "Không thể khôi phục phím tắt gốc",
           "set": "Không thể đặt phím tắt: {{error}}",
-          "reset": "Không thể đặt lại phím tắt về giá trị gốc",
-          "updateBinding": "Không thể cập nhật phím tắt"
+          "restore": "Không thể khôi phục phím tắt gốc",
+          "reset": "Không thể đặt lại phím tắt về giá trị gốc"
         },
         "pressKeysOrMouse": "Nhấn phím hoặc nút chuột..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "Tăng tốc Whisper",
           "description": "Tăng tốc phần cứng cho các mô hình transcribe.cpp (họ Whisper). Chế độ tự động dùng GPU qua Metal nếu có."
-        },
-        "ort": {
-          "title": "Tăng tốc ONNX",
-          "description": "Tăng tốc phần cứng cho các mô hình ONNX (Parakeet, Canary, Moonshine, v.v.). Các mô hình có thể không chuyển đổi giọng nói được."
         },
         "gpuDevice": {
           "auto": "Tự động"
@@ -781,11 +776,6 @@
   },
   "errors": {
     "loadDirectory": "Lỗi khi tải thư mục: {{error}}",
-    "micPermissionDeniedTitle": "Quyền truy cập micrô bị từ chối",
-    "micPermissionDenied": {
-      "generic": "Quyền truy cập micrô đã bị hệ điều hành từ chối. Vui lòng cấp quyền micrô trong cài đặt hệ thống.",
-      "macos": "Cấp quyền truy cập micrô trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Micrô."
-    },
     "noInputDeviceTitle": "Không tìm thấy micrô",
     "noInputDevice": "Không phát hiện thiết bị đầu vào âm thanh nào. Vui lòng kết nối micrô hoặc tai nghe và thử lại.",
     "recordingFailed": "Không thể bắt đầu ghi âm: {{error}}",

@@ -24,7 +24,6 @@ mod logging;
 mod managers;
 mod overlay;
 mod paste_tx;
-pub mod portable;
 mod runtime;
 mod secure_input;
 mod settings;
@@ -36,7 +35,6 @@ mod system_clipboard;
 mod system_output;
 mod transcription_coordinator;
 mod tray;
-mod tray_i18n;
 mod triage;
 mod try_it;
 mod ui;
@@ -71,13 +69,7 @@ fn main() {
         unsafe { std::env::set_var("GGML_METAL_NO_RESIDENCY", "1") };
     }
 
-    portable::init();
-
-    let migration_notes = if portable::is_portable() {
-        Vec::new()
-    } else {
-        app_handle::migrate_legacy_dirs()
-    };
+    let migration_notes = app_handle::migrate_legacy_dirs();
 
     let headless_mode = cli_args.transcribe_file.is_some()
         || cli_args.list_devices
@@ -85,7 +77,7 @@ fn main() {
         || cli_args.triage;
 
     let (app, ui_messages) = AppHandle::new();
-    match portable::app_log_dir(&app) {
+    match app.path().app_log_dir() {
         Ok(log_dir) => logging::init(log_dir, headless_mode),
         Err(e) => eprintln!("No log directory: {e}"),
     }

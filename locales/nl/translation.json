@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "Sneltoets verwijderen mislukt: {{error}}",
-          "restore": "Herstellen van originele sneltoets mislukt",
           "set": "Instellen van sneltoets mislukt: {{error}}",
-          "reset": "Sneltoets terugzetten naar standaardwaarde mislukt",
-          "updateBinding": "Bijwerken van sneltoets mislukt"
+          "restore": "Herstellen van originele sneltoets mislukt",
+          "reset": "Sneltoets terugzetten naar standaardwaarde mislukt"
         },
         "pressKeysOrMouse": "Druk op toetsen of een muisknop..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "transcribe.cpp-versnelling",
           "description": "Hardwareversnelling voor transcribe.cpp-modellen (Whisper-familie). 'Automatisch' gebruikt de GPU via Metal als die beschikbaar is."
-        },
-        "ort": {
-          "title": "ONNX-versnelling",
-          "description": "Hardwareversnelling voor ONNX-modellen (Parakeet, Canary, Moonshine, etc.). Modellen kunnen falen bij het transcriberen."
         },
         "gpuDevice": {
           "auto": "Automatisch"
@@ -785,11 +780,6 @@
   },
   "errors": {
     "loadDirectory": "Fout bij laden van map: {{error}}",
-    "micPermissionDeniedTitle": "Microfoontoegang geweigerd",
-    "micPermissionDenied": {
-      "generic": "Microfoontoegang is geweigerd door het besturingssysteem. Verleen microfoonmachtiging in je systeeminstellingen.",
-      "macos": "Verleen microfoontoegang via Systeeminstellingen → Privacy & Beveiliging → Microfoon."
-    },
     "noInputDeviceTitle": "Geen microfoon gevonden",
     "noInputDevice": "Er is geen audio-invoerapparaat gedetecteerd. Sluit een microfoon of headset aan en probeer het opnieuw.",
     "recordingFailed": "Opname starten mislukt: {{error}}",

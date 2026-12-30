@@ -8,7 +8,6 @@ use gpui::{
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
 use crate::i18n::t_with;
-use crate::shortcut;
 use crate::ui::components::{Dialog, RowDirection, Typography};
 use crate::ui::shell::{close_dialog, open_dialog};
 use crate::ui::stores::SettingsStore;
@@ -144,13 +143,9 @@ impl Render for WhatsNewModal {
         let on_close = move |window: &mut Window, cx: &mut App| {
             if mark_seen {
                 let seen = version.clone();
-                let stored = seen.clone();
-                super::pages::rows::set(
-                    cx,
-                    "whats_new_last_seen_version",
-                    move |s| s.whats_new_last_seen_version = stored,
-                    move |app| shortcut::change_whats_new_last_seen_version_setting(app, seen),
-                );
+                super::pages::rows::save(cx, "whats_new_last_seen_version", move |s| {
+                    s.whats_new_last_seen_version = seen
+                });
             }
             close_dialog(window, cx);
         };

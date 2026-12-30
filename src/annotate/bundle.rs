@@ -83,7 +83,7 @@ pub struct PreparedVisuals {
 pub fn prepare_visuals(
     selected: Vec<(model::Keyframe, RgbaFrame)>,
     baseline: Option<&RgbaFrame>,
-    crop_settings: Option<&autocrop::Settings>,
+    crop: bool,
     target: &TargetInfo,
     duration_ms: u64,
     strokes: &[Stroke],
@@ -97,7 +97,7 @@ pub fn prepare_visuals(
     let (mut annotated_frames, mut cropped) = autocrop::annotate_and_crop(
         selected,
         baseline,
-        crop_settings,
+        crop,
         target,
         duration_ms,
         strokes,
@@ -171,7 +171,7 @@ pub fn prepare_visuals(
 pub struct SourceExtras {
     pub activity: windows::ActivityLog,
     pub video_offset_ms: u64,
-    pub autocrop: Option<Option<autocrop::Settings>>,
+    pub autocrop: Option<bool>,
     pub full_frames: Option<FullFrames>,
     pub prepared: Option<PreparedVisuals>,
     pub timings: StageTimings,
@@ -298,9 +298,7 @@ pub fn finalize_capture_bundle(
         "No screenshot of the recording succeeded, so there is nothing to show"
     );
     let has_wav = wav_path.exists();
-    let crop_settings = (target.mode == CaptureMode::Display)
-        .then(autocrop::Settings::configured)
-        .flatten();
+    let crop = target.mode == CaptureMode::Display && autocrop::enabled();
     let ((transcript, transcribe_ms), (predecoded, prepared)) = std::thread::scope(|scope| {
         let transcribe_handle = scope.spawn(|| {
             let t0 = std::time::Instant::now();
@@ -339,7 +337,7 @@ pub fn finalize_capture_bundle(
                 let vis = prepare_visuals(
                     merged,
                     frames.first(),
-                    crop_settings.as_ref(),
+                    crop,
                     &target,
                     duration_ms,
                     &strokes,
@@ -370,7 +368,7 @@ pub fn finalize_capture_bundle(
         SourceExtras {
             activity,
             video_offset_ms,
-            autocrop: Some(crop_settings),
+            autocrop: Some(crop),
             full_frames: video_path
                 .map(|movie| movie_keyframes_with_cache(movie, video_offset_ms, predecoded)),
             prepared,
@@ -537,15 +535,13 @@ pub fn build_bundle_from_parts(
     };
     let selected_at = std::time::Instant::now();
 
-    let crop_settings = match extras.autocrop {
-        Some(settings) => settings,
-        None if target.mode == CaptureMode::Display => autocrop::Settings::configured(),
-        None => None,
-    };
+    let crop = extras
+        .autocrop
+        .unwrap_or_else(|| target.mode == CaptureMode::Display && autocrop::enabled());
     let (mut annotated_frames, mut cropped) = autocrop::annotate_and_crop(
         selected,
         baseline.as_ref(),
-        crop_settings.as_ref(),
+        crop,
         &target,
         duration_ms,
         &strokes,
@@ -648,12 +644,10 @@ pub fn build_bundle_from_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::annotate::model::{SCALE, TargetFrame, TranscriptSegment, WordTiming};
-    use crate::annotate::render::render_synthetic_demo_frame;
+    use crate::annotate::model::TargetFrame;
 
-    fn generate_demo_bundle(bundle_dir: PathBuf) -> Result<(PathBuf, CaptureBundle, String)> {
-        let (fw, fh) = (1280_u32, 800_u32);
-        let target = TargetInfo {
+    fn target() -> TargetInfo {
+        TargetInfo {
             mode: CaptureMode::Window,
             app: Some("OpenCode".into()),
             bundle_id: Some("ai.opencode.desktop".into()),
@@ -663,171 +657,39 @@ mod tests {
             frame: TargetFrame {
                 x: 100.0,
                 y: 60.0,
-                width: f64::from(fw),
-                height: f64::from(fh),
+                width: 1280.0,
+                height: 800.0,
                 scale: 2.0,
             },
-        };
-
-        let frames = vec![
-            render_synthetic_demo_frame(fw, fh, 400, 0),
-            render_synthetic_demo_frame(fw, fh, 1_500, 1),
-            render_synthetic_demo_frame(fw, fh, 3_600, 1),
-            render_synthetic_demo_frame(fw, fh, 6_400, 2),
-            render_synthetic_demo_frame(fw, fh, 9_200, 2),
-        ];
-
-        let mut circle_pts = Vec::new();
-        for i in 0..=36 {
-            let angle = (i as f32 / 36.0) * std::f32::consts::TAU;
-            let x = ((0.52 + 0.13 * angle.cos()) * SCALE as f32).round() as i32;
-            let y = ((0.15 + 0.055 * angle.sin()) * SCALE as f32).round() as i32;
-            circle_pts.extend_from_slice(&[x, y, i * 18]);
         }
-        let circle_stroke = Stroke {
-            t0: 2_900,
-            t1: 2_900 + 36 * 18,
-            fw,
-            fh,
-            on: Some("Band header".into()),
-            pin: None,
-            laser: false,
-            shift_released_at: None,
-            pts: circle_pts,
-        };
-
-        let mut shaft_pts = Vec::new();
-        for i in 0..=12 {
-            let t = i as f32 / 12.0;
-            let x = ((0.22 + (0.44 - 0.22) * t) * SCALE as f32).round() as i32;
-            let y = ((0.48 + (0.36 - 0.48) * t) * SCALE as f32).round() as i32;
-            shaft_pts.extend_from_slice(&[x, y, i * 16]);
-        }
-        let arrow_shaft = Stroke {
-            t0: 5_800,
-            t1: 5_800 + 12 * 16,
-            fw,
-            fh,
-            on: Some("Used 12 tools".into()),
-            pin: None,
-            laser: false,
-            shift_released_at: None,
-            pts: shaft_pts,
-        };
-        let arrow_head = Stroke {
-            t0: 6_100,
-            t1: 6_160,
-            fw,
-            fh,
-            on: Some("Used 12 tools".into()),
-            pin: None,
-            laser: false,
-            shift_released_at: None,
-            pts: vec![
-                (0.41 * SCALE as f32) as i32,
-                (0.35 * SCALE as f32) as i32,
-                0,
-                (0.44 * SCALE as f32) as i32,
-                (0.36 * SCALE as f32) as i32,
-                30,
-                (0.42 * SCALE as f32) as i32,
-                (0.40 * SCALE as f32) as i32,
-                60,
-            ],
-        };
-
-        let pin_stroke = Stroke {
-            t0: 8_900,
-            t1: 8_900,
-            fw,
-            fh,
-            on: Some("Send button".into()),
-            pin: Some(1),
-            laser: false,
-            shift_released_at: None,
-            pts: vec![
-                (0.88 * SCALE as f32) as i32,
-                (0.88 * SCALE as f32) as i32,
-                0,
-            ],
-        };
-
-        let strokes = vec![circle_stroke, arrow_shaft, arrow_head, pin_stroke];
-        let events = vec![
-            InteractionEvent::Click {
-                t: 1_250,
-                x: 0.46,
-                y: 0.36,
-                button: Some("left".into()),
-                label: Some("Used 12 tools".into()),
-                role: Some("button".into()),
-            },
-            InteractionEvent::Scroll {
-                t: 4_800,
-                x: 0.55,
-                y: 0.55,
-                dx: 0.0,
-                dy: -240.0,
-                label: Some("Transcript".into()),
-            },
-        ];
-
-        let transcript = TranscriptData {
-            source: "speech-analyzer".into(),
-            model: Some("SpeechTranscriber en_US".into()),
-            text: "When I click Used 12 tools this band header jumps down by four pixels, and the row spacing under the card feels too tight.".into(),
-            segments: vec![
-                TranscriptSegment {
-                    t0: 600,
-                    t1: 4_100,
-                    text: "When I click Used 12 tools this band header jumps down by four pixels,".into(),
-                },
-                TranscriptSegment {
-                    t0: 5_400,
-                    t1: 9_400,
-                    text: "and the row spacing under the card feels too tight.".into(),
-                },
-            ],
-            words: vec![
-                WordTiming { t0: 600, t1: 850, text: "When".into() },
-                WordTiming { t0: 850, t1: 980, text: "I".into() },
-                WordTiming { t0: 980, t1: 1_320, text: "click".into() },
-                WordTiming { t0: 1_320, t1: 1_650, text: "Used".into() },
-                WordTiming { t0: 1_650, t1: 1_900, text: "12".into() },
-                WordTiming { t0: 1_900, t1: 2_300, text: "tools".into() },
-                WordTiming { t0: 2_450, t1: 2_700, text: "this".into() },
-                WordTiming { t0: 2_700, t1: 3_050, text: "band".into() },
-                WordTiming { t0: 3_050, t1: 3_400, text: "header".into() },
-                WordTiming { t0: 3_400, t1: 3_700, text: "jumps".into() },
-                WordTiming { t0: 3_700, t1: 3_900, text: "down".into() },
-                WordTiming { t0: 3_900, t1: 4_100, text: "by four pixels,".into() },
-                WordTiming { t0: 5_400, t1: 5_800, text: "and the".into() },
-                WordTiming { t0: 5_800, t1: 6_300, text: "row spacing".into() },
-                WordTiming { t0: 6_300, t1: 7_200, text: "under the card".into() },
-                WordTiming { t0: 7_800, t1: 9_400, text: "feels too tight.".into() },
-            ],
-            estimated: false,
-            missing: None,
-        };
-
-        build_bundle_from_parts(
-            &bundle_dir,
-            target,
-            9_800,
-            frames,
-            strokes,
-            events,
-            transcript,
-            None,
-            Some("Header inset shifts on expand".into()),
-            SourceExtras::default(),
-        )
     }
 
     #[test]
     fn artifact_failures_do_not_publish_a_manifest() {
         let root = std::env::temp_dir().join(make_bundle_id());
-        let (_, mut bundle, _) = generate_demo_bundle(root.join("demo.scrawl")).unwrap();
+        let stroke = Stroke {
+            t0: 100,
+            t1: 200,
+            fw: 64,
+            fh: 64,
+            pin: None,
+            laser: false,
+            shift_released_at: None,
+            pts: vec![2_000, 2_000, 0, 6_000, 6_000, 100],
+        };
+        let (_, mut bundle, _) = build_bundle_from_parts(
+            &root.join("demo.scrawl"),
+            target(),
+            1_000,
+            vec![RgbaFrame::new(0, 64, 64, vec![20; 64 * 64 * 4])],
+            vec![stroke],
+            Vec::new(),
+            TranscriptData::default(),
+            None,
+            None,
+            SourceExtras::default(),
+        )
+        .unwrap();
         let frame = RgbaFrame::new(0, 1, 1, vec![20, 30, 40, 255]);
         let mut key = bundle.keyframes[0].clone();
         key.file = "frames/missing/frame.png".into();
@@ -861,21 +723,6 @@ mod tests {
     fn a_recording_with_no_frames_is_not_a_capture() {
         let dir = tempfile::tempdir().unwrap();
         let bundle_dir = dir.path().join("empty.scrawl");
-        let target = TargetInfo {
-            mode: CaptureMode::Window,
-            app: Some("OpenCode".into()),
-            bundle_id: Some("ai.opencode.desktop".into()),
-            window_title: Some("session/tool-running — OpenCode".into()),
-            window_id: Some(4210),
-            display_id: 1,
-            frame: TargetFrame {
-                x: 100.0,
-                y: 60.0,
-                width: 1280.0,
-                height: 800.0,
-                scale: 2.0,
-            },
-        };
         let recording = capture::ScreenRecording {
             frames: Vec::new(),
             video: None,
@@ -885,7 +732,7 @@ mod tests {
         };
         let result = finalize_capture_bundle(
             &bundle_dir,
-            target,
+            target(),
             recording,
             Vec::new(),
             Vec::new(),

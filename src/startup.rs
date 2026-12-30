@@ -12,8 +12,8 @@ use crate::managers::transcription::TranscriptionManager;
 use crate::settings::{self, get_settings};
 use crate::single_instance;
 use crate::{
-    FILE_LOG_LEVEL, LOG_STREAMING, TranscriptionCoordinator, autostart, managers, overlay,
-    secure_input, shortcut, signal_handle, tray, ui, updater, utils, voice_submit,
+    FILE_LOG_LEVEL, LOG_STREAMING, TranscriptionCoordinator, autostart, overlay, secure_input,
+    shortcut, signal_handle, tray, ui, updater, utils, voice_submit,
 };
 
 pub fn run(
@@ -124,8 +124,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     ));
     let history_manager =
         Arc::new(HistoryManager::new(app_handle).expect("Failed to initialize history manager"));
-
-    managers::transcription::apply_accelerator_settings(app_handle);
 
     app_handle.manage(recording_manager);
     app_handle.manage(model_manager);

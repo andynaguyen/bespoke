@@ -190,10 +190,9 @@
         },
         "errors": {
           "remove": "Genvejen kunne ikke fjernes: {{error}}",
-          "restore": "Kunne ikke gendanne den oprindelige genvej",
           "set": "Kunne ikke indstille genvej: {{error}}",
-          "reset": "Kunne ikke nulstille genvej til oprindelig indstilling",
-          "updateBinding": "Kunne ikke opdatere genvej"
+          "restore": "Kunne ikke gendanne den oprindelige genvej",
+          "reset": "Kunne ikke nulstille genvej til oprindelig indstilling"
         },
         "pressKeysOrMouse": "Tryk på taster eller en museknap..."
       },
@@ -309,10 +308,6 @@
         "transcribe": {
           "title": "transcribe.cpp-acceleration",
           "description": "Hardwareacceleration til transcribe.cpp-modeller (Whisper-familien). Auto bruger GPU'en via Metal, når der er en tilgængelig."
-        },
-        "ort": {
-          "title": "ONNX-acceleration",
-          "description": "Hardwareacceleration til ONNX-modeller (Parakeet, Canary, Moonshine osv.). Modeller kan fejle under transskription."
         },
         "gpuDevice": {
           "auto": "Automatisk"
@@ -785,11 +780,6 @@
   },
   "errors": {
     "loadDirectory": "Fejl ved indlæsning af mappe: {{error}}",
-    "micPermissionDeniedTitle": "Mikrofonadgang nægtet",
-    "micPermissionDenied": {
-      "generic": "Mikrofonadgang blev nægtet af operativsystemet. Giv venligst mikrofontilladelse i dine systemindstillinger.",
-      "macos": "Giv mikrofonadgang under Systemindstillinger → Privatliv og sikkerhed → Mikrofon."
-    },
     "noInputDeviceTitle": "Ingen mikrofon fundet",
     "noInputDevice": "Ingen lydinputenhed blev registreret. Tilslut en mikrofon eller et headset, og prøv igen.",
     "recordingFailed": "Kunne ikke starte optagelse: {{error}}",

@@ -10,7 +10,7 @@ use gpui::{
 use gpui_component::scroll::ScrollableElement;
 
 use crate::app_handle::{AppEvent, AppHandle};
-use crate::i18n::{t, t_or, t_with};
+use crate::i18n::{t, t_with};
 use crate::managers::transcription::ModelStateEvent;
 use crate::settings::TourProgress;
 use crate::ui::components::{KeyboardFocus, RowDirection};
@@ -436,11 +436,6 @@ impl MainWindow {
                 let error_type = event.payload.get("error_type").and_then(|v| v.as_str());
                 let detail = event.payload.get("detail").and_then(|v| v.as_str());
                 match error_type {
-                    Some("microphone_permission_denied") => {
-                        let generic = t("errors.micPermissionDenied.generic");
-                        let description = t_or("errors.micPermissionDenied.macos", &generic);
-                        toast::error_with(t("errors.micPermissionDeniedTitle"), description, cx);
-                    }
                     Some("no_input_device") => toast::error_with(
                         t("errors.noInputDeviceTitle"),
                         t("errors.noInputDevice"),

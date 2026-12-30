@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::App;
 
-use crate::annotate::capture::{ShortcutConfig, ShortcutKind, Shortcuts};
+use crate::annotate::capture::{ShortcutConfig, Shortcuts};
 use crate::annotate::handoff::Finished;
 use crate::annotate::permissions::Permission;
 use crate::app_handle::AppHandle;
@@ -73,13 +73,14 @@ pub fn is_annotate_binding(id: &str) -> bool {
 }
 
 pub fn data_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
-    crate::portable::app_data_dir(app)
+    app.path()
+        .app_data_dir()
         .ok()
         .map(|dir| dir.join("annotate"))
 }
 
 pub fn start(app: &AppHandle, cx: &mut App) {
-    if data_dir(app).is_none() || crate::portable::app_log_dir(app).is_err() {
+    if data_dir(app).is_none() || app.path().app_log_dir().is_err() {
         log::error!("Annotate is off: no data or log directory");
         return;
     }
@@ -167,12 +168,12 @@ fn capture_usage(capture: Finished) -> CaptureUsage {
 pub fn handle_shortcut(binding_id: &str, is_pressed: bool) {
     if binding_id == PASTE_BINDING {
         if is_pressed {
-            crate::annotate::capture::press(ShortcutKind::Paste);
+            crate::annotate::capture::press_paste();
         }
         return;
     }
     if is_pressed {
-        crate::annotate::capture::press(ShortcutKind::Record);
+        crate::annotate::capture::press_record();
     } else {
         crate::annotate::capture::record_released();
     }
@@ -229,15 +230,11 @@ fn shortcuts(settings: &AppSettings) -> Shortcuts {
             label: crate::ui::keyboard::key_labels(key).concat(),
         })
     };
-    let config = |id: &str, kind: ShortcutKind| {
-        settings
-            .bindings
-            .get(id)
-            .map_or_else(|| kind.default_config(), |b| combo(&b.current_binding))
-    };
-    let record_extra = settings
-        .bindings
-        .get(RECORD_BINDING)
+    let binding = settings.bindings.get(RECORD_BINDING);
+    let record = binding.map_or_else(ShortcutConfig::default_record, |b| {
+        combo(&b.current_binding)
+    });
+    let record_extra = binding
         .map(|binding| {
             binding
                 .extra_bindings
@@ -254,9 +251,8 @@ fn shortcuts(settings: &AppSettings) -> Shortcuts {
         },
     );
     Shortcuts {
-        record: config(RECORD_BINDING, ShortcutKind::Record),
+        record,
         record_extra,
-        paste: config(PASTE_BINDING, ShortcutKind::Paste),
         cancel,
     }
 }

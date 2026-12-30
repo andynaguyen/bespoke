@@ -1917,7 +1917,7 @@ pub fn activity(cx: &App) -> Activity {
     }
 }
 
-/// Starts Annotate in Bespoke's app, with the record, paste and cancel combos the key tap matches
+/// Starts Annotate in Bespoke's app, with the record and cancel combos the key tap matches
 /// first.
 pub fn start(shortcuts: Shortcuts, cx: &mut App) {
     annotate_log(format!("start pid={}", std::process::id()));
