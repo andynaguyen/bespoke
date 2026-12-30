@@ -714,7 +714,7 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     let sample_count = samples.len();
                     let file_name = format!("bespoke-{}.wav", chrono::Utc::now().timestamp());
-                    let wav_path = hm.recordings_dir().join(&file_name);
+                    let wav_path = hm.get_audio_file_path(&file_name);
                     let wav_path_for_verify = wav_path.clone();
                     let wav_handle = (!to_try_it).then(|| {
                         let samples_for_wav = samples.clone();
