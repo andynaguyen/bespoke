@@ -1,4 +1,6 @@
-//! the keys are up (`Gate`). A Screen Recording grant may only reach a running app after it
+//! What a capture needs from macOS. Screen Recording, Microphone and Accessibility are required.
+//! Until they're on, the shortcut starts nothing, and Settings > System opens once the keys are up
+//! (`Gate`). A Screen Recording grant may only reach a running app after it
 //! relaunches, so it counts once a fresh helper says it's granted and this process can capture.
 
 use std::collections::BTreeMap;

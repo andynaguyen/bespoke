@@ -22,11 +22,8 @@
     "dictate": "Diktování",
     "dictionary": "Slovník",
     "annotate": "Anotace",
-    "mcp": "MCP",
     "update": {
-      "available": "Dostupná aktualizace",
-      "version": "Verze {{version}}",
-      "button": "Aktualizovat"
+      "available": "Dostupná aktualizace"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Rychlý a poměrně přesný."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Dobrá přesnost, střední rychlost"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Vyvážená přesnost a rychlost."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Dobrá přesnost, ale pomalý."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Pouze angličtina. Nejlepší model pro anglicky mluvící."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Rychlý a přesný"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Velmi rychlý, pouze angličtina. Dobře zvládá přízvuky."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultrarychlý, pouze angličtina"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Rychlý, pouze angličtina. Dobrý poměr rychlosti a přesnosti."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Pouze angličtina. Vysoká kvalita."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Optimalizováno pro tchajwanskou mandarínštinu. Podpora přepínání jazyků."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Velmi rychlý. Čínština, angličtina, japonština, korejština, kantonština."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Rozpoznávání ruské řeči. Rychlé a přesné."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Velmi rychlý. Angličtina, němčina, španělština, francouzština. Podporuje překlad."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Přesný vícejazyčný. 25 evropských jazyků. Podporuje překlad."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Velký, pomalejší, ale velmi přesný vícejazyčný model."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Součást macOS. Běží na tomto Macu s modelem řeči od Applu."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Zrušit",
     "legacy": "Zastaralé",
     "errors": {
-      "rescan": "Nepodařilo se znovu prohledat modely",
       "delete": "Nepodařilo se smazat model"
     },
     "builtIn": "Součást macOS"
@@ -265,8 +244,7 @@
       "outputDevice": {
         "title": "Výstupní zařízení",
         "description": "Vyberte preferované výstupní zařízení pro zvuky odezvy.",
-        "placeholder": "Vyberte výstupní zařízení...",
-        "loading": "Načítání..."
+        "placeholder": "Vyberte výstupní zařízení..."
       },
       "volume": {
         "title": "Hlasitost",
@@ -394,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Backend detekce hlasu",
-        "description": "Vyberte detektor používaný k filtrování ticha. Earshot je experimentální; pokud je řeč ořezávána nebo zůstává šum, přepněte zpět na Silero.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Vyberte detektor používaný k filtrování ticha. Earshot je experimentální; pokud je řeč ořezávána nebo zůstává šum, přepněte zpět na Silero."
       },
       "fillerWordRemoval": {
         "title": "Odstranit výplňová slova",
@@ -434,8 +408,7 @@
         },
         "baseUrl": {
           "title": "Základní URL",
-          "description": "Základní URL API pro vybraného poskytovatele. Upravitelné je pouze u vlastního poskytovatele.",
-          "placeholder": "https://api.openai.com/v1"
+          "description": "Základní URL API pro vybraného poskytovatele. Upravitelné je pouze u vlastního poskytovatele."
         },
         "apiKey": {
           "title": "API klíč",
@@ -485,18 +458,14 @@
       "transcriptions": "Diktáty",
       "streak_one": "{{count}} den v řadě",
       "streak_few": "{{count}} dny v řadě",
-      "streak_many": "{{count}} dne v řadě",
       "streak_other": "{{count}} dní v řadě",
       "longestStreak_one": "Nejdelší série: {{count}} den",
       "longestStreak_few": "Nejdelší série: {{count}} dny",
-      "longestStreak_many": "Nejdelší série: {{count}} dne",
       "longestStreak_other": "Nejdelší série: {{count}} dní",
       "dayPopover": {
         "words": "Celkem slov",
         "appsUsed": "Použité aplikace",
-        "topApp": "Nejčastější aplikace",
-        "captures": "Záznamy",
-        "timeRecorded": "Nahraný čas"
+        "topApp": "Nejčastější aplikace"
       },
       "less": "Méně",
       "more": "Více",
@@ -559,8 +528,7 @@
       "transcript": "Přepis",
       "wordCount": "Slova",
       "duration": "Délka",
-      "postProcessed": "Následně zpracováno",
-      "copy": "Kopírovat"
+      "postProcessed": "Následně zpracováno"
     },
     "debug": {
       "logDirectory": {
@@ -785,8 +753,7 @@
     "modelLoadFailedUnknown": "neznámý model",
     "pasteFailedTitle": "Vložení textu se nezdařilo",
     "pasteFailed": "Text nebylo možné vložit do aktivní aplikace.",
-    "transcriptionFailedTitle": "Přepis selhal",
-    "unknown": "Neznámá chyba"
+    "transcriptionFailedTitle": "Přepis selhal"
   },
   "appLanguage": {
     "title": "Jazyk",
@@ -831,13 +798,10 @@
     "sendDescription": "Bespoke zapíše své logy a nastavení do složky a otevře agenta s připraveným promptem. Vy stisknete odeslat a agent se zeptá, co se pokazilo. Než cokoli změní nebo zveřejní, zeptá se vás.",
     "start": "Spustit diagnostiku",
     "cancel": "Zrušit",
-    "claude": "Claude",
     "claudeDescription": "Claude Code v aplikaci Claude",
     "claudeMissing": "Pro použití nainstalujte aplikaci Claude",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code v okně terminálu",
     "claudeCodeMissing": "Odešlete jeden prompt do claude v terminálu, tím zapnete jeho odkazy",
-    "codex": "Codex",
     "codexDescription": "ChatGPT v aplikaci Codex",
     "codexMissing": "Žádná aplikace na tomto Macu neotevírá odkazy Codex",
     "copy": "Kopírovat prompt",
@@ -873,8 +837,7 @@
       "title": "Záznamy",
       "size": "Záznamy zabírají {{size}}.",
       "measuring": "Měření…",
-      "openLatest": "Otevřít poslední",
-      "showInFinder": "Zobrazit ve Finderu"
+      "openLatest": "Otevřít poslední"
     },
     "permissions": {
       "granted": "Povoleno",
@@ -932,7 +895,6 @@
       "keyframes_other": "{{count}} klíčových snímků",
       "timeline": "Časová osa",
       "showInFinder": "Zobrazit ve Finderu",
-      "copy": "Kopírovat",
       "copied": "Zkopírováno",
       "copyFailed": "Záznam se nepodařilo zkopírovat",
       "exportVideo": "Exportovat video",
@@ -965,16 +927,13 @@
       "failed": "Server se nespustil: {{error}}",
       "options": {
         "off": "Vypnuto",
-        "local": "Tento Mac",
-        "tailnet": "Tailnet"
+        "local": "Tento Mac"
       }
     },
     "agents": {
       "title": "Přidat k agentovi",
       "local": "Zkopíruje nastavení s tokenem, proto ho uchovejte v soukromí. U počítače, ke kterému se připojujete přes SSH, přidejte také řádek SSH do jeho záznamu v ~/.ssh/config na tomto Macu.",
       "tailnet": "Zkopíruje nastavení s tokenem, proto ho uchovejte v soukromí. Funguje na tomto Macu a na každém počítači ve vašem tailnetu.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Řádek SSH"
     },
     "token": {

@@ -69,7 +69,7 @@ pub struct ModelInfo {
     pub supports_language_detection: bool,
 }
 
-const CHINESE_LANGUAGE_CODE: &str = "zh";
+pub(crate) const CHINESE_LANGUAGE_CODE: &str = "zh";
 
 pub(crate) fn recognition_language(language: &str) -> &str {
     match language {

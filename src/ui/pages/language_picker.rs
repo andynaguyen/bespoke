@@ -10,7 +10,7 @@ use crate::i18n::t;
 use crate::ui::components::{
     KeyboardFocus, RowDirection, TextField, Typography, bounds_tracker, icon,
 };
-use crate::ui::theme::{Alpha, palette, shadow_lg};
+use crate::ui::theme::{Alpha, palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PickerStyle {
@@ -261,7 +261,7 @@ impl LanguagePicker {
             .border_color(p.mid_gray.a(0.25))
             .when(setting, |el| el.rounded_sm())
             .when(!setting, |el| el.rounded_lg())
-            .shadow(shadow_lg())
+            .shadow_lg()
             .overflow_hidden()
             .text_color(p.text)
             .on_mouse_down_out(cx.listener(

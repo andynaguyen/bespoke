@@ -170,14 +170,14 @@ fn update_card(version: &str, cx: &App) -> impl IntoElement {
                 .text_color(p.mid_gray)
                 .min_w_0()
                 .truncate()
-                .child(t_with("sidebar.update.version", &[("version", &version)])),
+                .child(t_with("settings.updates.version", &[("version", &version)])),
         )
         .child(
             Button::new("sidebar-update")
                 .size(ButtonSize::Sm)
                 .w_full()
                 .on_click(|_, _, _| crate::updater::check_now())
-                .child(t("sidebar.update.button")),
+                .child(t("settings.updates.update")),
         )
 }
 

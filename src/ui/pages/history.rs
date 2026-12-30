@@ -450,7 +450,7 @@ impl HistoryPage {
             let copied = self.copied.contains(&(id, CopyKind::Pasted));
             Button::new(SharedString::from(format!("copy-{id}")))
                 .child(icon(if copied { "check" } else { "copy" }).size(px(13.)))
-                .child(t("settings.history.copy"))
+                .child(t("common.copy"))
                 .on_click(cx.listener(move |this, _, _, cx| this.copy(id, CopyKind::Pasted, cx)))
         } else {
             Button::new(SharedString::from(format!("retry-{id}")))
@@ -667,7 +667,7 @@ impl HistoryPage {
                                         Button::new(SharedString::from(format!("copy-raw-{id}")))
                                             .variant(ButtonVariant::Ghost)
                                             .size(ButtonSize::Sm)
-                                            .title(t("settings.history.copy"))
+                                            .title(t("common.copy"))
                                             .size_6()
                                             .px(px(0.))
                                             .pb(px(0.))

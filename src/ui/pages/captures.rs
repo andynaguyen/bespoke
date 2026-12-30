@@ -350,7 +350,7 @@ impl Captures {
                 .child(if self.copied {
                     t("annotate.library.copied")
                 } else {
-                    t("annotate.library.copy")
+                    t("common.copy")
                 })
                 .into_any_element(),
         ]

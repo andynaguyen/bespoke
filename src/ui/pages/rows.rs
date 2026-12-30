@@ -229,7 +229,6 @@ pub fn output_device(s: &AppSettings, disabled: bool, cx: &App) -> AnyElement {
             reset_id: "reset-output",
             title: "settings.sound.outputDevice.title",
             description: "settings.sound.outputDevice.description",
-            loading: "settings.sound.outputDevice.loading",
             placeholder: "settings.sound.outputDevice.placeholder",
             devices: &store.output_devices,
             selected: &s.selected_output_device,
@@ -254,7 +253,6 @@ pub fn clamshell_microphone(s: &AppSettings, cx: &App) -> AnyElement {
             reset_id: "reset-clamshell",
             title: "settings.debug.clamshellMicrophone.title",
             description: "settings.debug.clamshellMicrophone.description",
-            loading: "common.loading",
             placeholder: "settings.sound.microphone.placeholder",
             devices: &store.audio_devices,
             selected: &s.clamshell_microphone,
@@ -276,7 +274,6 @@ struct DeviceRow<'a> {
     reset_id: &'static str,
     title: &'static str,
     description: &'static str,
-    loading: &'static str,
     placeholder: &'static str,
     devices: &'a [String],
     selected: &'a Option<String>,
@@ -306,7 +303,7 @@ fn device_row(
                     Dropdown::new(row.id, device_options(row.devices))
                         .selected(Some(device_selected(row.selected)))
                         .placeholder(t(if loading {
-                            row.loading
+                            "common.loading"
                         } else {
                             row.placeholder
                         }))

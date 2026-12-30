@@ -32,11 +32,6 @@ fn capitalize_key(key: &str) -> String {
     if key == "fn" {
         return "fn".into();
     }
-    let is_function_key =
-        key.len() > 1 && key.starts_with('f') && key[1..].chars().all(|c| c.is_ascii_digit());
-    if is_function_key || key.chars().count() == 1 {
-        return key.to_uppercase();
-    }
     if let Some(label) = compound_label(key) {
         return label.into();
     }
@@ -99,9 +94,6 @@ fn key_label(part: &str) -> String {
 }
 
 pub fn format_key_combination(combination: &str) -> String {
-    if combination.is_empty() {
-        return String::new();
-    }
     combination
         .split('+')
         .map(format_key_part)
@@ -114,7 +106,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_like_keyboard_ts() {
+    fn formats_key_combinations() {
         assert_eq!(format_key_combination("scrolllock"), "Scroll Lock");
         assert_eq!(format_key_combination("ctrl+mouseleft"), "Ctrl + m1");
         assert_eq!(

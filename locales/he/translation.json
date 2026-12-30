@@ -22,11 +22,8 @@
     "dictate": "הכתבה",
     "dictionary": "מילון",
     "annotate": "סימון",
-    "mcp": "MCP",
     "update": {
-      "available": "יש עדכון זמין",
-      "version": "גרסה {{version}}",
-      "button": "עדכן"
+      "available": "יש עדכון זמין"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "מהיר ודי מדויק."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "דיוק טוב, מהירות בינונית"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "איזון טוב בין דיוק למהירות."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "דיוק טוב, אבל איטי."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "אנגלית בלבד. המודל הטוב ביותר לדוברי אנגלית."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "מהיר ומדויק"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "מהיר מאוד, אנגלית בלבד. מתמודד היטב עם מבטאים."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "מהיר במיוחד, אנגלית בלבד"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "מהיר, אנגלית בלבד. איזון טוב בין מהירות לדיוק."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "אנגלית בלבד. איכות גבוהה."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "מותאם למנדרינית טאיוואנית. תמיכה במעבר בין שפות."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "מהיר מאוד. סינית, אנגלית, יפנית, קוריאנית וקנטונזית."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "זיהוי דיבור ברוסית. מהיר ומדויק."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "מהיר מאוד. אנגלית, גרמנית, ספרדית וצרפתית. תומך בתרגום."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "רב-לשוני ומדויק. 25 שפות אירופיות. תומך בתרגום."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "מודל גדול, איטי יותר, אך מדויק מאוד ורב-לשוני."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "מובנה ב-macOS. פועל על ה-Mac הזה עם מודל הדיבור של Apple."
       }
     },
@@ -152,7 +132,6 @@
     },
     "legacy": "מדור קודם",
     "errors": {
-      "rescan": "סריקת המודלים מחדש נכשלה",
       "delete": "מחיקת המודל נכשלה"
     },
     "builtIn": "מובנה ב-macOS"
@@ -265,8 +244,7 @@
       "outputDevice": {
         "title": "התקן פלט",
         "description": "בחר את התקן השמע המועדף עליך עבור צלילי המשוב.",
-        "placeholder": "בחר התקן פלט...",
-        "loading": "טוען..."
+        "placeholder": "בחר התקן פלט..."
       },
       "volume": {
         "title": "עוצמת קול",
@@ -394,11 +372,7 @@
       },
       "vadBackend": {
         "title": "מנוע זיהוי פעילות קולית",
-        "description": "בחרו את הגלאי המשמש לסינון שקט. Earshot ניסיוני; חזרו ל-Silero אם הדיבור נחתך או שרעש נשמר.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "בחרו את הגלאי המשמש לסינון שקט. Earshot ניסיוני; חזרו ל-Silero אם הדיבור נחתך או שרעש נשמר."
       },
       "fillerWordRemoval": {
         "title": "הסרת מילות מילוי",
@@ -434,8 +408,7 @@
         },
         "baseUrl": {
           "title": "כתובת URL בסיסית",
-          "description": "כתובת ה-API הבסיסית עבור הספק הנבחר. רק ספק מותאם אישית ניתן לעריכה.",
-          "placeholder": "https://api.openai.com/v1"
+          "description": "כתובת ה-API הבסיסית עבור הספק הנבחר. רק ספק מותאם אישית ניתן לעריכה."
         },
         "apiKey": {
           "title": "מפתח API",
@@ -492,9 +465,7 @@
       "dayPopover": {
         "words": "סך המילים",
         "appsUsed": "אפליקציות בשימוש",
-        "topApp": "האפליקציה המובילה",
-        "captures": "לכידות",
-        "timeRecorded": "זמן הקלטה"
+        "topApp": "האפליקציה המובילה"
       },
       "less": "פחות",
       "more": "יותר",
@@ -557,8 +528,7 @@
       "transcript": "תמלול",
       "wordCount": "מילים",
       "duration": "משך",
-      "postProcessed": "עבר עיבוד משלים",
-      "copy": "העתק"
+      "postProcessed": "עבר עיבוד משלים"
     },
     "debug": {
       "logDirectory": {
@@ -783,8 +753,7 @@
     "modelLoadFailedUnknown": "מודל לא ידוע",
     "pasteFailedTitle": "ההדבקה נכשלה",
     "pasteFailed": "לא ניתן היה להדביק את הטקסט ביישום הפעיל.",
-    "transcriptionFailedTitle": "התמלול נכשל",
-    "unknown": "שגיאה לא ידועה"
+    "transcriptionFailedTitle": "התמלול נכשל"
   },
   "appLanguage": {
     "title": "שפה",
@@ -829,13 +798,10 @@
     "sendDescription": "Bespoke כותב את הלוגים וההגדרות שלו לתיקייה ופותח את הסוכן עם פרומפט מוכן. אתה לוחץ על שליחה, והסוכן שואל מה השתבש. הוא שואל לפני שהוא משנה או מפרסם משהו.",
     "start": "התחל אבחון",
     "cancel": "ביטול",
-    "claude": "Claude",
     "claudeDescription": "Claude Code באפליקציית Claude",
     "claudeMissing": "התקן את אפליקציית Claude כדי להשתמש בזה",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code בחלון טרמינל",
     "claudeCodeMissing": "שלח פרומפט אחד ל-claude בטרמינל כדי להפעיל את הקישורים שלו",
-    "codex": "Codex",
     "codexDescription": "ChatGPT באפליקציית Codex",
     "codexMissing": "אין ב-Mac הזה אפליקציה שפותחת קישורי Codex",
     "copy": "העתק פרומפט",
@@ -871,8 +837,7 @@
       "title": "לכידות",
       "size": "הלכידות תופסות {{size}}.",
       "measuring": "מחשב…",
-      "openLatest": "פתח את האחרונה",
-      "showInFinder": "הצג ב-Finder"
+      "openLatest": "פתח את האחרונה"
     },
     "permissions": {
       "granted": "מאושר",
@@ -930,7 +895,6 @@
       "keyframes_other": "{{count}} פריימי מפתח",
       "timeline": "ציר זמן",
       "showInFinder": "הצג ב-Finder",
-      "copy": "העתק",
       "copied": "הועתק",
       "copyFailed": "לא ניתן להעתיק את הלכידה",
       "exportVideo": "ייצא סרטון",
@@ -963,16 +927,13 @@
       "failed": "השרת לא הופעל: {{error}}",
       "options": {
         "off": "כבוי",
-        "local": "ה-Mac הזה",
-        "tailnet": "Tailnet"
+        "local": "ה-Mac הזה"
       }
     },
     "agents": {
       "title": "הוספה לסוכן",
       "local": "מעתיק את ההגדרה עם הטוקן, אז שמור אותה בסוד. עבור מחשב שאתה מתחבר אליו ב-SSH, הוסף גם את שורת ה-SSH לרשומת המארח שלו בקובץ ~/.ssh/config של ה-Mac הזה.",
       "tailnet": "מעתיק את ההגדרה עם הטוקן, אז שמור אותה בסוד. היא עובדת ב-Mac הזה ובכל מחשב ב-tailnet שלך.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "שורת SSH"
     },
     "token": {

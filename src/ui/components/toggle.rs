@@ -5,7 +5,6 @@ use gpui::{
 };
 
 use super::KeyboardFocus;
-use super::RowDirection;
 use super::{SettingContainer, misc::Spinner};
 use crate::ui::clay::Clay;
 use crate::ui::theme::{Alpha, mix, palette};
@@ -18,32 +17,11 @@ struct SwitchMemory {
 }
 
 #[derive(IntoElement)]
-pub struct ToggleSwitch {
+struct ToggleSwitch {
     id: ElementId,
     checked: bool,
     updating: bool,
     on_change: Option<ChangeHandler>,
-}
-
-impl ToggleSwitch {
-    pub fn new(id: impl Into<ElementId>, checked: bool) -> Self {
-        Self {
-            id: id.into(),
-            checked,
-            updating: false,
-            on_change: None,
-        }
-    }
-
-    pub fn updating(mut self, updating: bool) -> Self {
-        self.updating = updating;
-        self
-    }
-
-    pub fn on_change(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(handler));
-        self
-    }
 }
 
 impl RenderOnce for ToggleSwitch {
@@ -113,7 +91,6 @@ impl RenderOnce for ToggleSwitch {
             .id(self.id)
             .relative()
             .flex()
-            .row_dir()
             .items_center()
             .rounded_full()
             .when(blocked, |el| el.cursor_not_allowed())
@@ -127,7 +104,6 @@ impl RenderOnce for ToggleSwitch {
                         .absolute()
                         .inset_0()
                         .flex()
-                        .row_dir()
                         .items_center()
                         .justify_center()
                         .child(Spinner::ring(rems(1.), p.accent)),
@@ -159,19 +135,24 @@ impl ToggleSwitchRow {
         checked: bool,
     ) -> Self {
         Self {
-            toggle: ToggleSwitch::new(id, checked),
+            toggle: ToggleSwitch {
+                id: id.into(),
+                checked,
+                updating: false,
+                on_change: None,
+            },
             title: title.into(),
             description: description.into(),
         }
     }
 
     pub fn updating(mut self, updating: bool) -> Self {
-        self.toggle = self.toggle.updating(updating);
+        self.toggle.updating = updating;
         self
     }
 
     pub fn on_change(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.toggle = self.toggle.on_change(handler);
+        self.toggle.on_change = Some(Box::new(handler));
         self
     }
 }

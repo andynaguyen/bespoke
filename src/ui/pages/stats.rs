@@ -724,14 +724,8 @@ fn dictation_rows(day: &DailyUsage) -> Vec<PopoverRow> {
 
 fn capture_rows(day: &DailyCaptures) -> Vec<PopoverRow> {
     let mut rows = vec![
-        (
-            t("settings.stats.dayPopover.captures"),
-            number(day.captures),
-        ),
-        (
-            t("settings.stats.dayPopover.timeRecorded"),
-            duration(day.duration_ms),
-        ),
+        (t("settings.stats.captures"), number(day.captures)),
+        (t("settings.stats.timeRecorded"), duration(day.duration_ms)),
     ];
     if let Some(top_app) = &day.top_app {
         rows.push((t("settings.stats.dayPopover.topApp"), top_app.clone()));

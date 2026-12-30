@@ -22,11 +22,8 @@
     "dictate": "Диктовка",
     "dictionary": "Речник",
     "annotate": "Анотиране",
-    "mcp": "MCP",
     "update": {
-      "available": "Има актуализация",
-      "version": "Версия {{version}}",
-      "button": "Актуализиране"
+      "available": "Има актуализация"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Бърз и доста точен."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Добра точност, средна скорост."
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Баланс между точност и скорост."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Добра точност, но по-бавен."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Само английски. Най-добрият модел за носители на английски."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Бърз и точен."
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Много бърз, само английски. Добре обработва акценти."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ултрабърз, само английски."
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Бърз, само английски. Добър баланс между скорост и точност."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Само английски. Високо качество."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Оптимизиран за тайвански мандарин. Поддръжка на смесване на езици."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Много бърз. Китайски, английски, японски, корейски, кантонски."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Разпознаване на руска реч. Бърз и точен."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Много бърз. Английски, немски, испански, френски. Поддържа превод."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Точен многоезичен. 25 европейски езика. Поддържа превод."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Голям, по-бавен, но много точен многоезичен модел."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Вграден в macOS. Работи на този Mac с речевия модел на Apple."
       }
     },
@@ -152,7 +132,6 @@
     },
     "legacy": "Наследен",
     "errors": {
-      "rescan": "Неуспешно повторно сканиране на моделите",
       "delete": "Неуспешно изтриване на модела"
     },
     "builtIn": "Вграден в macOS"
@@ -265,8 +244,7 @@
       "outputDevice": {
         "title": "Изходно устройство",
         "description": "Изберете предпочитано изходно аудио устройство за звуци за обратна връзка.",
-        "placeholder": "Изберете изходно устройство...",
-        "loading": "Зареждане..."
+        "placeholder": "Изберете изходно устройство..."
       },
       "volume": {
         "title": "Сила на звука",
@@ -394,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Бекенд за откриване на глас",
-        "description": "Изберете детектора, използван за филтриране на тишината. Earshot е експериментален; върнете се към Silero, ако речта се отрязва или шумът се запазва.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Изберете детектора, използван за филтриране на тишината. Earshot е експериментален; върнете се към Silero, ако речта се отрязва или шумът се запазва."
       },
       "fillerWordRemoval": {
         "title": "Премахване на думи паразити",
@@ -434,8 +408,7 @@
         },
         "baseUrl": {
           "title": "Базов URL",
-          "description": "Базов API URL за избрания доставчик. Редактируем е само при персонализиран доставчик.",
-          "placeholder": "https://api.openai.com/v1"
+          "description": "Базов API URL за избрания доставчик. Редактируем е само при персонализиран доставчик."
         },
         "apiKey": {
           "title": "API ключ",
@@ -490,9 +463,7 @@
       "dayPopover": {
         "words": "Общо думи",
         "appsUsed": "Използвани приложения",
-        "topApp": "Най-използвано приложение",
-        "captures": "Записи",
-        "timeRecorded": "Записано време"
+        "topApp": "Най-използвано приложение"
       },
       "less": "По-малко",
       "more": "Повече",
@@ -554,8 +525,7 @@
       "transcript": "Транскрипт",
       "wordCount": "Думи",
       "duration": "Продължителност",
-      "postProcessed": "С постобработка",
-      "copy": "Копиране"
+      "postProcessed": "С постобработка"
     },
     "debug": {
       "logDirectory": {
@@ -780,8 +750,7 @@
     "modelLoadFailedUnknown": "неизвестен модел",
     "pasteFailedTitle": "Неуспешно поставяне на текст",
     "pasteFailed": "Текстът не можа да бъде поставен в активното приложение.",
-    "transcriptionFailedTitle": "Неуспешна транскрипция",
-    "unknown": "Неизвестна грешка"
+    "transcriptionFailedTitle": "Неуспешна транскрипция"
   },
   "appLanguage": {
     "title": "Език",
@@ -824,13 +793,10 @@
     "sendDescription": "Bespoke записва логовете и настройките си в папка и отваря агента с готова подкана. Вие натискате „Изпрати“ и той пита какво се е объркало. Преди да промени нещо или да публикува, агентът ще ви попита.",
     "start": "Начало на диагностиката",
     "cancel": "Отказ",
-    "claude": "Claude",
     "claudeDescription": "Claude Code в приложението Claude",
     "claudeMissing": "Инсталирайте приложението Claude, за да използвате това",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code в прозорец на терминала",
     "claudeCodeMissing": "Изпратете една подкана към claude в терминала, за да включите връзките му",
-    "codex": "Codex",
     "codexDescription": "ChatGPT в приложението Codex",
     "codexMissing": "Няма приложение на този Mac, което отваря връзки на Codex",
     "copy": "Копиране на подканата",
@@ -866,8 +832,7 @@
       "title": "Записи",
       "size": "Записите заемат {{size}}.",
       "measuring": "Измерване…",
-      "openLatest": "Отваряне на последния",
-      "showInFinder": "Показване във Finder"
+      "openLatest": "Отваряне на последния"
     },
     "permissions": {
       "granted": "Разрешено",
@@ -923,7 +888,6 @@
       "keyframes_other": "{{count}} ключови кадъра",
       "timeline": "Времева линия",
       "showInFinder": "Показване във Finder",
-      "copy": "Копиране",
       "copied": "Копирано",
       "copyFailed": "Записът не можа да се копира",
       "exportVideo": "Експорт на видео",
@@ -956,16 +920,13 @@
       "failed": "Сървърът не стартира: {{error}}",
       "options": {
         "off": "Изключено",
-        "local": "Този Mac",
-        "tailnet": "Tailnet"
+        "local": "Този Mac"
       }
     },
     "agents": {
       "title": "Добавяне към агент",
       "local": "Копира настройката заедно с токена, затова я пазете поверително. За машина, към която се свързвате през SSH, добавете и реда за SSH към записа ѝ в ~/.ssh/config на този Mac.",
       "tailnet": "Копира настройката заедно с токена, затова я пазете поверително. Работи на този Mac и на всяка машина във вашия tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Ред за SSH"
     },
     "token": {

@@ -287,7 +287,7 @@ impl AnnotateSettings {
                         icon_button(
                             "annotate-show-captures",
                             "folder-open",
-                            t("annotate.captures.showInFinder"),
+                            t("annotate.library.showInFinder"),
                         )
                         .on_click(|_, _, _| crate::annotate::handoff::show_captures()),
                     ),

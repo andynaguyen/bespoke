@@ -38,7 +38,7 @@ fn decimal_separator() -> &'static str {
 }
 
 pub fn model_name(model: &ModelInfo) -> SharedString {
-    t_or(&format!("onboarding.models.{}.name", model.id), &model.name)
+    model.name.clone().into()
 }
 
 pub fn model_description(model: &ModelInfo) -> SharedString {
@@ -76,7 +76,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_sizes_like_the_react_helper() {
+    fn formats_sizes_with_the_decimal_separator() {
         assert_eq!(model_size_with(0, "."), "Unknown size");
         assert_eq!(model_size_with(142, "."), "142 MB");
         assert_eq!(model_size_with(57, "."), "57.0 MB");

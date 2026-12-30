@@ -8,15 +8,15 @@ use gpui_component::input::{InputEvent, InputState};
 
 use crate::i18n::{t, t_with};
 use crate::managers::history::HistoryManager;
-use crate::managers::model::effective_language;
+use crate::managers::model::{CHINESE_LANGUAGE_CODE, canonical_language_code, effective_language};
 use crate::settings::AppSettings;
 use crate::ui::components::{
     Dropdown, DropdownOption, RowDirection, SettingContainer, SettingsGroup, Spinner, TextField,
     Typography, reset_button,
 };
 use crate::ui::languages::{
-    CHINESE_LANGUAGE_CODE, language_label, language_name, recognition_language,
-    selectable_languages, supports_language_code, unique_capability_languages,
+    language_label, language_name, selectable_languages, supports_language_code,
+    unique_capability_languages,
 };
 use crate::ui::stores::{ModelStore, SettingsStore};
 use crate::ui::theme::{Alpha, palette};
@@ -40,10 +40,10 @@ pub struct DictationSettings {
 }
 
 fn picker_language(code: &str) -> String {
-    if selectable_languages().any(|(c, _)| *c == code) {
+    if selectable_languages().any(|c| c == code) {
         code.to_string()
     } else {
-        recognition_language(code).to_string()
+        canonical_language_code(code).to_string()
     }
 }
 
@@ -210,7 +210,7 @@ impl DictationSettings {
             model.supports_language_detection,
         ));
         let options: Vec<(SharedString, SharedString)> = selectable_languages()
-            .filter(|(code, _)| {
+            .filter(|code| {
                 model.supported_languages.is_empty()
                     || if *code == "auto" {
                         model.supports_language_detection
@@ -218,7 +218,7 @@ impl DictationSettings {
                         supports_language_code(&model.supported_languages, code)
                     }
             })
-            .map(|(code, label)| (SharedString::new_static(code), language_name(code, label)))
+            .map(|code| (SharedString::new_static(code), language_name(code)))
             .collect();
         let label_selected = language_label(&selected).map(|_| selected.clone());
         let updating = self.store.read(cx).is_updating("selected_language");

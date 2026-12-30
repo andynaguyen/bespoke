@@ -659,7 +659,7 @@ impl Render for MainWindow {
                         .py_2()
                         .text_size(rems(0.875))
                         .font_weight(FontWeight::MEDIUM)
-                        .shadow(crate::ui::theme::shadow_lg())
+                        .shadow_lg()
                         .hover(|s| s.bg(p.mid_gray.a(0.1)))
                         .cursor_pointer()
                         .keyboard_focus(cx)

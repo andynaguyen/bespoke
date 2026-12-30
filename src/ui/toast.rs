@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::ui::components::RowDirection;
 use crate::ui::popup::{self, Placement, Spec};
-use crate::ui::theme::{Alpha, palette, radius, shadow_lg};
+use crate::ui::theme::{Alpha, palette, radius};
 
 const DURATION: Duration = Duration::from_millis(4000);
 const MAX_VISIBLE: usize = 3;
@@ -154,7 +154,7 @@ fn stack(toasts: &[Toast], on_glass: bool, cx: &App) -> impl IntoElement {
                     .border_1()
                     .border_color(p.mid_gray.a(0.2))
                     .rounded(radius::CARD)
-                    .shadow(shadow_lg())
+                    .shadow_lg()
             };
             card.id(("toast", toast.id))
                 .occlude()

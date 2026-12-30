@@ -1,6 +1,7 @@
 //! Threading: publishing and chord injection happen on the calling (main)
 //! thread, because promised pasteboard data is serviced by AppKit on the main
 //! run loop. The (potentially seconds-long) wait runs on a worker thread; the
+//! guarded restore is dispatched back to the main thread.
 
 use std::sync::{Arc, Mutex};
 use std::thread;

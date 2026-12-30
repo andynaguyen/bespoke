@@ -22,11 +22,8 @@
     "dictate": "Diktering",
     "dictionary": "Ordbog",
     "annotate": "Annotering",
-    "mcp": "MCP",
     "update": {
-      "available": "Opdatering tilgængelig",
-      "version": "Version {{version}}",
-      "button": "Opdater"
+      "available": "Opdatering tilgængelig"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Hurtig og ret nøjagtig."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "God nøjagtighed, middel hastighed"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Afbalanceret nøjagtighed og hastighed."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "God nøjagtighed, men langsom."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Kun engelsk. Den bedste model for engelsktalende."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Hurtig og nøjagtig"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Meget hurtig, kun engelsk. Håndterer accenter godt."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultrahurtig, kun engelsk"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Hurtig, kun engelsk. God balance mellem hastighed og nøjagtighed."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Kun engelsk. Høj kvalitet."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Optimeret til taiwansk mandarin. Understøtter kodeskift."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Meget hurtig. Kinesisk, engelsk, japansk, koreansk, kantonesisk."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Russisk talegenkendelse. Hurtig og nøjagtig."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Meget hurtig. Engelsk, tysk, spansk, fransk. Understøtter oversættelse."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Nøjagtig, flersproget. 25 europæiske sprog. Understøtter oversættelse."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "En stor, langsommere, men meget nøjagtig flersproget model."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Indbygget i macOS. Kører på denne Mac med Apples talemodel."
       }
     },
@@ -152,7 +132,6 @@
       "streaming": "Viser live transskription, mens du taler"
     },
     "errors": {
-      "rescan": "Kunne ikke scanne modeller igen",
       "delete": "Kunne ikke slette model"
     },
     "builtIn": "Indbygget i macOS"
@@ -265,8 +244,7 @@
       "outputDevice": {
         "title": "Outputenhed",
         "description": "Vælg din foretrukne lydoutputenhed til feedbacklyde.",
-        "placeholder": "Vælg outputenhed...",
-        "loading": "Indlæser..."
+        "placeholder": "Vælg outputenhed..."
       },
       "volume": {
         "title": "Lydstyrke",
@@ -394,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Stemmedetektions-backend",
-        "description": "Vælg den detektor, der bruges til at filtrere stilhed. Earshot er eksperimentel; skift tilbage til Silero, hvis tale klippes eller støj bevares.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Vælg den detektor, der bruges til at filtrere stilhed. Earshot er eksperimentel; skift tilbage til Silero, hvis tale klippes eller støj bevares."
       },
       "fillerWordRemoval": {
         "title": "Fjern fyldord",
@@ -434,8 +408,7 @@
         },
         "baseUrl": {
           "title": "Basis-URL",
-          "description": "API-basis-URL for den valgte udbyder. Kun den brugerdefinerede udbyder kan redigeres.",
-          "placeholder": "https://api.openai.com/v1"
+          "description": "API-basis-URL for den valgte udbyder. Kun den brugerdefinerede udbyder kan redigeres."
         },
         "apiKey": {
           "title": "API-nøgle",
@@ -490,9 +463,7 @@
       "dayPopover": {
         "words": "Ord i alt",
         "appsUsed": "Apps brugt",
-        "topApp": "Mest brugte app",
-        "captures": "Optagelser",
-        "timeRecorded": "Optaget tid"
+        "topApp": "Mest brugte app"
       },
       "less": "Mindre",
       "more": "Mere",
@@ -554,8 +525,7 @@
       "transcript": "Transskription",
       "wordCount": "Ord",
       "duration": "Varighed",
-      "postProcessed": "Efterbehandlet",
-      "copy": "Kopiér"
+      "postProcessed": "Efterbehandlet"
     },
     "debug": {
       "logDirectory": {
@@ -783,8 +753,7 @@
     "modelLoadFailedUnknown": "ukendt model",
     "pasteFailedTitle": "Kunne ikke indsætte tekst",
     "pasteFailed": "Teksten kunne ikke indsættes i det aktive program.",
-    "transcriptionFailedTitle": "Transskription mislykkedes",
-    "unknown": "Ukendt fejl"
+    "transcriptionFailedTitle": "Transskription mislykkedes"
   },
   "appLanguage": {
     "title": "Sprog",
@@ -824,13 +793,10 @@
     "sendDescription": "Bespoke skriver sine logs og indstillinger til en mappe og åbner agenten med en klar prompt. Du trykker send, og den spørger, hvad der gik galt. Den spørger, før den ændrer noget eller slår noget op.",
     "start": "Start undersøgelse",
     "cancel": "Annuller",
-    "claude": "Claude",
     "claudeDescription": "Claude Code i Claude-appen",
     "claudeMissing": "Installer Claude-appen for at bruge dette",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code i et terminalvindue",
     "claudeCodeMissing": "Send én prompt til claude i en terminal for at slå dens links til",
-    "codex": "Codex",
     "codexDescription": "ChatGPT i Codex-appen",
     "codexMissing": "Ingen app på denne Mac åbner Codex-links",
     "copy": "Kopiér prompt",
@@ -866,8 +832,7 @@
       "title": "Optagelser",
       "size": "Optagelser fylder {{size}}.",
       "measuring": "Måler…",
-      "openLatest": "Åbn seneste",
-      "showInFinder": "Vis i Finder"
+      "openLatest": "Åbn seneste"
     },
     "permissions": {
       "granted": "Tilladt",
@@ -923,7 +888,6 @@
       "keyframes_other": "{{count}} nøglebilleder",
       "timeline": "Tidslinje",
       "showInFinder": "Vis i Finder",
-      "copy": "Kopiér",
       "copied": "Kopieret",
       "copyFailed": "Kunne ikke kopiere optagelsen",
       "exportVideo": "Eksporter video",
@@ -956,16 +920,13 @@
       "failed": "Serveren startede ikke: {{error}}",
       "options": {
         "off": "Fra",
-        "local": "Denne Mac",
-        "tailnet": "Tailnet"
+        "local": "Denne Mac"
       }
     },
     "agents": {
       "title": "Tilføj til en agent",
       "local": "Kopierer opsætningen med tokenet, så hold den privat. For en maskine, du tilgår via SSH, skal du også tilføje SSH-linjen til dens værtspost i denne Macs ~/.ssh/config.",
       "tailnet": "Kopierer opsætningen med tokenet, så hold den privat. Det virker på denne Mac og alle maskiner i dit tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH-linje"
     },
     "token": {

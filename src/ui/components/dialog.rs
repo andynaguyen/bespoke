@@ -8,7 +8,7 @@ use gpui::{
 use super::RowDirection;
 use super::{Typography, x_button};
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
-use crate::ui::theme::{Alpha, palette, radius, shadow_xl};
+use crate::ui::theme::{Alpha, palette, radius};
 
 type CloseHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -90,7 +90,6 @@ impl RenderOnce for DialogFrame {
         let wide = viewport.width >= px(640.);
         let margin = if wide { rems(1.5) } else { rems(1.) };
         let max_height = viewport.height - margin.to_pixels(window.rem_size()) * 2.;
-        let own_window = !crate::ui::popup::hosts(window, cx);
         let fills = self.material == DialogMaterial::Window;
 
         let close_backdrop = self.on_close.clone();
@@ -117,7 +116,6 @@ impl RenderOnce for DialogFrame {
             .row_dir()
             .items_center()
             .justify_center()
-            .when(!own_window, |el| el.bg(gpui::black().a(0.5)))
             .p(margin)
             .occlude()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -143,31 +141,23 @@ impl RenderOnce for DialogFrame {
                     .relative()
                     .overflow_hidden()
                     .rounded(radius::PANEL)
-                    .when(own_window, |el| {
-                        el.child(match self.material {
-                            DialogMaterial::Popup => glass_with(
-                                "dialog",
-                                GlassSpec {
-                                    style: GlassStyle::Regular,
-                                    radius: radius::PANEL,
-                                    tint: None,
-                                },
-                            ),
-                            DialogMaterial::Window => glass_with(
-                                "dialog",
-                                GlassSpec {
-                                    style: GlassStyle::Window,
-                                    radius: radius::PANEL,
-                                    tint: Some(p.surface),
-                                },
-                            ),
-                        })
-                    })
-                    .when(!own_window, |el| {
-                        el.border_1()
-                            .border_color(p.line)
-                            .bg(p.background)
-                            .shadow(shadow_xl())
+                    .child(match self.material {
+                        DialogMaterial::Popup => glass_with(
+                            "dialog",
+                            GlassSpec {
+                                style: GlassStyle::Regular,
+                                radius: radius::PANEL,
+                                tint: None,
+                            },
+                        ),
+                        DialogMaterial::Window => glass_with(
+                            "dialog",
+                            GlassSpec {
+                                style: GlassStyle::Window,
+                                radius: radius::PANEL,
+                                tint: Some(p.surface),
+                            },
+                        ),
                     })
                     .text_color(p.text)
                     .children(self.children),

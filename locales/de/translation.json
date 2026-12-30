@@ -22,11 +22,8 @@
     "dictate": "Diktieren",
     "dictionary": "Wörterbuch",
     "annotate": "Annotieren",
-    "mcp": "MCP",
     "update": {
-      "available": "Update verfügbar",
-      "version": "Version {{version}}",
-      "button": "Aktualisieren"
+      "available": "Update verfügbar"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Schnell und recht genau."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Gute Genauigkeit, mittlere Geschwindigkeit"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Ausgewogene Genauigkeit und Geschwindigkeit."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Gute Genauigkeit, aber langsam."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Nur Englisch. Das beste Modell für englischsprachige Nutzer."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Schnell und genau"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Sehr schnell, nur Englisch. Verarbeitet Akzente gut."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultraschnell, nur Englisch"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Schnell, nur Englisch. Gute Balance zwischen Geschwindigkeit und Genauigkeit."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Nur Englisch. Hohe Qualität."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Optimiert für taiwanesisches Mandarin. Unterstützung für Code-Switching."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Sehr schnell. Chinesisch, Englisch, Japanisch, Koreanisch, Kantonesisch."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Russische Spracherkennung. Schnell und präzise."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Sehr schnell. Englisch, Deutsch, Spanisch, Französisch. Unterstützt Übersetzung."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Genaue mehrsprachige Erkennung. 25 europäische Sprachen. Unterstützt Übersetzung."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Ein großes, langsameres, aber sehr genaues mehrsprachiges Modell."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "In macOS integriert. Läuft auf diesem Mac mit Apples Sprachmodell."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Abbrechen",
     "legacy": "Veraltet",
     "errors": {
-      "rescan": "Modelle konnten nicht neu gescannt werden",
       "delete": "Modell konnte nicht gelöscht werden"
     },
     "builtIn": "In macOS integriert"
@@ -265,8 +244,7 @@
       "outputDevice": {
         "title": "Ausgabegerät",
         "description": "Bevorzugtes Audioausgabegerät für Feedback-Töne auswählen.",
-        "placeholder": "Ausgabegerät auswählen...",
-        "loading": "Wird geladen..."
+        "placeholder": "Ausgabegerät auswählen..."
       },
       "volume": {
         "title": "Lautstärke",
@@ -394,11 +372,7 @@
       },
       "vadBackend": {
         "title": "VAD-Backend",
-        "description": "Wählt den Detektor zum Herausfiltern von Stille. Earshot ist experimentell; wechseln Sie zurück zu Silero, wenn Sprache abgeschnitten oder Rauschen beibehalten wird.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Wählt den Detektor zum Herausfiltern von Stille. Earshot ist experimentell; wechseln Sie zurück zu Silero, wenn Sprache abgeschnitten oder Rauschen beibehalten wird."
       },
       "fillerWordRemoval": {
         "title": "Füllwörter entfernen",
@@ -434,8 +408,7 @@
         },
         "baseUrl": {
           "title": "Basis-URL",
-          "description": "API-Basis-URL für den ausgewählten Anbieter. Nur der benutzerdefinierte Anbieter kann bearbeitet werden.",
-          "placeholder": "https://api.openai.com/v1"
+          "description": "API-Basis-URL für den ausgewählten Anbieter. Nur der benutzerdefinierte Anbieter kann bearbeitet werden."
         },
         "apiKey": {
           "title": "API-Schlüssel",
@@ -490,9 +463,7 @@
       "dayPopover": {
         "words": "Wörter gesamt",
         "appsUsed": "Genutzte Apps",
-        "topApp": "Meistgenutzte App",
-        "captures": "Aufzeichnungen",
-        "timeRecorded": "Aufnahmezeit"
+        "topApp": "Meistgenutzte App"
       },
       "less": "Weniger",
       "more": "Mehr",
@@ -554,8 +525,7 @@
       "transcript": "Transkript",
       "wordCount": "Wörter",
       "duration": "Dauer",
-      "postProcessed": "Nachbearbeitet",
-      "copy": "Kopieren"
+      "postProcessed": "Nachbearbeitet"
     },
     "debug": {
       "logDirectory": {
@@ -780,8 +750,7 @@
     "modelLoadFailedUnknown": "unbekanntes Modell",
     "pasteFailedTitle": "Text konnte nicht eingefügt werden",
     "pasteFailed": "Der Text konnte nicht in die aktive Anwendung eingefügt werden.",
-    "transcriptionFailedTitle": "Transkription fehlgeschlagen",
-    "unknown": "Unbekannter Fehler"
+    "transcriptionFailedTitle": "Transkription fehlgeschlagen"
   },
   "appLanguage": {
     "title": "Sprache",
@@ -824,13 +793,10 @@
     "sendDescription": "Bespoke schreibt seine Logs und Einstellungen in einen Ordner und öffnet den Agent mit einem fertigen Prompt. Du drückst auf Senden, und er fragt, was schiefgelaufen ist. Bevor er etwas ändert oder veröffentlicht, fragt er nach.",
     "start": "Analyse starten",
     "cancel": "Abbrechen",
-    "claude": "Claude",
     "claudeDescription": "Claude Code in der Claude-App",
     "claudeMissing": "Installiere dafür die Claude-App",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code in einem Terminalfenster",
     "claudeCodeMissing": "Sende einen Prompt an claude in einem Terminal, um seine Links zu aktivieren",
-    "codex": "Codex",
     "codexDescription": "ChatGPT in der Codex-App",
     "codexMissing": "Keine App auf diesem Mac öffnet Codex-Links",
     "copy": "Prompt kopieren",
@@ -866,8 +832,7 @@
       "title": "Aufzeichnungen",
       "size": "Aufzeichnungen belegen {{size}}.",
       "measuring": "Wird berechnet…",
-      "openLatest": "Neueste öffnen",
-      "showInFinder": "Im Finder anzeigen"
+      "openLatest": "Neueste öffnen"
     },
     "permissions": {
       "granted": "Erlaubt",
@@ -923,7 +888,6 @@
       "keyframes_other": "{{count}} Keyframes",
       "timeline": "Zeitleiste",
       "showInFinder": "Im Finder anzeigen",
-      "copy": "Kopieren",
       "copied": "Kopiert",
       "copyFailed": "Aufzeichnung konnte nicht kopiert werden",
       "exportVideo": "Video exportieren",
@@ -956,16 +920,13 @@
       "failed": "Der Server ist nicht gestartet: {{error}}",
       "options": {
         "off": "Aus",
-        "local": "Dieser Mac",
-        "tailnet": "Tailnet"
+        "local": "Dieser Mac"
       }
     },
     "agents": {
       "title": "Zu einem Agent hinzufügen",
       "local": "Kopiert die Einrichtung mit dem Token, halte sie also geheim. Für einen Rechner, auf den du dich per SSH verbindest, füge auch die SSH-Zeile zu seinem Host-Eintrag in der ~/.ssh/config dieses Macs hinzu.",
       "tailnet": "Kopiert die Einrichtung mit dem Token, halte sie also geheim. Sie funktioniert auf diesem Mac und auf jedem Rechner in deinem Tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH-Zeile"
     },
     "token": {

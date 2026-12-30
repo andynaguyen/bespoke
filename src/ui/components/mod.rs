@@ -27,9 +27,8 @@ pub use toggle::ToggleSwitchRow;
 
 use gpui::{Styled, px, relative, rems};
 
-/// `dir="rtl"` flips every flex row in the React app, and its logical
-/// classes (`ms-*`, `ps-*`, `text-end`, `start-*`) follow the direction.
-/// GPUI has no writing direction, so these helpers pick the physical side.
+/// Rows and margins that follow the text direction. GPUI has no writing direction, so these
+/// helpers pick the physical side.
 pub trait RowDirection: Styled + Sized {
     fn row_dir(self) -> Self {
         if crate::i18n::is_rtl() {

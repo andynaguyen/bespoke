@@ -67,12 +67,7 @@ pub fn init(ui_messages: async_channel::Receiver<UiMessage>, settings: &AppSetti
     gpui_component::init(cx);
     components::focus_init(cx);
     theme::init(settings.theme, cx);
-    let language = if settings.app_language.is_empty() {
-        sys_locale::get_locale().unwrap_or_else(|| "en".into())
-    } else {
-        settings.app_language.clone()
-    };
-    crate::i18n::set_language(&language);
+    crate::i18n::set_language(&settings.app_language);
     event_bus::init(ui_messages, cx);
     toast::init(cx);
     pages::triage::init(cx);
@@ -160,12 +155,6 @@ pub fn main_window(cx: &App) -> Option<WindowHandle<Root>> {
 }
 
 pub fn open_main_window(show: bool, cx: &mut App) {
-    if main_window(cx).is_some() {
-        if show {
-            show_main_window(cx);
-        }
-        return;
-    }
     let bounds = Bounds::centered(None, size(px(1024.), px(800.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

@@ -69,7 +69,7 @@ impl ModelsPage {
 
     fn sync_language(&mut self, cx: &mut Context<Self>) {
         let options = model_capability_languages()
-            .map(|(code, label)| (SharedString::new_static(code), language_name(code, label)))
+            .map(|code| (SharedString::new_static(code), language_name(code)))
             .collect();
         let selected = self.language_filter.clone();
         self.language.update(cx, |picker, _| {

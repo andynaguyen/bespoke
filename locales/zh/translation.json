@@ -22,11 +22,8 @@
     "dictate": "听写",
     "dictionary": "词典",
     "annotate": "标注",
-    "mcp": "MCP",
     "update": {
-      "available": "有可用更新",
-      "version": "版本 {{version}}",
-      "button": "更新"
+      "available": "有可用更新"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "快速且相当准确。"
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "准确度高，速度适中"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "准确度和速度均衡。"
       },
       "large": {
-        "name": "Whisper Large",
         "description": "准确度高，但速度较慢。"
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "仅支持英语。英语用户的最佳模型。"
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "快速且准确"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "非常快速，仅支持英语。口音处理良好。"
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "超快速，仅支持英语"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "快速，仅支持英语。速度与准确度的良好平衡。"
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "仅支持英语。高质量。"
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "针对台湾国语优化。支持语码转换。"
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "非常快速。支持中文、英语、日语、韩语、粤语。"
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "俄语语音识别。快速且准确。"
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "非常快速。支持英语、德语、西班牙语、法语。支持翻译。"
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "准确的多语言模型。25种欧洲语言。支持翻译。"
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "大型模型，速度较慢，但多语言识别非常准确。"
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "macOS 内置。使用 Apple 的语音模型在这台 Mac 上运行。"
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "取消",
     "legacy": "旧版",
     "errors": {
-      "rescan": "重新扫描模型失败",
       "delete": "删除模型失败"
     },
     "builtIn": "macOS 内置"
@@ -265,8 +244,7 @@
       "outputDevice": {
         "title": "输出设备",
         "description": "选择用于反馈声音的音频输出设备。",
-        "placeholder": "选择输出设备...",
-        "loading": "加载中..."
+        "placeholder": "选择输出设备..."
       },
       "volume": {
         "title": "音量",
@@ -394,11 +372,7 @@
       },
       "vadBackend": {
         "title": "语音活动检测后端",
-        "description": "选择用于过滤静音的检测器。Earshot 为实验性功能；如果语音被截断或噪音被保留，请切换回 Silero。",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "选择用于过滤静音的检测器。Earshot 为实验性功能；如果语音被截断或噪音被保留，请切换回 Silero。"
       },
       "fillerWordRemoval": {
         "title": "移除语气词",
@@ -434,8 +408,7 @@
         },
         "baseUrl": {
           "title": "基础 URL",
-          "description": "所选提供商的 API 基础 URL。仅自定义提供商可编辑。",
-          "placeholder": "https://api.openai.com/v1"
+          "description": "所选提供商的 API 基础 URL。仅自定义提供商可编辑。"
         },
         "apiKey": {
           "title": "API 密钥",
@@ -483,16 +456,12 @@
       "wordsPerMinute": "每分钟字数",
       "totalWords": "听写字数",
       "transcriptions": "听写次数",
-      "streak_one": "连续 {{count}} 天",
       "streak_other": "连续 {{count}} 天",
-      "longestStreak_one": "最长连续：{{count}} 天",
       "longestStreak_other": "最长连续：{{count}} 天",
       "dayPopover": {
         "words": "总字数",
         "appsUsed": "使用的应用数",
-        "topApp": "最常用应用",
-        "captures": "录屏",
-        "timeRecorded": "录制时长"
+        "topApp": "最常用应用"
       },
       "less": "少",
       "more": "多",
@@ -553,8 +522,7 @@
       "transcript": "转录文本",
       "wordCount": "字数",
       "duration": "时长",
-      "postProcessed": "已后处理",
-      "copy": "复制"
+      "postProcessed": "已后处理"
     },
     "debug": {
       "logDirectory": {
@@ -779,8 +747,7 @@
     "modelLoadFailedUnknown": "未知模型",
     "pasteFailedTitle": "粘贴文本失败",
     "pasteFailed": "无法将文本粘贴到当前活动的应用程序中。",
-    "transcriptionFailedTitle": "转录失败",
-    "unknown": "未知错误"
+    "transcriptionFailedTitle": "转录失败"
   },
   "appLanguage": {
     "title": "语言",
@@ -803,9 +770,7 @@
     "title": "Bespoke v{{version}} 新功能"
   },
   "secureInput": {
-    "blockedWithCulprit_one": "{{name}} 可能正在阻止 1 个快捷键",
     "blockedWithCulprit_other": "{{name}} 可能正在阻止 {{count}} 个快捷键",
-    "blockedNoCulprit_one": "macOS 正在暂时阻止 1 个快捷键",
     "blockedNoCulprit_other": "macOS 正在暂时阻止 {{count}} 个快捷键",
     "recorderBlockedWithCulprit": "{{name}} 可能正在阻止快捷键更改",
     "recorderBlockedNoCulprit": "macOS 正在暂时阻止快捷键更改",
@@ -823,13 +788,10 @@
     "sendDescription": "Bespoke 会将日志和设置写入一个文件夹，并打开智能体，提示词已准备好。您点击发送后，它会询问哪里出了问题。在更改或发布任何内容之前，它都会先征求您的同意。",
     "start": "开始排查",
     "cancel": "取消",
-    "claude": "Claude",
     "claudeDescription": "Claude 应用中的 Claude Code",
     "claudeMissing": "请安装 Claude 应用以使用此功能",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "终端窗口中的 Claude Code",
     "claudeCodeMissing": "在终端中向 claude 发送一条提示词，以启用其链接",
-    "codex": "Codex",
     "codexDescription": "Codex 应用中的 ChatGPT",
     "codexMissing": "这台 Mac 上没有能打开 Codex 链接的应用",
     "copy": "复制提示词",
@@ -865,8 +827,7 @@
       "title": "录屏",
       "size": "录屏占用 {{size}}。",
       "measuring": "正在计算…",
-      "openLatest": "打开最新",
-      "showInFinder": "在访达中显示"
+      "openLatest": "打开最新"
     },
     "permissions": {
       "granted": "已允许",
@@ -920,7 +881,6 @@
       "keyframes_other": "{{count}} 个关键帧",
       "timeline": "时间线",
       "showInFinder": "在访达中显示",
-      "copy": "复制",
       "copied": "已复制",
       "copyFailed": "无法复制录屏",
       "exportVideo": "导出视频",
@@ -953,16 +913,13 @@
       "failed": "服务器未能启动：{{error}}",
       "options": {
         "off": "关闭",
-        "local": "这台 Mac",
-        "tailnet": "Tailnet"
+        "local": "这台 Mac"
       }
     },
     "agents": {
       "title": "添加到智能体",
       "local": "复制包含令牌的配置，请妥善保管。对于您通过 SSH 登录的机器，还需将 SSH 行添加到这台 Mac 的 ~/.ssh/config 中该机器的 Host 条目。",
       "tailnet": "复制包含令牌的配置，请妥善保管。它可在这台 Mac 和您 tailnet 中的每台机器上使用。",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH 行"
     },
     "token": {

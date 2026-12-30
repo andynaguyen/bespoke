@@ -1,3 +1,4 @@
+//! A Lucide icon that takes the inherited text color at paint time, so it follows its parent's
 //! hover and active colors. GPUI's `svg()` paints only with a color set on
 //! the element itself.
 
