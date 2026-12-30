@@ -116,6 +116,16 @@ impl DictationSettings {
         )
         .detach();
 
+        // Closing Settings removes the window before the field reports a blur.
+        cx.on_release(|this, cx| {
+            let stored = this.store.read(cx).settings.history_limit;
+            let limit = typed_limit(&this.history_limit.read(cx).value(), stored);
+            if limit != stored {
+                save_history_limit(limit, cx);
+            }
+        })
+        .detach();
+
         let mut this = Self {
             transcribe_shortcut: cx.new(|cx| ShortcutInput::new("transcribe", cx)),
             cancel_shortcut: cx.new(|cx| ShortcutInput::new("cancel", cx)),
@@ -406,16 +416,18 @@ impl DictationSettings {
                         div()
                             .capture_key_down(cx.listener(
                                 |this, event: &KeyDownEvent, window, cx| {
-                                    let step: isize = match event.keystroke.key.as_str() {
-                                        "up" => 1,
-                                        "down" => -1,
-                                        _ => return,
-                                    };
-                                    cx.stop_propagation();
                                     let stored = this.store.read(cx).settings.history_limit;
                                     let current =
                                         typed_limit(&this.history_limit.read(cx).value(), stored);
-                                    let next = current.saturating_add_signed(step).min(1000);
+                                    let next = match event.keystroke.key.as_str() {
+                                        "up" => current.saturating_add(1).min(1000),
+                                        "down" => current.saturating_sub(1),
+                                        "escape" => limit_after_escape(current, stored),
+                                        _ => return,
+                                    };
+                                    if event.keystroke.key != "escape" {
+                                        cx.stop_propagation();
+                                    }
                                     this.history_limit.update(cx, |input, cx| {
                                         input.set_value(next.to_string(), window, cx)
                                     });
@@ -452,6 +464,12 @@ fn ends_edit(event: &InputEvent, window_active: bool) -> bool {
 /// The history limit in `text`, or `stored` when it holds no number.
 fn typed_limit(text: &str, stored: usize) -> usize {
     text.trim().parse().unwrap_or(stored)
+}
+
+/// Escape closes Settings, which saves the field. The number may be half typed, so only a limit
+/// that deletes nothing stays.
+fn limit_after_escape(typed: usize, stored: usize) -> usize {
+    typed.max(stored)
 }
 
 fn save_history_limit(limit: usize, cx: &mut App) {
