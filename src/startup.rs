@@ -117,14 +117,11 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     let transcription_manager =
         Arc::new(TranscriptionManager::new(app_handle, model_manager.clone()));
     let voice_submit = voice_submit::VoiceSubmit::new(app_handle);
-    let recording_manager = Arc::new(
-        AudioRecordingManager::new(
-            app_handle,
-            transcription_manager.stream_router(),
-            voice_submit.clone(),
-        )
-        .expect("Failed to initialize recording manager"),
-    );
+    let recording_manager = Arc::new(AudioRecordingManager::new(
+        app_handle,
+        transcription_manager.stream_router(),
+        voice_submit.clone(),
+    ));
     let history_manager =
         Arc::new(HistoryManager::new(app_handle).expect("Failed to initialize history manager"));
 
