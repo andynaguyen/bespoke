@@ -41,9 +41,6 @@ pub fn run(
     ui::init_stores(cx);
     updater::start();
 
-    // Secure Input monitor (macOS): detects stuck secure input that silently
-    // blocks keyed shortcuts, warns the user, and activates the Carbon
-    // fallback. See secure_input.rs and issue #1578.
     secure_input::init(&app);
 
     overlay::update_overlay_enabled_cache(settings.overlay_style != settings::OverlayStyle::None);
@@ -85,9 +82,9 @@ pub fn starts_hidden(app: &AppHandle) -> bool {
 }
 
 /// Fired when the running bundle is launched again from Spotlight/Finder or
-/// the Dock icon is clicked. If the settings window is hidden, the user is
-/// likely looking for a tray icon that vanished (#1948): recreate it. When
-/// the window is already visible this is just a focus request.
+/// the Dock icon is clicked. If the main window is hidden, the user is
+/// likely looking for a tray icon that vanished (cjpais/Handy#1948): recreate
+/// it. When the window is already visible this is just a focus request.
 pub fn on_reopen(cx: &mut App) {
     if !ui::is_main_window_visible(cx) {
         tray::recreate_tray_icon(AppHandle::global());

@@ -23,9 +23,7 @@ pub fn cancel_current_operation(app: &AppHandle) {
 
     shortcut::unregister_cancel_shortcut(app);
 
-    let audio_manager = app.state::<Arc<AudioRecordingManager>>();
-    let recording_was_active = audio_manager.is_recording();
-    audio_manager.cancel_recording();
+    app.state::<Arc<AudioRecordingManager>>().cancel_recording();
 
     app.state::<Arc<crate::voice_submit::VoiceSubmit>>()
         .disarm();
@@ -37,15 +35,10 @@ pub fn cancel_current_operation(app: &AppHandle) {
     hide_recording_overlay(app);
 
     if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
-        coordinator.notify_cancel(recording_was_active);
+        coordinator.notify_cancel();
     }
 
     info!("Operation cancellation completed - returned to idle state");
-}
-
-pub fn frontmost_app_bundle_id() -> Option<String> {
-    let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
-    app.bundleIdentifier().map(|id| id.to_string())
 }
 
 #[derive(serde::Serialize, Clone)]

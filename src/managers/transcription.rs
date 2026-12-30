@@ -1062,7 +1062,7 @@ impl TranscriptionManager {
         let Some(voice_submit) = self.app_handle.try_state::<Arc<VoiceSubmit>>() else {
             return;
         };
-        let Some(keyword) = voice_submit.keyword_for(session) else {
+        let Some((keyword, _)) = voice_submit.session_settings(session) else {
             return;
         };
         let matched = strip_trailing_keyword(text, &keyword).is_some();

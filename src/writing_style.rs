@@ -103,13 +103,7 @@ fn is_digit_group_separator(prev: Option<char>, next: Option<char>) -> bool {
 
 fn should_lowercase(word: &str) -> bool {
     let mut chars = word.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !first.is_uppercase() {
-        return false;
-    }
-    !chars.next().is_some_and(char::is_uppercase)
+    chars.next().is_some_and(char::is_uppercase) && !chars.next().is_some_and(char::is_uppercase)
 }
 
 fn is_pronoun_i(prev: Option<char>, rest: &str) -> bool {

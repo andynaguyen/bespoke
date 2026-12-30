@@ -490,7 +490,8 @@ impl ShortcutAction for TranscribeAction {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
 
-        *self.start_app.lock().unwrap() = utils::frontmost_app_bundle_id();
+        *self.start_app.lock().unwrap() =
+            crate::managers::history::PasteTarget::frontmost().bundle_id;
         self.goes_to_try_it
             .store(crate::try_it::dictionary_active(), Ordering::Relaxed);
 
