@@ -27,7 +27,7 @@ pub fn wav_duration(path: &Path) -> Option<Duration> {
     let reader = hound::WavReader::open(path).ok()?;
     let spec = reader.spec();
     Some(Duration::from_secs_f64(
-        reader.duration() as f64 / spec.sample_rate as f64,
+        reader.duration() as f64 / spec.sample_rate.max(1) as f64,
     ))
 }
 

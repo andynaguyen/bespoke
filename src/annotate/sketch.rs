@@ -590,11 +590,6 @@ pub fn summary_markdown(bundle: &CaptureBundle, bundle_dir: &std::path::Path) ->
         target_label(&bundle.target),
         bundle_dir.display()
     );
-    if let Some(note) = &bundle.note
-        && !note.trim().is_empty()
-    {
-        out.push_str(&format!("Note: {}\n", note.trim()));
-    }
     if let Some(crop) = &bundle.autocrop {
         out.push_str(&format!(
             "Cropped to: {} (full frames in {}/)\n",
@@ -1165,21 +1160,12 @@ mod tests {
         points
     }
 
+    /// 120 points a turn.
     fn ellipse(c: [f32; 2], r: [f32; 2], from: f32, to: f32) -> Vec<[f32; 2]> {
-        (0..=60)
-            .map(|k| {
-                let a = from + (to - from) * k as f32 / 60.0;
-                [c[0] + r[0] * a.cos(), c[1] + r[1] * a.sin()]
-            })
-            .collect()
-    }
-
-    /// An ellipse gone round `turns` times from its right-hand end, 120 points a turn.
-    fn ellipse_turns(c: [f32; 2], r: [f32; 2], turns: f32) -> Vec<[f32; 2]> {
-        let n = (120.0 * turns) as usize;
+        let n = ((to - from) / (2.0 * PI) * 120.0).round() as usize;
         (0..=n)
             .map(|k| {
-                let a = 2.0 * PI * turns * k as f32 / n as f32;
+                let a = from + (to - from) * k as f32 / n as f32;
                 [c[0] + r[0] * a.cos(), c[1] + r[1] * a.sin()]
             })
             .collect()
@@ -1375,9 +1361,9 @@ mod tests {
             ),
             ellipse([0.3, 0.3], [0.1, 0.1], 0.3, 2.0 * PI - 0.3),
             ellipse([0.3, 0.3], [0.05, 0.1], 0.2, 2.0 * PI - 0.2),
-            ellipse_turns([0.3, 0.3], [0.1, 0.08], 2.0),
-            ellipse_turns([0.3, 0.3], [0.1, 0.1], 3.0),
-            ellipse_turns([0.3, 0.3], [0.1, 0.1], 5.0),
+            ellipse([0.3, 0.3], [0.1, 0.08], 0.0, 4.0 * PI),
+            ellipse([0.3, 0.3], [0.1, 0.1], 0.0, 6.0 * PI),
+            ellipse([0.3, 0.3], [0.1, 0.1], 0.0, 10.0 * PI),
         ];
         for (i, points) in cases.iter().enumerate() {
             assert_eq!(shape_of(&stroke(points, 0)), Shape::Circle, "case {i}");
@@ -1388,10 +1374,10 @@ mod tests {
     #[test]
     fn flat_loops_count_up_to_three_turns() {
         for turns in [1.0, 3.0] {
-            let points = ellipse_turns([0.3, 0.3], [0.12, 0.03], turns);
+            let points = ellipse([0.3, 0.3], [0.12, 0.03], 0.0, 2.0 * PI * turns);
             assert_eq!(shape_of(&stroke(&points, 0)), Shape::Circle, "{turns}");
         }
-        let points = ellipse_turns([0.3, 0.3], [0.12, 0.03], 4.0);
+        let points = ellipse([0.3, 0.3], [0.12, 0.03], 0.0, 8.0 * PI);
         assert_eq!(shape_of(&stroke(&points, 0)), Shape::Mark);
     }
 
@@ -1602,38 +1588,17 @@ mod tests {
     #[test]
     fn summary_lists_keyframes_and_explains_a_missing_transcript() {
         let bundle = CaptureBundle {
-            version: 1,
-            id: "test".into(),
-            created_at_ms: 0,
-            duration_ms: 14000,
+            duration_ms: 14_000,
             target: TargetInfo {
                 mode: CaptureMode::Window,
                 app: Some("App".into()),
-                bundle_id: None,
                 window_title: Some("Window".into()),
-                window_id: None,
-                display_id: 1,
-                frame: TargetFrame {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 1000.0,
-                    height: 1000.0,
-                    scale: 1.0,
-                },
+                ..fixtures::bundle().target
             },
             transcript: TranscriptData {
                 text: "This row is too dense.".into(),
-                segments: vec![TranscriptSegment {
-                    t0: 3000,
-                    t1: 4500,
-                    text: "This row is too dense.".into(),
-                }],
                 ..Default::default()
             },
-            note: Some("Simplify it.".into()),
-            strokes: Vec::new(),
-            marks: Vec::new(),
-            events: Vec::new(),
             keyframes: vec![Keyframe {
                 index: 1,
                 t: 5100,
@@ -1644,17 +1609,10 @@ mod tests {
                 mark_id: None,
                 cursor: None,
             }],
-            contact_sheet: "contact.png".into(),
-            video: None,
-            video_offset_ms: 0,
-            audio: None,
-            windows: Vec::new(),
-            cursor: Vec::new(),
-            autocrop: None,
+            ..fixtures::bundle()
         };
         let summary = summary_markdown(&bundle, std::path::Path::new("/recordings/test"));
         assert!(summary.starts_with("[Bespoke annotation 0:14 · App “Window” · /recordings/test]"));
-        assert!(summary.contains("Note: Simplify it."));
         assert!(summary.contains("- #1 (0:05) “This row is too dense.”"));
         assert!(!summary.contains("No transcript"));
 

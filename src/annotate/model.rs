@@ -32,8 +32,6 @@ pub struct CaptureBundle {
     pub duration_ms: u64,
     pub target: TargetInfo,
     pub transcript: TranscriptData,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
     pub strokes: Vec<Stroke>,
     pub marks: Vec<Mark>,
     pub events: Vec<InteractionEvent>,
@@ -329,6 +327,56 @@ impl RgbaFrame {
             height,
             rgba,
             badge_top_right: false,
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod fixtures {
+    use super::*;
+
+    pub fn click(t: u64, x: f32, y: f32) -> InteractionEvent {
+        InteractionEvent::Click {
+            t,
+            x,
+            y,
+            button: None,
+        }
+    }
+
+    pub fn bundle() -> CaptureBundle {
+        CaptureBundle {
+            version: 1,
+            id: "bespoke-1".into(),
+            created_at_ms: 1,
+            duration_ms: 3_000,
+            target: TargetInfo {
+                mode: CaptureMode::Display,
+                app: None,
+                bundle_id: None,
+                window_title: None,
+                window_id: None,
+                display_id: 1,
+                frame: TargetFrame {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 640.0,
+                    height: 400.0,
+                    scale: 1.0,
+                },
+            },
+            transcript: TranscriptData::default(),
+            strokes: Vec::new(),
+            marks: Vec::new(),
+            events: Vec::new(),
+            keyframes: Vec::new(),
+            contact_sheet: "contact-sheet.png".into(),
+            video: None,
+            video_offset_ms: 0,
+            audio: None,
+            windows: Vec::new(),
+            cursor: Vec::new(),
+            autocrop: None,
         }
     }
 }

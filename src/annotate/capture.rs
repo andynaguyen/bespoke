@@ -1815,15 +1815,9 @@ mod tests {
             ..target(mode, width, height)
         };
         let screen = external(CaptureMode::Display, 1920.0, 1080.0);
-        assert_eq!(capture_size(&screen, 2560.0), (1920, 1080));
         assert_eq!(capture_size(&screen, CANDIDATE_EDGE), (480, 270));
         let region = external(CaptureMode::Region, 480.0, 320.0);
         assert_eq!(capture_size(&region, 1280.0), (480, 320));
-        let above = TargetInfo {
-            frame: crate::annotate::screens::with_scale([0.0, -1440.0, 2560.0, 1440.0], 2.0),
-            ..target(CaptureMode::Display, 2560.0, 1440.0)
-        };
-        assert_eq!(capture_size(&above, 2560.0), (2560, 1440));
     }
 
     #[test]

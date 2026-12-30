@@ -76,7 +76,7 @@ impl Item {
             row_aspects: rows.iter().map(|row| png_aspect(&row.path)).collect(),
             sheet,
             rows,
-            exportable: crate::annotate::export::available(capture),
+            exportable: capture.movie().is_some(),
         }
     }
 

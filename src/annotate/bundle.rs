@@ -7,8 +7,8 @@ use super::{autocrop, capture, helper, model, render, speech_model, transcribe, 
 use crate::annotate::capture::write_bundle_artifacts;
 use crate::annotate::keyframes::select_keyframes;
 use crate::annotate::model::{
-    CaptureBundle, CaptureMode, InteractionEvent, Mark, RgbaFrame, Stroke, TargetInfo,
-    TranscriptData, keyframe_budget,
+    CaptureBundle, InteractionEvent, Mark, RgbaFrame, Stroke, TargetInfo, TranscriptData,
+    keyframe_budget,
 };
 use crate::annotate::render::render_contact_sheet;
 use crate::annotate::sketch::{marks_of, summary_markdown};
@@ -65,8 +65,6 @@ fn merge_full_keyframes(
 pub struct StageTimings {
     pub started_at: Option<std::time::Instant>,
     pub stop_ms: Option<u64>,
-    pub audio_ms: Option<u64>,
-    pub candidates_ms: Option<u64>,
     pub transcribe_ms: Option<u64>,
 }
 
@@ -77,6 +75,21 @@ pub struct PreparedVisuals {
     pub frame_pngs: Vec<(String, Vec<u8>)>,
     pub full_sheet_png: Option<Vec<u8>>,
     pub full_frame_pngs: Vec<(String, Vec<u8>)>,
+}
+
+fn encode_frames(frames: &[(model::Keyframe, RgbaFrame)]) -> Option<Vec<(String, Vec<u8>)>> {
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = frames
+            .iter()
+            .map(|(kf, frame)| {
+                scope.spawn(move || render::encode_png(frame).ok().map(|b| (kf.file.clone(), b)))
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|w| w.join().ok().flatten())
+            .collect()
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -91,9 +104,6 @@ pub fn prepare_visuals(
     events: &[InteractionEvent],
     activity: &windows::ActivityLog,
 ) -> Option<PreparedVisuals> {
-    if selected.is_empty() {
-        return None;
-    }
     let (mut annotated_frames, mut cropped) = autocrop::annotate_and_crop(
         selected,
         baseline,
@@ -109,10 +119,10 @@ pub fn prepare_visuals(
     let keyframes: Vec<model::Keyframe> =
         annotated_frames.iter().map(|(kf, _)| kf.clone()).collect();
     let (full_sheet, contact_sheet) = std::thread::scope(|scope| {
-        let full_handle = cropped.as_ref().map(|(_, full)| {
-            scope.spawn(|| render::render_contact_sheet_for_duration(duration_ms, full))
-        });
-        let sheet = render::render_contact_sheet_for_duration(duration_ms, &annotated_frames);
+        let full_handle = cropped
+            .as_ref()
+            .map(|(_, full)| scope.spawn(|| render_contact_sheet(full)));
+        let sheet = render_contact_sheet(&annotated_frames);
         (full_handle.and_then(|h| h.join().ok()), sheet)
     });
     render::stamp_keyframe_badges(&mut annotated_frames);
@@ -120,40 +130,11 @@ pub fn prepare_visuals(
         render::stamp_keyframe_badges(full);
     }
     let contact_sheet_png = render::encode_png(&contact_sheet).ok()?;
-    let frame_pngs: Vec<(String, Vec<u8>)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = annotated_frames
-            .iter()
-            .map(|(kf, frame)| {
-                scope.spawn(move || render::encode_png(frame).ok().map(|b| (kf.file.clone(), b)))
-            })
-            .collect();
-        workers
-            .into_iter()
-            .map(|w| w.join().ok().flatten())
-            .collect::<Option<Vec<_>>>()
-    })?;
+    let frame_pngs = encode_frames(&annotated_frames)?;
     let (autocrop, full_sheet_png, full_frame_pngs) = match (cropped, full_sheet) {
         (Some((info, full)), Some(sheet)) => {
             let sheet_png = render::encode_png(&sheet).ok()?;
-            let full_pngs: Vec<(String, Vec<u8>)> = std::thread::scope(|scope| {
-                let workers: Vec<_> = full
-                    .iter()
-                    .map(|(kf, frame)| {
-                        scope.spawn(move || {
-                            let name = std::path::Path::new(&kf.file)
-                                .file_name()
-                                .and_then(|n| n.to_str())?
-                                .to_owned();
-                            render::encode_png(frame).ok().map(|b| (name, b))
-                        })
-                    })
-                    .collect();
-                workers
-                    .into_iter()
-                    .map(|w| w.join().ok().flatten())
-                    .collect::<Option<Vec<_>>>()
-            })?;
-            (Some(info), Some(sheet_png), full_pngs)
+            (Some(info), Some(sheet_png), encode_frames(&full)?)
         }
         _ => (None, None, Vec::new()),
     };
@@ -171,39 +152,32 @@ pub fn prepare_visuals(
 pub struct SourceExtras {
     pub activity: windows::ActivityLog,
     pub video_offset_ms: u64,
-    pub autocrop: Option<bool>,
-    pub full_frames: Option<FullFrames>,
+    pub autocrop: bool,
+    pub decoded: Vec<RgbaFrame>,
     pub prepared: Option<PreparedVisuals>,
     pub timings: StageTimings,
 }
 
-pub type FullFrames = Box<dyn Fn(&[u64]) -> Result<Vec<RgbaFrame>>>;
-
-fn movie_keyframes_with_cache(
-    movie: PathBuf,
+/// The movie's frames at `times`. Takes the ones already in `decoded` instead of decoding them again.
+fn movie_keyframes(
+    movie: &Path,
     offset_ms: u64,
-    predecoded: Vec<RgbaFrame>,
-) -> FullFrames {
-    let cache = std::sync::Mutex::new(predecoded);
-    Box::new(move |times: &[u64]| {
-        let mut pool = cache
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut out = Vec::with_capacity(times.len());
-        let mut missing = Vec::new();
-        for &t in times {
-            if let Some(idx) = pool.iter().position(|f| f.t_ms == t) {
-                out.push(pool.swap_remove(idx));
-            } else {
-                missing.push(t);
-            }
+    times: &[u64],
+    mut decoded: Vec<RgbaFrame>,
+) -> Result<Vec<RgbaFrame>> {
+    let mut out = Vec::with_capacity(times.len());
+    let mut missing = Vec::new();
+    for &t in times {
+        if let Some(idx) = decoded.iter().position(|f| f.t_ms == t) {
+            out.push(decoded.swap_remove(idx));
+        } else {
+            missing.push(t);
         }
-        drop(pool);
-        if !missing.is_empty() {
-            out.extend(movie_frames_at(&movie, &missing, offset_ms)?);
-        }
-        Ok(out)
-    })
+    }
+    if !missing.is_empty() {
+        out.extend(movie_frames_at(movie, &missing, offset_ms)?);
+    }
+    Ok(out)
 }
 
 struct FinishInstants {
@@ -229,8 +203,6 @@ fn log_finish_timings(timings: &StageTimings, at: FinishInstants) {
     let mut parts = Vec::with_capacity(10);
     for (stage, value) in [
         ("stop", timings.stop_ms),
-        ("audio", timings.audio_ms),
-        ("candidates", timings.candidates_ms),
         ("transcribe", timings.transcribe_ms),
     ] {
         if let Some(value) = value {
@@ -278,7 +250,6 @@ pub fn finalize_capture_bundle(
     strokes: Vec<Stroke>,
     events: Vec<InteractionEvent>,
     recorded_audio: Option<Vec<f32>>,
-    note: Option<String>,
     activity: windows::ActivityLog,
 ) -> Result<(PathBuf, CaptureBundle, String)> {
     let started_at = activity
@@ -298,7 +269,7 @@ pub fn finalize_capture_bundle(
         "No screenshot of the recording succeeded, so there is nothing to show"
     );
     let has_wav = wav_path.exists();
-    let crop = target.mode == CaptureMode::Display && autocrop::enabled();
+    let crop = autocrop::enabled();
     let ((transcript, transcribe_ms), (predecoded, prepared)) = std::thread::scope(|scope| {
         let transcribe_handle = scope.spawn(|| {
             let t0 = std::time::Instant::now();
@@ -308,14 +279,11 @@ pub fn finalize_capture_bundle(
             );
             (tr, t0.elapsed().as_millis() as u64)
         });
-        let pre = if let Some(ref movie) = video_path
-            && !frames.is_empty()
-        {
+        let pre = if let Some(ref movie) = video_path {
             let mut preview_marks = marks_of(&strokes);
             let budget = keyframe_budget(duration_ms);
             let preview = select_keyframes(
                 &frames,
-                &strokes,
                 &mut preview_marks,
                 &events,
                 &TranscriptData::default(),
@@ -363,20 +331,17 @@ pub fn finalize_capture_bundle(
         strokes,
         events,
         transcript,
-        video_path.clone(),
-        note,
+        video_path,
         SourceExtras {
             activity,
             video_offset_ms,
-            autocrop: Some(crop),
-            full_frames: video_path
-                .map(|movie| movie_keyframes_with_cache(movie, video_offset_ms, predecoded)),
+            autocrop: crop,
+            decoded: predecoded,
             prepared,
             timings: StageTimings {
                 started_at: Some(started_at),
                 stop_ms,
                 transcribe_ms: Some(transcribe_ms),
-                ..StageTimings::default()
             },
         },
     )
@@ -398,7 +363,6 @@ pub fn build_bundle_from_parts(
     events: Vec<InteractionEvent>,
     transcript: TranscriptData,
     video_path: Option<PathBuf>,
-    note: Option<String>,
     extras: SourceExtras,
 ) -> Result<(PathBuf, CaptureBundle, String)> {
     let total_started = extras
@@ -409,7 +373,6 @@ pub fn build_bundle_from_parts(
     let started = std::time::Instant::now();
     let selected = select_keyframes(
         &frames,
-        &strokes,
         &mut marks,
         &events,
         &transcript,
@@ -454,7 +417,6 @@ pub fn build_bundle_from_parts(
             duration_ms,
             target,
             transcript,
-            note,
             strokes,
             marks,
             events,
@@ -485,7 +447,8 @@ pub fn build_bundle_from_parts(
             let full_dir = bundle_dir.join(&info.full_frames);
             std::fs::create_dir_all(&full_dir)?;
             std::fs::write(bundle_dir.join(&info.full_contact_sheet), full_sheet_png)?;
-            for (name, bytes) in &prep.full_frame_pngs {
+            for (file, bytes) in &prep.full_frame_pngs {
+                let name = Path::new(file).file_name().unwrap_or_default();
                 std::fs::write(full_dir.join(name), bytes)?;
             }
         }
@@ -506,15 +469,11 @@ pub fn build_bundle_from_parts(
         mark_transcript_pending(bundle_dir, &bundle);
         return Ok((bundle_dir.to_path_buf(), bundle, summary));
     }
-    let baseline = {
-        let mut frames = frames;
-        frames.truncate(1);
-        frames.pop()
-    };
-    let selected = match &extras.full_frames {
-        Some(decode) if !selected.is_empty() => {
+    let baseline = frames.into_iter().next();
+    let selected = match &video_path {
+        Some(movie) => {
             let times: Vec<u64> = selected.iter().map(|(k, _)| k.t).collect();
-            match decode(&times) {
+            match movie_keyframes(movie, extras.video_offset_ms, &times, extras.decoded) {
                 Ok(full) => {
                     let total = selected.len();
                     let (merged, matched) = merge_full_keyframes(selected, full);
@@ -531,17 +490,14 @@ pub fn build_bundle_from_parts(
                 }
             }
         }
-        _ => selected,
+        None => selected,
     };
     let selected_at = std::time::Instant::now();
 
-    let crop = extras
-        .autocrop
-        .unwrap_or_else(|| target.mode == CaptureMode::Display && autocrop::enabled());
     let (mut annotated_frames, mut cropped) = autocrop::annotate_and_crop(
         selected,
         baseline.as_ref(),
-        crop,
+        extras.autocrop,
         &target,
         duration_ms,
         &strokes,
@@ -577,7 +533,6 @@ pub fn build_bundle_from_parts(
         duration_ms,
         target,
         transcript,
-        note,
         strokes,
         marks,
         events,
@@ -594,8 +549,8 @@ pub fn build_bundle_from_parts(
     let (full_sheet, contact_sheet) = std::thread::scope(|scope| {
         let full_handle = cropped
             .as_ref()
-            .map(|(_, full)| scope.spawn(|| render_contact_sheet(&bundle, full)));
-        let sheet = render_contact_sheet(&bundle, &annotated_frames);
+            .map(|(_, full)| scope.spawn(|| render_contact_sheet(full)));
+        let sheet = render_contact_sheet(&annotated_frames);
         (full_handle.map(|h| h.join().unwrap()), sheet)
     });
     render::stamp_keyframe_badges(&mut annotated_frames);
@@ -644,7 +599,7 @@ pub fn build_bundle_from_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::annotate::model::TargetFrame;
+    use crate::annotate::model::{CaptureMode, TargetFrame};
 
     fn target() -> TargetInfo {
         TargetInfo {
@@ -685,7 +640,6 @@ mod tests {
             vec![stroke],
             Vec::new(),
             TranscriptData::default(),
-            None,
             None,
             SourceExtras::default(),
         )
@@ -736,7 +690,6 @@ mod tests {
             recording,
             Vec::new(),
             Vec::new(),
-            None,
             None,
             windows::ActivityLog::default(),
         );

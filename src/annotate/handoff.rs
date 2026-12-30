@@ -79,28 +79,9 @@ pub fn open_path(target: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn resolve_bundle_dir(path_or_id: &Path) -> Result<PathBuf> {
-    if path_or_id == Path::new("latest") {
+pub fn resolve_bundle_dir(path: &Path) -> Result<PathBuf> {
+    if path == Path::new("latest") {
         return newest_saved_bundle(&default_captures_dir().context("No captures folder")?);
-    }
-    let mut path = path_or_id.to_owned();
-    if path.file_name().is_some_and(|name| name == "scrawl.json") {
-        path = path
-            .parent()
-            .context("Missing bundle directory")?
-            .to_owned();
-        if path.as_os_str().is_empty() {
-            path = PathBuf::from(".");
-        }
-    }
-    if !path.exists()
-        && path.components().count() == 1
-        && let Some(captures) = default_captures_dir()
-    {
-        path = captures.join(&path);
-        if path.extension().is_none() {
-            path.set_extension("scrawl");
-        }
     }
     ensure!(
         path.is_dir(),
@@ -339,14 +320,6 @@ impl Capture {
         self.file(self.bundle.audio.as_deref()?).ok()
     }
 
-    pub fn note(&self) -> Option<&str> {
-        self.bundle
-            .note
-            .as_deref()
-            .map(str::trim)
-            .filter(|note| !note.is_empty())
-    }
-
     pub fn summary(&self) -> String {
         crate::annotate::sketch::summary_markdown(&self.bundle, Path::new(&self.id()))
     }
@@ -442,21 +415,9 @@ impl Capture {
 }
 
 pub fn copy_string_to_clipboard(content: &str) -> Result<()> {
-    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
-    use objc2_foundation::{NSArray, NSString};
-
-    let text = NSString::from_str(content);
-    let pasteboard = NSPasteboard::generalPasteboard();
-    unsafe {
-        let types = NSArray::from_slice(&[NSPasteboardTypeString]);
-        pasteboard.clearContents();
-        pasteboard.declareTypes_owner(&types, None);
-        ensure!(
-            pasteboard.setString_forType(&text, NSPasteboardTypeString),
-            "Could not copy text to clipboard"
-        );
-    }
-    Ok(())
+    crate::system_clipboard::Clipboard
+        .write_text(content)
+        .map_err(|error| anyhow!("Could not copy text to clipboard: {error}"))
 }
 
 pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<()> {
@@ -575,15 +536,8 @@ pub fn set_config_value_in(path: &Path, key: &str, value: serde_json::Value) -> 
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
         .filter(serde_json::Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
-    match (value, config.as_object_mut()) {
-        (serde_json::Value::Null, Some(map)) => {
-            map.remove(key);
-        }
-        (value, _) => config[key] = value,
-    }
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
+    config[key] = value;
+    if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("json.tmp");
@@ -664,16 +618,12 @@ mod tests {
     }
 
     #[test]
-    fn resolves_directory_manifest_and_newest_capture() {
+    fn resolves_directory_and_newest_capture() {
         let fixture = Fixture::new();
         let older = fixture.bundle("old", 100);
         let newer = fixture.bundle("new", 200);
         assert_eq!(
             resolve_bundle_dir(&older).unwrap(),
-            (older.canonicalize().unwrap())
-        );
-        assert_eq!(
-            resolve_bundle_dir(&older.join("scrawl.json")).unwrap(),
             (older.canonicalize().unwrap())
         );
         assert_eq!(
@@ -852,7 +802,5 @@ mod tests {
         assert_eq!(cfg.autocrop, Some(serde_json::Value::Bool(false)));
         let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(raw["other"], "kept");
-        set_config_value_in(&path, "autocrop", serde_json::Value::Null).unwrap();
-        assert_eq!(load_config_from(&path).autocrop, None);
     }
 }

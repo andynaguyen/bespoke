@@ -1046,9 +1046,6 @@ impl Ctx<'_> {
 
 pub fn compute(input: &Input) -> Vec<Crop> {
     let n = input.keyframes.len();
-    if n == 0 {
-        return Vec::new();
-    }
     let ctx = Ctx {
         input,
         sw: input.screen[0].max(1.0),
@@ -1115,11 +1112,8 @@ pub fn compute(input: &Input) -> Vec<Crop> {
     out
 }
 
-pub fn label(crops: &[Crop]) -> Option<String> {
+pub fn label(crops: &[Crop]) -> String {
     let cropped: Vec<&Crop> = crops.iter().filter(|c| c.kind != CropKind::Full).collect();
-    if cropped.is_empty() {
-        return None;
-    }
     let mut apps: Vec<&str> = Vec::new();
     for c in &cropped {
         for a in &c.apps {
@@ -1131,11 +1125,11 @@ pub fn label(crops: &[Crop]) -> Option<String> {
     let focus = cropped
         .iter()
         .all(|c| matches!(c.kind, CropKind::Focus | CropKind::Activity));
-    Some(match (apps.is_empty(), focus) {
+    match (apps.is_empty(), focus) {
         (true, _) => "the activity".to_owned(),
         (false, true) => format!("the activity in {}", apps.join(" + ")),
         (false, false) => apps.join(" + "),
-    })
+    }
 }
 
 pub fn pixel_rect(r: Rect, width: u32, height: u32) -> [u32; 4] {
@@ -1149,7 +1143,10 @@ pub fn pixel_rect(r: Rect, width: u32, height: u32) -> [u32; 4] {
 }
 
 pub fn crop_frame(frame: &RgbaFrame, r: Rect) -> RgbaFrame {
-    let [x, y, w, h] = pixel_rect(r, frame.width, frame.height);
+    cut(frame, pixel_rect(r, frame.width, frame.height))
+}
+
+pub fn cut(frame: &RgbaFrame, [x, y, w, h]: [u32; 4]) -> RgbaFrame {
     let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
     for row in y..y + h {
         let start = (row as usize * frame.width as usize + x as usize) * 4;
@@ -1432,7 +1429,7 @@ pub fn annotate_and_crop(
         full.push(full_pair);
     }
     let info = crate::annotate::model::AutocropInfo {
-        label: label(&crops).unwrap_or_else(|| "the activity".into()),
+        label: label(&crops),
         full_frames: "frames-full".into(),
         full_contact_sheet: "contact-sheet-full.png".into(),
         crops: infos,
@@ -1475,6 +1472,7 @@ pub fn write_full_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotate::model::fixtures::click;
     use crate::annotate::model::{CaptureMode, KeyframeReason, TargetInfo};
     use crate::annotate::windows::WindowEntry;
 
@@ -1553,15 +1551,6 @@ mod tests {
             bounds,
             layer: 0,
             frontmost,
-        }
-    }
-
-    fn click(t: u64, x: f32, y: f32) -> InteractionEvent {
-        InteractionEvent::Click {
-            t,
-            x,
-            y,
-            button: None,
         }
     }
 

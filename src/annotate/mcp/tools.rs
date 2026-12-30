@@ -154,17 +154,13 @@ fn list_captures(captures: &Path, arguments: &Value) -> Result<Vec<Value>> {
                 1 => "1 keyframe".to_owned(),
                 n => format!("{n} keyframes"),
             };
-            let mut line = format!(
+            format!(
                 "{} · {} · {} · {} · {keyframes}",
                 capture.id(),
                 local_time(capture.created_at_ms()),
                 capture.duration(),
                 capture.target(),
-            );
-            if let Some(note) = capture.note() {
-                line.push_str(&format!(" · Note: {note}"));
-            }
-            line
+            )
         })
         .collect();
     Ok(vec![text(lines.join("\n"))])

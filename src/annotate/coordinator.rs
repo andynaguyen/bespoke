@@ -1241,7 +1241,6 @@ impl Coordinator {
                         strokes,
                         events,
                         recorded_audio,
-                        None,
                         activity,
                     );
                     match &finalized {

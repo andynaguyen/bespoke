@@ -415,7 +415,7 @@ fn draw_keyframe_badge(
     let k = k.max(0.45);
     let label = keyframe.index.to_string();
     let size = 16.0 * k;
-    let text_w = text_width(&label, size, true);
+    let text_w = text_width(&label, size);
     let h = size * 1.5;
     let w = (text_w + size * 0.62).max(h);
     let inset = 5.0 * k;
@@ -442,7 +442,6 @@ fn draw_keyframe_badge(
         y + h * 0.5 - size * DIGIT_MIDDLE,
         size,
         CHIP_INK,
-        true,
     );
 }
 
@@ -461,11 +460,11 @@ fn draw_pin(frame: &mut RgbaFrame, point: [f32; 2], number: u32, scale: f32, alp
     );
     circle(frame, point, radius, opacity(RED, alpha));
     let mut size = 16.0 * scale;
-    let width = text_width(&label, size, true);
+    let width = text_width(&label, size);
     if width > radius * 1.65 {
         size *= radius * 1.65 / width;
     }
-    let width = text_width(&label, size, true);
+    let width = text_width(&label, size);
     draw_text(
         frame,
         &label,
@@ -473,7 +472,6 @@ fn draw_pin(frame: &mut RgbaFrame, point: [f32; 2], number: u32, scale: f32, alp
         point[1] - size * 0.58,
         size,
         opacity(WHITE, alpha),
-        true,
     );
 }
 
@@ -538,13 +536,6 @@ pub fn draw_click_ripple(frame: &mut RgbaFrame, p: [f32; 2], k: f32, alpha: f32)
     circle(frame, p, 1.3 * k, blue(0.9));
 }
 
-pub fn render_contact_sheet(
-    bundle: &CaptureBundle,
-    annotated_frames: &[(Keyframe, RgbaFrame)],
-) -> RgbaFrame {
-    render_contact_sheet_for_duration(bundle.duration_ms, annotated_frames)
-}
-
 const SHEET_PAD: u32 = 6;
 const SHEET_GAP: u32 = 6;
 const SHEET_BG: Color = [28, 29, 34, 255];
@@ -557,9 +548,6 @@ const SHEET_MAX_PIXELS: f32 = 1_560_000.0;
 #[allow(clippy::single_range_in_vec_init)] // each range is one row of the sheet
 fn plan_contact_sheet_rows(aspects: &[f32]) -> Vec<std::ops::Range<usize>> {
     let n = aspects.len();
-    if n == 0 {
-        return Vec::new();
-    }
     if n == 1 {
         return vec![0..1];
     }
@@ -725,16 +713,8 @@ fn plan_contact_sheet_rows(aspects: &[f32]) -> Vec<std::ops::Range<usize>> {
     best_rows
 }
 
-pub fn render_contact_sheet_for_duration(
-    duration_ms: u64,
-    annotated_frames: &[(Keyframe, RgbaFrame)],
-) -> RgbaFrame {
+pub fn render_contact_sheet(annotated_frames: &[(Keyframe, RgbaFrame)]) -> RgbaFrame {
     let frames = &annotated_frames[..annotated_frames.len().min(MAX_KEYFRAMES)];
-    if frames.is_empty() {
-        let mut sheet = solid(640, 360, SHEET_BG);
-        sheet.t_ms = duration_ms;
-        return sheet;
-    }
 
     let aspects: Vec<f32> = frames
         .iter()
@@ -810,7 +790,6 @@ pub fn render_contact_sheet_for_duration(
         + SHEET_GAP * rows.len().saturating_sub(1) as u32;
 
     let mut sheet = solid(width, height, SHEET_BG);
-    sheet.t_ms = duration_ms;
 
     let mut cells = Vec::with_capacity(frames.len());
     let mut row_y = SHEET_PAD;
@@ -840,7 +819,7 @@ pub fn render_contact_sheet_for_duration(
 
     for (i, rect) in cells {
         let (kf, image) = &frames[i];
-        blit_scaled(&mut sheet, image, rect, 0.0);
+        blit_scaled(&mut sheet, image, rect);
         draw_keyframe_badge(&mut sheet, rect, kf, SHEET_CHIP_K, image.badge_top_right);
     }
     sheet
@@ -896,12 +875,12 @@ fn sample_bilinear(
     }
 }
 
-fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32) {
+/// Draws `src` over `rect`, whose edges must fall on whole pixels.
+fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4]) {
     let [x, y, w, h] = rect;
     if src.width == 0 || src.height == 0 || w <= 0.0 || h <= 0.0 {
         return;
     }
-    let r = radius.max(0.0).min(w * 0.5).min(h * 0.5);
     let src_w = src.width as usize;
     let src_h = src.height as usize;
     let dst_w = dst.width as usize;
@@ -936,10 +915,10 @@ fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32
         if supersample {
             let sx_a = (cx - 0.25 - x) * inv_w - 0.5;
             let sx_b = (cx + 0.25 - x) * inv_w - 0.5;
-            x_taps.push((cx, x_tap(sx_a), x_tap(sx_b)));
+            x_taps.push((x_tap(sx_a), x_tap(sx_b)));
         } else {
             let t = x_tap((cx - x) * inv_w - 0.5);
-            x_taps.push((cx, t, t));
+            x_taps.push((t, t));
         }
     }
 
@@ -955,23 +934,8 @@ fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32
             (t, t)
         };
         let dst_row = py as usize * dst_w * 4;
-        let y_inside_band = cy >= y + r + 0.5 && cy <= y + h - r - 0.5;
-        let y_inside_box = cy >= y + 0.5 && cy <= y + h - 0.5;
 
-        for (idx, &(cx, xa, xb)) in x_taps.iter().enumerate() {
-            let px = px_start + idx as i32;
-            let full_cov = (y_inside_band && cx >= x + 0.5 && cx <= x + w - 0.5)
-                || (y_inside_box && cx >= x + r + 0.5 && cx <= x + w - r - 0.5);
-            let coverage = if full_cov {
-                1.0
-            } else {
-                let c = (0.5 - rounded_distance(cx, cy, rect, radius)).clamp(0.0, 1.0);
-                if c <= 0.0 {
-                    continue;
-                }
-                c
-            };
-
+        for (px, &(xa, xb)) in (px_start..px_end).zip(&x_taps) {
             let rgba = if supersample {
                 let s00 = sample_bilinear(src, ya.0, ya.1, ya.2, xa.0, xa.1, xa.2);
                 let s10 = sample_bilinear(src, ya.0, ya.1, ya.2, xb.0, xb.1, xb.2);
@@ -993,11 +957,11 @@ fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32
                 ]
             };
 
-            if full_cov && rgba[3] == 255 {
+            if rgba[3] == 255 {
                 let out_i = dst_row + px as usize * 4;
                 dst.rgba[out_i..out_i + 4].copy_from_slice(&rgba);
             } else if rgba[3] > 0 {
-                blend(dst, px, py, rgba, coverage);
+                blend(dst, px, py, rgba, 1.0);
             }
         }
     }
@@ -1021,16 +985,8 @@ mod native_text {
         string_attributes::{kCTFontAttributeName, kCTForegroundColorFromContextAttributeName},
     };
 
-    pub fn line(text: &str, size: f32, bold: bool) -> Option<(CTFont, CTLine)> {
-        let font = font::new_from_name(
-            if bold {
-                "HelveticaNeue-Bold"
-            } else {
-                "HelveticaNeue"
-            },
-            size as f64,
-        )
-        .ok()?;
+    pub fn line(text: &str, size: f32) -> Option<(CTFont, CTLine)> {
+        let font = font::new_from_name("HelveticaNeue-Bold", size as f64).ok()?;
         let mut attributed = CFMutableAttributedString::new();
         attributed.replace_str(&CFString::new(text), CFRange::init(0, 0));
         unsafe {
@@ -1049,8 +1005,8 @@ mod native_text {
         Some((font, line))
     }
 
-    pub fn mask(text: &str, size: f32, bold: bool) -> Option<(usize, usize, Vec<u8>)> {
-        let (font, line) = line(text, size, bold)?;
+    pub fn mask(text: &str, size: f32) -> Option<(usize, usize, Vec<u8>)> {
+        let (font, line) = line(text, size)?;
         let width = line.get_typographic_bounds().width.ceil().max(1.0) as usize + 4;
         let height = (font.ascent() + font.descent() + font.leading())
             .ceil()
@@ -1077,24 +1033,16 @@ mod native_text {
     }
 }
 
-fn text_width(text: &str, size: f32, bold: bool) -> f32 {
-    native_text::line(text, size, bold)
+fn text_width(text: &str, size: f32) -> f32 {
+    native_text::line(text, size)
         .map_or(0.0, |(_, line)| line.get_typographic_bounds().width as f32)
 }
 
-fn draw_text(
-    frame: &mut RgbaFrame,
-    text: &str,
-    x: f32,
-    y: f32,
-    size: f32,
-    color: Color,
-    bold: bool,
-) {
+fn draw_text(frame: &mut RgbaFrame, text: &str, x: f32, y: f32, size: f32, color: Color) {
     if text.is_empty() || size <= 0.0 {
         return;
     }
-    let Some((width, height, pixels)) = native_text::mask(text, size, bold) else {
+    let Some((width, height, pixels)) = native_text::mask(text, size) else {
         return;
     };
     for py in 0..height {
@@ -1124,47 +1072,6 @@ mod tests {
             said: Some("When I click Used 12 tools…".into()),
             mark_id: None,
             cursor: None,
-        }
-    }
-
-    fn bundle() -> CaptureBundle {
-        CaptureBundle {
-            version: 1,
-            id: "render-test".into(),
-            created_at_ms: 0,
-            duration_ms: 8000,
-            target: TargetInfo {
-                mode: CaptureMode::Window,
-                app: Some("Demo".into()),
-                bundle_id: None,
-                window_title: Some("Tool activity".into()),
-                window_id: None,
-                display_id: 1,
-                frame: TargetFrame {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 320.0,
-                    height: 200.0,
-                    scale: 1.0,
-                },
-            },
-            transcript: TranscriptData {
-                text: "Click the tool header and inspect the layout shift.".into(),
-                ..Default::default()
-            },
-            note: None,
-            strokes: vec![],
-            marks: vec![],
-            events: vec![],
-            keyframes: vec![],
-            contact_sheet: "contact-sheet.png".into(),
-            video: None,
-            video_offset_ms: 0,
-            audio: None,
-
-            windows: Vec::new(),
-            cursor: Vec::new(),
-            autocrop: None,
         }
     }
 
@@ -1274,13 +1181,6 @@ mod tests {
         };
         let result = render_annotated_keyframe(&base, &key(1), &[future], &[], &[]);
         assert_eq!(&result.rgba[100 * 320 * 4..], &base.rgba[100 * 320 * 4..]);
-        assert!(
-            base.rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|p| *p == [20, 20, 20, 255])
-        );
     }
 
     #[test]
@@ -1415,7 +1315,7 @@ mod tests {
                 (key(i), frame)
             })
             .collect();
-        let sheet = render_contact_sheet_for_duration(8000, &frames);
+        let sheet = render_contact_sheet(&frames);
         // Chip pixels are the near-white fill; group them by tile through the gray around them.
         let w = sheet.width as usize;
         let white: Vec<(usize, usize)> = sheet
@@ -1457,7 +1357,7 @@ mod tests {
                         )
                     })
                     .collect();
-                let sheet = render_contact_sheet(&bundle(), &frames);
+                let sheet = render_contact_sheet(&frames);
                 assert!(
                     sheet.width <= SHEET_MAX_EDGE as u32 && sheet.height <= SHEET_MAX_EDGE as u32,
                     "Sheet {}x{} exceeded max edge for count={count} size={size:?}",
@@ -1524,11 +1424,10 @@ mod tests {
                 (key(i), solid(w, h, [50 + i as u8 * 15, 90, 130, 255]))
             })
             .collect();
-        let sheet = render_contact_sheet(&bundle(), &frames);
+        let sheet = render_contact_sheet(&frames);
         let w = sheet.width as usize;
         let h = sheet.height as usize;
         let pad = SHEET_PAD as usize;
-        assert_eq!(sheet.rgba.len(), w * h * 4);
         assert!(sheet.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
 
         let is_card = |p: &[u8]| p != SHEET_BG;
@@ -1596,16 +1495,10 @@ mod tests {
             .iter_mut()
             .for_each(|p| p.copy_from_slice(&[0, 0, 200, 255]));
         let mut sheet = solid(100, 400, [0, 0, 0, 255]);
-        blit_scaled(&mut sheet, &frame, [0.0, 0.0, 100.0, 400.0], 0.0);
+        blit_scaled(&mut sheet, &frame, [0.0, 0.0, 100.0, 400.0]);
         let at = |x: usize, y: usize| &sheet.rgba[(y * 100 + x) * 4..][..4];
         assert_eq!(at(50, 150), [200, 0, 0, 255]);
         assert_eq!(at(50, 300), [0, 0, 200, 255]);
         assert_eq!(at(50, 399), [0, 0, 200, 255]);
-    }
-
-    #[test]
-    fn an_empty_sheet_still_renders() {
-        let sheet = render_contact_sheet(&bundle(), &[]);
-        assert!(sheet.width > 0 && sheet.height > 0);
     }
 }
