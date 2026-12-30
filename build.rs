@@ -191,8 +191,8 @@ fn embed_locales() {
 fn embed_release_notes() {
     let notes_dir = manifest_dir().join("release-notes");
     let images_dir = notes_dir.join("images");
+    // This covers `images/` too. A line for it would rebuild every time while it doesn't exist.
     println!("cargo:rerun-if-changed={}", notes_dir.display());
-    println!("cargo:rerun-if-changed={}", images_dir.display());
 
     let mut notes: Vec<(String, PathBuf)> = std::fs::read_dir(&notes_dir)
         .map(|dir| {
@@ -276,6 +276,9 @@ fn build_apple_intelligence_bridge() {
     println!("cargo:rerun-if-changed={REAL_SWIFT_FILE}");
     println!("cargo:rerun-if-changed={STUB_SWIFT_FILE}");
     println!("cargo:rerun-if-changed={BRIDGE_HEADER}");
+    for name in ["BESPOKE_FORCE_AI_STUB", "SDKROOT", "SWIFTC"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
     let object_path = out_dir.join("apple_intelligence.o");
