@@ -1221,9 +1221,13 @@ pub fn start_global_input_tap(telemetry: Arc<SharedCaptureTelemetry>) {
             "unavailable; polling the mouse buttons"
         }
     ));
-    let _ = thread::Builder::new()
+    let poller = Arc::clone(&telemetry);
+    if let Ok(handle) = thread::Builder::new()
         .name("annotate-hid-poller".into())
-        .spawn(move || run_global_hid_poller(telemetry));
+        .spawn(move || run_global_hid_poller(poller))
+    {
+        let _ = telemetry.hid_poller.set(handle.thread().clone());
+    }
 }
 
 /// `struct __CGEvent`, so `-[NSEvent CGEvent]` passes objc2's encoding check.
@@ -1433,7 +1437,7 @@ unsafe extern "C" fn key_tap_callback(
         return event;
     }
     if telemetry.matches_cancel(keycode, flags) {
-        telemetry.cancel_pressed.store(true, Ordering::Release);
+        telemetry.press_cancel();
     }
     if !telemetry.active.load(Ordering::Acquire) {
         return event;
@@ -1537,10 +1541,24 @@ pub fn post_synthetic_click(screen_x: f64, screen_y: f64) {
     }
 }
 
-/// 120 Hz poller of modifier flags and mouse buttons, neither of which needs a permission, so
+const POLL_EVERY: Duration = Duration::from_millis(8);
+const CHECK_TAP_EVERY: Duration = Duration::from_millis(500);
+
+/// How long the HID poller may sleep when nothing wants its polls: until the key tap's next check.
+fn idle_rest(since_tap_check: Option<Duration>) -> Duration {
+    since_tap_check.map_or(POLL_EVERY, |since| CHECK_TAP_EVERY.saturating_sub(since))
+}
+
+/// Whether ⇧ must be let go before it draws: it was held with another modifier, as in a shortcut.
+fn awaits_shift_release(awaiting: bool, shift: bool, other: bool) -> bool {
+    shift && (awaiting || other)
+}
+
+/// Poller of modifier flags and mouse buttons, neither of which needs a permission, so
 /// Shift-laser (`⇧` + move) and Shift-drag ink (`⇧` + drag) work across all apps (including
-/// Karabiner's virtual HID). Every 500 ms it also keeps the key tap in step with Accessibility.
-/// Key codes are never polled: reading them is Input Monitoring's.
+/// Karabiner's virtual HID). It polls at 120 Hz while `SharedCaptureTelemetry::polls_input`, which
+/// unparks it, and otherwise wakes only for the key tap. Every 500 ms it keeps the key tap in step
+/// with Accessibility. Key codes are never polled: reading them is Input Monitoring's.
 fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
     let mut prev_shift_ink = false;
     let mut await_shift_release = false;
@@ -1548,8 +1566,13 @@ fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
     let mut prev_buttons = [false; 2];
     let mut last_tap_check: Option<Instant> = None;
     loop {
-        thread::sleep(Duration::from_millis(8));
-        if last_tap_check.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
+        let polling = telemetry.polls_input();
+        if polling {
+            thread::sleep(POLL_EVERY);
+        } else {
+            thread::park_timeout(idle_rest(last_tap_check.map(|t| t.elapsed())));
+        }
+        if last_tap_check.is_none_or(|t| t.elapsed() >= CHECK_TAP_EVERY) {
             check_key_tap(&telemetry);
             last_tap_check = Some(Instant::now());
         }
@@ -1560,11 +1583,7 @@ fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
         let ctrl = (flags & FLAG_CONTROL) != 0;
         let alt = (flags & FLAG_ALTERNATE) != 0;
         let shift = (flags & FLAG_SHIFT) != 0;
-        if !shift {
-            await_shift_release = false;
-        } else if cmd || ctrl || alt {
-            await_shift_release = true;
-        }
+        await_shift_release = awaits_shift_release(await_shift_release, shift, cmd || ctrl || alt);
         let mod_mask =
             (u8::from(cmd) << 3) | (u8::from(ctrl) << 2) | (u8::from(alt) << 1) | u8::from(shift);
         if mod_mask != prev_mod_mask {
@@ -1580,7 +1599,8 @@ fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
                 CGEventSourceButtonState(1, 1) || CGEventSourceButtonState(0, 1),
             ]
         };
-        if !telemetry.active.load(Ordering::Acquire) {
+        // The first read after a rest is only a baseline: a button already down isn't a click.
+        if !polling || !telemetry.active.load(Ordering::Acquire) {
             prev_shift_ink = false;
             prev_buttons = buttons;
             continue;
@@ -1887,5 +1907,26 @@ mod tests {
             matches!(events[..], [InteractionEvent::Click { x, .. }] if (x - 0.9).abs() < 1e-3),
             "{events:?}"
         );
+    }
+
+    #[test]
+    fn an_idle_poller_sleeps_until_the_key_taps_next_check() {
+        let ms = Duration::from_millis;
+        assert_eq!(idle_rest(None), POLL_EVERY, "the first check is at launch");
+        assert_eq!(idle_rest(Some(ms(0))), CHECK_TAP_EVERY);
+        assert_eq!(idle_rest(Some(ms(120))), ms(380), "after an early wake");
+        assert_eq!(idle_rest(Some(ms(900))), ms(0));
+    }
+
+    #[test]
+    fn only_a_shift_held_with_another_modifier_must_be_let_go_before_it_draws() {
+        let hold = |reads: &[(bool, bool)]| {
+            reads.iter().fold(false, |awaiting, &(shift, other)| {
+                awaits_shift_release(awaiting, shift, other)
+            })
+        };
+        assert!(!hold(&[(true, false)]), "held alone as the session starts");
+        assert!(hold(&[(true, true), (true, false)]), "left from ⌥⇧S");
+        assert!(!hold(&[(true, true), (false, true), (true, false)]));
     }
 }

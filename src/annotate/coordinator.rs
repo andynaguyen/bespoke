@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use futures_util::future::{Either, select};
 use gpui::{
     App, Bounds, BoxShadow, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
     KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render,
@@ -585,6 +586,17 @@ impl Coordinator {
         rec._metal_overlay
     }
 
+    /// Whether the loop in `start` must tick every 8 ms: a held shortcut, a missing permission
+    /// waiting for the modifiers to lift, a recording, or a capsule or picker on screen. Otherwise
+    /// it sleeps until a message comes, so anything else that changes what this returns must send
+    /// `LiveOverlayEvent::Wake`.
+    fn needs_ticks(&self) -> bool {
+        self.switcher.is_held()
+            || self.gate.is_pending()
+            || self.is_recording()
+            || self.is_island_visible()
+    }
+
     pub fn is_island_visible(&self) -> bool {
         !matches!(self.island_phase, IslandPhase::Hidden)
     }
@@ -784,6 +796,10 @@ impl Coordinator {
         let changed = std::mem::discriminant(&self.island_phase) != std::mem::discriminant(&phase);
         if changed {
             self.reveal.close();
+        }
+        if !self.is_island_visible() && !matches!(phase, IslandPhase::Hidden) {
+            // A bundle that finishes after its capsule was dismissed shows one while nothing ticks.
+            let _ = self.telemetry.ui_sender.try_send(LiveOverlayEvent::Wake);
         }
         let appearing = matches!(
             self.island_phase,
@@ -1917,6 +1933,19 @@ pub fn activity(cx: &App) -> Activity {
     }
 }
 
+type Message = (Option<MenuAction>, Option<LiveOverlayEvent>);
+
+/// Waits for the next message on either channel. One sent before the call returns at once.
+async fn next_message(
+    menu: &flume::Receiver<MenuAction>,
+    events: &flume::Receiver<LiveOverlayEvent>,
+) -> Result<Message, flume::RecvError> {
+    match select(menu.recv_async(), events.recv_async()).await {
+        Either::Left((action, _)) => Ok((Some(action?), None)),
+        Either::Right((event, _)) => Ok((None, Some(event?))),
+    }
+}
+
 /// Starts Annotate in Bespoke's app, with the record, paste and cancel combos the key tap matches
 /// first.
 pub fn start(shortcuts: Shortcuts, cx: &mut App) {
@@ -1946,11 +1975,25 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
     let loop_coord = coordinator.clone();
     cx.spawn(async move |cx| {
         loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(8))
-                .await;
+            let Ok(ticking) = cx.read_entity(&loop_coord, |coord, _| {
+                let ticking = coord.needs_ticks();
+                coord.telemetry.set_engaged(ticking);
+                ticking
+            }) else {
+                return;
+            };
+            let (action, event) = if ticking {
+                cx.background_executor()
+                    .timer(Duration::from_millis(8))
+                    .await;
+                (None, None)
+            } else if let Ok(message) = next_message(&menu_rx, &ui_receiver).await {
+                message
+            } else {
+                return;
+            };
             let _ = cx.update(|cx| {
-                while let Ok(action) = menu_rx.try_recv() {
+                for action in action.into_iter().chain(menu_rx.try_iter()) {
                     match action {
                         MenuAction::ToggleCapture => {
                             loop_coord.update(cx, |coord, cx| coord.record_or_finish(cx));
@@ -1979,7 +2022,7 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
                     }
                 }
 
-                while let Ok(ev) = ui_receiver.try_recv() {
+                for ev in event.into_iter().chain(ui_receiver.try_iter()) {
                     loop_coord.update(cx, |coord, cx| match ev {
                         LiveOverlayEvent::CaptureShortcut => coord.press_shortcut(cx),
                         LiveOverlayEvent::PasteLatestShortcut => {
@@ -1995,6 +2038,7 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
                             cx.notify();
                         }
                         LiveOverlayEvent::Grants(grants) => coord.note_grants(grants),
+                        LiveOverlayEvent::Wake => {}
                     });
                 }
                 if loop_coord.read(cx).switcher.is_held() {
@@ -2020,6 +2064,95 @@ pub fn start(shortcuts: Shortcuts, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn idle_coordinator() -> (Coordinator, flume::Receiver<LiveOverlayEvent>) {
+        let (sender, events) = flume::unbounded();
+        let coordinator = Coordinator::new(SharedCaptureTelemetry::new(sender));
+        (coordinator, events)
+    }
+
+    #[test]
+    fn the_loop_ticks_for_every_phase_but_hidden() {
+        let (mut coordinator, _events) = idle_coordinator();
+        assert!(!coordinator.needs_ticks());
+        let finished_at = Instant::now();
+        for phase in [
+            IslandPhase::Selecting {
+                mode: SelectionMode::Area,
+            },
+            IslandPhase::Recording,
+            IslandPhase::Processing,
+            IslandPhase::Completed {
+                finished_at,
+                copied: true,
+            },
+            IslandPhase::Failed { finished_at },
+            IslandPhase::Dismissing,
+        ] {
+            coordinator.island_phase = phase;
+            assert!(coordinator.needs_ticks(), "{phase:?}");
+        }
+        coordinator.island_phase = IslandPhase::Hidden;
+        assert!(!coordinator.needs_ticks());
+    }
+
+    #[test]
+    fn the_loop_ticks_while_a_shortcut_is_held_or_a_permission_waits() {
+        use crate::annotate::hold::{Activity, ShortcutBehavior, TAP_MS};
+        use crate::settings::ShortcutActivation::{HoldOrToggle, PushToTalk, Toggle};
+        for activation in [Toggle, HoldOrToggle, PushToTalk] {
+            let (mut coordinator, _events) = idle_coordinator();
+            let behavior = ShortcutBehavior {
+                activation,
+                tap_ms: TAP_MS,
+            };
+            coordinator.switcher.press(0, Activity::Free, behavior);
+            assert!(coordinator.needs_ticks(), "{activation:?}");
+            coordinator.switcher.reset();
+            assert!(!coordinator.needs_ticks());
+        }
+
+        let (mut coordinator, _events) = idle_coordinator();
+        let missing = vec![crate::annotate::permissions::Permission::Accessibility];
+        coordinator.gate.defer(missing);
+        assert!(coordinator.needs_ticks());
+        coordinator.gate.tick(false);
+        assert!(!coordinator.needs_ticks());
+    }
+
+    #[test]
+    fn a_capsule_shown_while_nothing_ticks_wakes_the_loop() {
+        let (mut coordinator, events) = idle_coordinator();
+        coordinator.set_island_phase(phase_after_finish(true, true, Instant::now()));
+        assert!(matches!(events.try_recv(), Ok(LiveOverlayEvent::Wake)));
+        coordinator.set_island_phase(IslandPhase::Dismissing);
+        coordinator.set_island_phase(IslandPhase::Hidden);
+        assert!(events.is_empty(), "a hidden capsule needs no tick");
+    }
+
+    #[tokio::test]
+    async fn a_message_sent_before_or_during_the_wait_ends_it() {
+        let (menu, menu_rx) = flume::unbounded();
+        let (events, events_rx) = flume::unbounded();
+        menu.send(MenuAction::ChooseTarget).unwrap();
+        menu.send(MenuAction::OpenLatest).unwrap();
+        events.send(LiveOverlayEvent::Wake).unwrap();
+        let first = next_message(&menu_rx, &events_rx).await.unwrap();
+        assert!(matches!(first, (Some(MenuAction::ChooseTarget), None)));
+        assert_eq!((menu_rx.len(), events_rx.len()), (1, 1), "none is lost");
+        menu_rx.drain();
+        events_rx.drain();
+
+        let waiting = tokio::spawn(async move { next_message(&menu_rx, &events_rx).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!waiting.is_finished());
+        events.send(LiveOverlayEvent::CaptureShortcut).unwrap();
+        let woken = tokio::time::timeout(Duration::from_secs(5), waiting).await;
+        assert!(matches!(
+            woken.unwrap().unwrap().unwrap(),
+            (None, Some(LiveOverlayEvent::CaptureShortcut))
+        ));
+    }
 
     #[test]
     fn an_area_drag_stays_on_the_display_it_started_on() {
