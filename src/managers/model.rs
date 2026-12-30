@@ -1,6 +1,4 @@
-use super::model_capabilities::{
-    CapabilityProbe, CapabilityProber, Compatibility, GgufHeaderProber,
-};
+use super::model_capabilities::{CapabilityProbe, CapabilityProber, GgufHeaderProber};
 use crate::app_handle::AppHandle;
 use crate::settings::{self, get_settings};
 use anyhow::Result;
@@ -1670,10 +1668,9 @@ impl ModelManager {
                 }
 
                 let path = snapshot.join(&fname);
-                let probe = prober.probe_file(&path);
-                if probe.verdict != Compatibility::Compatible {
+                let Some(probe) = prober.probe_compatible(&path) else {
                     continue;
-                }
+                };
                 let caps = local_caps(&probe);
 
                 let size_mb = path
