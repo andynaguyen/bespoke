@@ -200,14 +200,7 @@ impl PostProcessingApi {
                     }
                     s.post_process_models.insert(id, String::new());
                 },
-                move |app| {
-                    shortcut::change_post_process_base_url_setting(
-                        app.clone(),
-                        provider_id.clone(),
-                        value,
-                    )?;
-                    shortcut::change_post_process_model_setting(app, provider_id, String::new())
-                },
+                move |app| shortcut::change_post_process_base_url_setting(app, provider_id, value),
                 cx,
             );
         });

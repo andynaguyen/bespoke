@@ -487,7 +487,7 @@ pub struct Config {
     pub autocrop: Option<serde_json::Value>,
 }
 
-fn log_config_once(message: String) {
+pub(super) fn log_config_once(message: String) {
     static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let mut seen = SEEN
         .lock()

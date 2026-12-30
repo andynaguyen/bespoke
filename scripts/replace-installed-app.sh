@@ -6,6 +6,11 @@ APP_NAME="Bespoke"
 NEW_APP="$1"
 INSTALLED_APP="/Applications/$APP_NAME.app"
 
+if [[ ! -x "$NEW_APP/Contents/MacOS/bespoke" || "$NEW_APP" -ef "$INSTALLED_APP" ]]; then
+  echo "Not a new copy of $APP_NAME: $NEW_APP" >&2
+  exit 1
+fi
+
 if pgrep -xq bespoke; then
   echo "Quitting $APP_NAME..."
   osascript -e "quit app \"$APP_NAME\"" || true

@@ -88,6 +88,16 @@ pub fn enabled() -> bool {
     let config = crate::annotate::handoff::default_config_path()
         .map(|path| crate::annotate::handoff::load_config_from(&path))
         .unwrap_or_default();
+    if config
+        .autocrop
+        .as_ref()
+        .is_some_and(|value| value.is_object())
+    {
+        crate::annotate::handoff::log_config_once(
+            "config.json: \"autocrop\" takes only true or false now, so its overrides do nothing"
+                .to_string(),
+        );
+    }
     enabled_in(config.autocrop.as_ref())
 }
 

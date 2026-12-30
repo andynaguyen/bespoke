@@ -1161,7 +1161,7 @@ fn check_key_tap(telemetry: &Arc<SharedCaptureTelemetry>) -> bool {
 /// Starts watching input across every app, with no Input Monitoring:
 /// - clicks, drags and scrolls from an AppKit global mouse monitor, which needs no permission
 ///   (only key events need Accessibility, per `addGlobalMonitorForEvents`' documentation);
-/// - ⇧ (ink), the laser and the switcher's held modifiers from polled modifier flags, which need
+/// - ⇧ (ink) and the switcher's held modifiers from polled modifier flags, which need
 ///   no permission either (the HID poller);
 /// - key presses (the switcher's S, Esc, ⌘Z, ⌘-chords for the window log) from an active key
 ///   event tap, which Accessibility allows and which is made, without a relaunch, as soon as

@@ -379,6 +379,9 @@ impl std::ops::DerefMut for SecretMap {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct AppSettings {
+    /// Always written as `SCHEMA_VERSION`: releases up to 1.2.0 clear the GPU device without it.
+    #[serde(skip_deserializing)]
+    pub settings_schema_version: u32,
     pub bindings: HashMap<String, ShortcutBinding>,
     pub shortcut_activation: ShortcutActivation,
     pub annotate_shortcut_activation: ShortcutActivation,
@@ -456,6 +459,8 @@ pub struct AppSettings {
     pub annotate_control_apps: bool,
     pub annotate_app_rules: Vec<AppRule>,
 }
+
+const SCHEMA_VERSION: u32 = 2;
 
 fn default_app_styles() -> Vec<AppStyleRule> {
     [
@@ -630,6 +635,7 @@ pub fn get_default_settings() -> AppSettings {
         bindings,
         shortcut_activation: ShortcutActivation::default(),
         annotate_shortcut_activation: ShortcutActivation::Toggle,
+        settings_schema_version: SCHEMA_VERSION,
         hold_threshold_ms: 300,
         audio_feedback: false,
         audio_feedback_volume: 1.0,
@@ -1333,6 +1339,18 @@ mod tests {
             TranscribeAcceleratorSetting::Auto
         );
         assert_eq!(settings.transcribe_gpu_device, None);
+    }
+
+    #[test]
+    fn settings_always_carry_the_version_older_releases_need() {
+        for stored in [
+            serde_json::json!({}),
+            serde_json::json!({ "settings_schema_version": 1 }),
+        ] {
+            let settings: AppSettings = serde_json::from_value(stored).unwrap();
+            let written = serde_json::to_value(&settings).unwrap();
+            assert_eq!(written["settings_schema_version"], 2);
+        }
     }
 
     #[test]

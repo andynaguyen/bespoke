@@ -571,6 +571,7 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
     Ok(())
 }
 
+/// Clears the picked model too, because another server has other models.
 pub fn change_post_process_base_url_setting(
     app: AppHandle,
     provider_id: String,
@@ -581,6 +582,9 @@ pub fn change_post_process_base_url_setting(
             .post_process_provider_mut(&provider_id)
             .ok_or_else(|| format!("Provider '{}' not found", provider_id))?
             .base_url = base_url;
+        settings
+            .post_process_models
+            .insert(provider_id, String::new());
         Ok(())
     })
 }

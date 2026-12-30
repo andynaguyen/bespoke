@@ -13,8 +13,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSDictionary, NSNumber, NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-/// GPUI's content view. It lives as long as its window, so drop the reference with the window.
-pub fn ns_view(window: &Window) -> Option<&'static NSView> {
+pub fn ns_view(window: &Window) -> Option<&NSView> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;

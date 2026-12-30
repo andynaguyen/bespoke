@@ -333,6 +333,12 @@ impl SettingsStore {
         self.fetching.insert(key.clone().into());
         cx.notify();
         let app = self.app.clone();
+        let base_url = |settings: &AppSettings, id: &str| {
+            settings
+                .post_process_provider(id)
+                .map(|provider| provider.base_url.clone())
+        };
+        let asked = base_url(&self.settings, &provider_id);
         cx.spawn(async move |this, cx| {
             let id = provider_id.clone();
             let result =
@@ -340,6 +346,7 @@ impl SettingsStore {
             let _ = this.update(cx, |this, cx| {
                 this.fetching.remove(key.as_str());
                 match result {
+                    Ok(_) if base_url(&this.settings, &provider_id) != asked => {}
                     Ok(models) => {
                         this.post_process_models.insert(provider_id, models);
                     }

@@ -41,18 +41,25 @@ fn get_sound_base_dir(settings: &AppSettings) -> crate::app_handle::BaseDirector
 }
 
 pub fn play_feedback_sound(app: &AppHandle, sound_type: SoundType) {
-    let app = app.clone();
-    thread::spawn(move || play_feedback_sound_blocking(&app, sound_type));
+    let settings = settings::get_settings(app);
+    if settings.audio_feedback {
+        let app = app.clone();
+        thread::spawn(move || play_sound(&app, settings, sound_type));
+    }
 }
 
 pub fn play_feedback_sound_blocking(app: &AppHandle, sound_type: SoundType) {
-    if settings::get_settings(app).audio_feedback {
-        play_test_sound(app, sound_type);
+    let settings = settings::get_settings(app);
+    if settings.audio_feedback {
+        play_sound(app, settings, sound_type);
     }
 }
 
 pub fn play_test_sound(app: &AppHandle, sound_type: SoundType) {
-    let settings = settings::get_settings(app);
+    play_sound(app, settings::get_settings(app), sound_type);
+}
+
+fn play_sound(app: &AppHandle, settings: AppSettings, sound_type: SoundType) {
     let Some(path) = resolve_sound_path(app, &settings, sound_type) else {
         return;
     };

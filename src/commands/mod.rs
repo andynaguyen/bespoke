@@ -57,7 +57,7 @@ pub fn check_apple_intelligence_available() -> bool {
     }
 }
 
-pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
+fn initialize_enigo(app: AppHandle) -> Result<(), String> {
     use crate::input::EnigoState;
 
     if app.try_state::<EnigoState>().is_some() {
@@ -72,7 +72,7 @@ pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
 
 pub struct ShortcutsInitialized;
 
-pub fn initialize_shortcuts(app: AppHandle) {
+fn initialize_shortcuts(app: AppHandle) {
     if app.try_state::<ShortcutsInitialized>().is_some() {
         log::debug!("Shortcuts already initialized");
         return;
