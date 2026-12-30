@@ -17,5 +17,8 @@ To port an upstream commit, apply its `src/` changes at the same paths and repla
 - Rust 2024: `unsafe extern` blocks, `unsafe` blocks inside `unsafe fn` bodies, and no `&` or `ref` in patterns that already borrow.
 - Removed because Bespoke never calls them: `HotkeyManager::new` (the manager always blocks its hotkeys), `get_hotkey`, `hotkey_count` and both `recv`s, `KeyboardListener::blocking_hotkeys`, `KeyEvent::changed_modifier`, `HotkeyId::as_u32`, `Hotkey::to_lowercase_string`, `open_accessibility_settings`, two error variants, and the serde derives.
 - Added `Key::is_mouse_button`, which Bespoke's callers use.
+- No polling. Upstream's `HotkeyManager` thread wakes every 100 ms to check a `running` flag. Here it blocks on the listener's events. `HotkeyManager` keeps the listener's `Tap` and drops it first, which ends the tap's thread, its event sender and then the blocked receive. `KeyboardListener::into_parts` splits the tap from its events, and `recv_timeout` and its two error variants are gone.
+- `HotkeyManager::new_with_blocking` takes a `wake` callback, which it calls after it queues hotkey events for `try_recv`. `handy_keys.rs` uses it to wake its thread through the command channel. That thread takes every waiting event before each command, so an unregister can't overtake a release.
+- `KeyboardListener::synthetic`, for tests: the listener's thread and run loop without an event tap.
 - Dropped every listener and keycode table except `platform/macos`.
 - Left out: the README, `TESTING.md`, the examples and the integration tests in `tests/`, which need Accessibility and send synthetic key presses. The unit tests run with `cargo test`.

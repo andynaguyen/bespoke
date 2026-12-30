@@ -101,6 +101,91 @@ pub(crate) fn spawn(blocking_hotkeys: Option<BlockingHotkeys>) -> Result<MacOSLi
     })
 }
 
+/// Stands in for the event tap in tests. The real listener thread runs without a tap, and
+/// this sends its events.
+#[cfg(test)]
+#[derive(Clone)]
+pub struct SyntheticKeys {
+    sender: Arc<Mutex<Option<Sender<KeyEvent>>>>,
+    tap_is_valid: Arc<AtomicBool>,
+    run_loop: Arc<Mutex<TapRunLoop>>,
+}
+
+#[cfg(test)]
+impl SyntheticKeys {
+    /// Sends an event as the tap's callback does, or returns `false` once its thread has ended.
+    pub fn send(&self, event: KeyEvent) -> bool {
+        let sender = self.sender.lock().unwrap();
+        sender.as_ref().is_some_and(|s| s.send(event).is_ok())
+    }
+
+    /// Ends the thread as a tap whose port died does.
+    pub fn invalidate_tap(&self) {
+        self.tap_is_valid
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.run_loop.lock().unwrap().stop();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn spawn_without_tap() -> (MacOSListenerState, SyntheticKeys) {
+    use objc2_core_foundation::{CFAbsoluteTimeGetCurrent, CFRunLoopTimer};
+
+    unsafe extern "C-unwind" fn never(_timer: *mut CFRunLoopTimer, _info: *mut c_void) {}
+
+    let (tx, rx) = mpsc::channel();
+    let sender = Arc::new(Mutex::new(Some(tx)));
+    let running = Arc::new(AtomicBool::new(true));
+    let tap_is_valid = Arc::new(AtomicBool::new(true));
+    let (init_tx, init_rx) = mpsc::channel();
+
+    let thread_sender = Arc::clone(&sender);
+    let thread_running = Arc::clone(&running);
+    let thread_valid = Arc::clone(&tap_is_valid);
+    let handle = thread::spawn(move || {
+        let run_loop = CFRunLoop::current().expect("thread has a run loop");
+        // A run loop without a source returns at once, so a timer takes the tap's place.
+        let timer = unsafe {
+            CFRunLoopTimer::new(
+                None,
+                CFAbsoluteTimeGetCurrent() + 86_400.0,
+                0.0,
+                0,
+                0,
+                Some(never),
+                std::ptr::null_mut(),
+            )
+        }
+        .expect("create timer");
+        run_loop.add_timer(Some(&timer), unsafe {
+            objc2_core_foundation::kCFRunLoopCommonModes
+        });
+        for _ in 0..2 {
+            init_tx.send(TapRunLoop(run_loop.clone())).unwrap();
+        }
+        while thread_running.load(std::sync::atomic::Ordering::SeqCst) {
+            CFRunLoop::run();
+            if !thread_valid.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+        }
+        thread_sender.lock().unwrap().take();
+    });
+
+    let state = MacOSListenerState {
+        event_receiver: rx,
+        thread_handle: Some(handle),
+        running,
+        run_loop: init_rx.recv().unwrap(),
+    };
+    let keys = SyntheticKeys {
+        sender,
+        tap_is_valid,
+        run_loop: Arc::new(Mutex::new(init_rx.recv().unwrap())),
+    };
+    (state, keys)
+}
+
 /// Reconcile internally tracked modifiers against the actual CGEventFlags from the OS.
 ///
 /// This corrects drift caused by missed events (e.g., tap disabled by timeout, system
