@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Checkout</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: light-dark(#e3e3e6, #38383c);
+        --soft: light-dark(#6b6b70, #a0a0a6);
+        --card: light-dark(#fff, #222225);
+        --accent: #1f7a5c;
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        background: light-dark(#f6f6f7, #161618);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      main { max-width: 640px; margin: 48px auto 160px; padding: 0 20px; }
+      h1 { margin: 0 0 24px; font-size: 26px; }
+      h2 { margin: 0 0 12px; font-size: 17px; }
+      section {
+        margin-bottom: 20px;
+        padding: 20px 24px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+      }
+      .row { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; }
+      .soft { color: var(--soft); }
+      #order-total { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 14px; font-weight: 650; }
+      .field { display: flex; gap: 10px; }
+      label { display: block; margin-bottom: 6px; font-size: 14px; }
+      input {
+        flex: 1;
+        min-width: 0;
+        height: 42px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+      }
+      input[aria-invalid="true"] { border-color: #d43f3a; }
+      button {
+        height: 42px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #pay { width: 100%; height: 48px; }
+      #discount-note { min-height: 21px; margin: 8px 0 0; font-size: 14px; }
+      #discount-note.error { color: #d43f3a; }
+      #discount-note.ok { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Checkout</h1>
+
+      <section id="order" aria-labelledby="order-heading">
+        <h2 id="order-heading">Your order</h2>
+        <div class="row"><span>Linen shirt, M</span><span>$68.00</span></div>
+        <div class="row"><span>Canvas tote</span><span>$24.00</span></div>
+        <div class="row soft"><span>Shipping</span><span>$8.00</span></div>
+        <div class="row soft" id="discount-line" hidden>
+          <span>Discount</span><span id="discount-amount"></span>
+        </div>
+        <div class="row" id="order-total"><span>Total</span><span id="total">$100.00</span></div>
+      </section>
+
+      <section id="discount" aria-labelledby="discount-heading">
+        <h2 id="discount-heading">Discount</h2>
+        <form id="discount-form">
+          <label for="discount-code">Discount code</label>
+          <div class="field">
+            <input id="discount-code" autocomplete="off" placeholder="WELCOME10" />
+            <button id="apply-discount">Apply</button>
+          </div>
+          <p id="discount-note" class="soft" role="status">One code per order.</p>
+        </form>
+      </section>
+
+      <button id="pay">Pay $100.00</button>
+    </main>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+      const subtotal = 9200;
+      const shipping = 800;
+      const codes = { WELCOME10: 0.1, FRIENDS25: 0.25 };
+
+      function render(rate) {
+        const off = Math.round(subtotal * rate);
+        const total = subtotal + shipping - off;
+        byId("discount-line").hidden = off === 0;
+        byId("discount-amount").textContent = `-${money(off)}`;
+        byId("total").textContent = money(total);
+        byId("pay").textContent = `Pay ${money(total)}`;
+      }
+
+      byId("discount-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const code = byId("discount-code").value.trim().toUpperCase();
+        const rate = codes[code] ?? 0;
+        const note = byId("discount-note");
+        byId("discount-code").setAttribute("aria-invalid", String(rate === 0));
+        note.className = rate ? "ok" : "error";
+        note.textContent = rate
+          ? `${code} takes ${rate * 100}% off your items.`
+          : code
+            ? `${code} isn't a code we know.`
+            : "Type a code first.";
+        render(rate);
+      });
+    </script>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -79,7 +79,7 @@ fn record(stopped: &mpsc::Receiver<()>) -> Result<Heard> {
     let preferred = settings
         .as_ref()
         .and_then(crate::managers::audio::preferred_input_device);
-    let mut microphone = open(preferred, channel)?;
+    let mut microphone = open(preferred, channel, None)?;
     let started = microphone
         .start(VadPolicy::Disabled)
         .map_err(|e| anyhow!("Could not start the microphone: {e}"));
@@ -189,8 +189,13 @@ fn wait_for_end(stopped: &mpsc::Receiver<()>) -> Waited {
     }
 }
 
-fn metered_microphone(channel: Option<u16>) -> Microphone {
-    let microphone = Microphone::new().with_selected_channel(channel);
+type Listener = Arc<dyn Fn(&[f32]) + Send + Sync>;
+
+fn metered_microphone(channel: Option<u16>, listener: Option<&Listener>) -> Microphone {
+    let mut microphone = Microphone::new().with_selected_channel(channel);
+    if let Some(listener) = listener.cloned() {
+        microphone = microphone.with_audio_callback(move |samples| listener(samples));
+    }
     let Some(app) = AppHandle::try_global().cloned() else {
         return microphone;
     };
@@ -205,10 +210,60 @@ fn metered_microphone(channel: Option<u16>) -> Microphone {
     })
 }
 
+/// A microphone that stays open and hands its 16 kHz samples to a listener as they arrive, for a
+/// walkthrough. Dropping it closes the device, on the thread that drops it.
+pub struct OpenMicrophone(Microphone);
+
+impl OpenMicrophone {
+    pub fn open(listener: impl Fn(&[f32]) + Send + Sync + 'static) -> Result<Self> {
+        let settings = AppHandle::try_global().map(get_settings);
+        let channel = settings.as_ref().and_then(|s| s.selected_channel);
+        let preferred = settings
+            .as_ref()
+            .and_then(crate::managers::audio::preferred_input_device);
+        let listener: Listener = Arc::new(listener);
+        let microphone = Self(open(preferred, channel, Some(&listener))?);
+        microphone.listen()?;
+        Ok(microphone)
+    }
+
+    fn listen(&self) -> Result<()> {
+        self.0
+            .start(VadPolicy::Disabled)
+            .map(drop)
+            .map_err(|e| anyhow!("Could not start the microphone: {e}"))
+    }
+
+    /// Whether the device went away, as when a headset is unplugged.
+    pub fn lost(&self) -> bool {
+        self.0.needs_reopen()
+    }
+
+    /// Drops what the recorder has kept so far, which grows by 64 KB a second, and goes on
+    /// listening.
+    pub fn forget(&self) -> Result<()> {
+        self.0
+            .stop()
+            .map_err(|e| anyhow!("Could not stop the microphone: {e}"))?;
+        self.listen()
+    }
+}
+
+impl Drop for OpenMicrophone {
+    fn drop(&mut self) {
+        let _ = self.0.stop();
+        self.0.close();
+    }
+}
+
 /// Opens `preferred`, or the system default when there is none or it won't open.
-fn open(preferred: Option<(String, cpal::Device)>, channel: Option<u16>) -> Result<Microphone> {
+fn open(
+    preferred: Option<(String, cpal::Device)>,
+    channel: Option<u16>,
+    listener: Option<&Listener>,
+) -> Result<Microphone> {
     if let Some((name, device)) = preferred {
-        let mut microphone = metered_microphone(channel);
+        let mut microphone = metered_microphone(channel, listener);
         match microphone.open(Some(device)) {
             Ok(()) => {
                 annotate_log(format!("Microphone: {name}"));
@@ -219,7 +274,7 @@ fn open(preferred: Option<(String, cpal::Device)>, channel: Option<u16>) -> Resu
             )),
         }
     }
-    let mut microphone = metered_microphone(channel);
+    let mut microphone = metered_microphone(channel, listener);
     microphone
         .open(None)
         .map_err(|e| anyhow!("Could not open the default microphone: {e}"))?;

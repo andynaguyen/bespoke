@@ -1,0 +1,419 @@
+//! The MCP tools an agent runs a walkthrough with.
+
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, anyhow, bail};
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+use super::find::{self, Query};
+use super::{Ending, HUB, Message, Phase, ax};
+use crate::annotate::screens::Rect;
+
+/// MCP clients give up on a call after about a minute.
+const LONGEST: Duration = Duration::from_secs(50);
+const DEFAULT_WAIT: u64 = 45;
+const MAX_WAIT: u64 = 45;
+/// A message that waited this long says so, because the screen may have changed since.
+const STALE: Duration = Duration::from_secs(8);
+
+pub fn list() -> Vec<Value> {
+    let hints = json!({"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false});
+    let tool = |name: &str, title: &str, description: &str, schema: Value| {
+        json!({
+            "name": name,
+            "title": title,
+            "description": description,
+            "inputSchema": schema,
+            "annotations": hints,
+        })
+    };
+    vec![
+        tool(
+            "start_walkthrough",
+            "Start walkthrough",
+            "Ask the user to let you walk them through something on their screen, like a feature you just built. They see your captions beside the interface and answer by talking and drawing. Open the app or page first, so it's in front. Waits for them to press Start.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "What you'll show, in a few words, like `Discount codes at checkout`."},
+                    "agent": {"type": "string", "description": "Your name, like `Claude`."},
+                    "app": {"type": "string", "description": "The app to point in, like `Google Chrome`. Defaults to the app in front at each `show`."}
+                },
+                "required": ["title"]
+            }),
+        ),
+        tool(
+            "show",
+            "Show caption",
+            "Put up one caption, replacing the last one, with a ring around the element it's about. Returns what the user has said or drawn since your last call. With `wait`, gives them that long to answer first.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "One or two short sentences. They read this while looking at the interface, so keep it under 160 characters."},
+                    "target": {
+                        "type": "object",
+                        "description": "The element to point at. `id` is the surest.",
+                        "properties": {
+                            "id": {"type": "string", "description": "Its DOM id, or its accessibility identifier in a native app."},
+                            "text": {"type": "string", "description": "Its visible text or accessible name."},
+                            "role": {"type": "string", "description": "Narrows `text`, like `button`, `link`, `text field` or `heading`."},
+                            "rect": {
+                                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                                "description": "Where it is, as [x, y, width, height] in screen points from the top left of the main display. For when the element can't be found. In a page: x = screenX + rect.left, y = screenY + outerHeight - innerHeight + rect.top."
+                            }
+                        }
+                    },
+                    "step": {"type": "string", "description": "Where you are, like `2 of 5`."},
+                    "wait": {"type": "number", "minimum": 0, "maximum": MAX_WAIT, "description": "Seconds to give them to read and answer. Returns as soon as they do. Allow about 1 second for every 3 words."}
+                },
+                "required": ["text"]
+            }),
+        ),
+        tool(
+            "wait_for_user",
+            "Wait for user",
+            "Wait for the user to say or draw something. Returns as soon as they finish a sentence, with a picture of each mark. Returns nothing when they stay quiet for the whole time. Then go on with the next caption, or wait again if you asked them something.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "seconds": {"type": "number", "minimum": 0, "maximum": MAX_WAIT, "description": format!("How long to wait (default {DEFAULT_WAIT}).")}
+                }
+            }),
+        ),
+        tool(
+            "end_walkthrough",
+            "End walkthrough",
+            "Take the captions down and stop listening. Call it when you're done, so the user's microphone closes.",
+            json!({"type": "object", "properties": {}}),
+        ),
+    ]
+}
+
+/// Runs a walkthrough tool, or returns `None` when `name` isn't one.
+pub async fn call(name: &str, arguments: &Value) -> Option<Result<Vec<Value>>> {
+    Some(match name {
+        "start_walkthrough" => start(arguments).await,
+        "show" => show(arguments).await,
+        "wait_for_user" => wait_for_user(arguments).await,
+        "end_walkthrough" => end(),
+        _ => return None,
+    })
+}
+
+async fn start(arguments: &Value) -> Result<Vec<Value>> {
+    let title = string(arguments, "title").ok_or_else(|| anyhow!("Pass a `title`."))?;
+    let agent = string(arguments, "agent").unwrap_or_else(|| "Your agent".into());
+    super::invite(&title, &agent, string(arguments, "app")).map_err(|why| anyhow!(why))?;
+    match HUB.answer(Instant::now() + LONGEST).await {
+        Phase::Live => Ok(vec![text(started())]),
+        Phase::Invited => Ok(vec![text(
+            "They haven't answered yet. The invitation is still up. Call start_walkthrough \
+             again with the same title to keep waiting."
+                .into(),
+        )]),
+        Phase::Idle => Ok(vec![text(match HUB.lock().ending {
+            Some(Ending::Declined) => "They pressed Not Now. Don't ask again unless they \
+                                       bring it up."
+                .into(),
+            _ => "The invitation went away without an answer.".into(),
+        })]),
+    }
+}
+
+fn started() -> String {
+    let mut out =
+        "They pressed Start. They read your captions and can't hear you. Put up the first \
+                   one with `show`."
+            .to_owned();
+    if !crate::ui::platform::microphone_granted() {
+        out.push_str(
+            " Bespoke has no Microphone permission yet, so their words may not reach you.",
+        );
+    }
+    if !crate::ui::platform::accessibility_granted() {
+        out.push_str(
+            " Bespoke has no Accessibility permission, so point with `rect`: ids and text \
+             won't be found.",
+        );
+    }
+    if !crate::annotate::capture::screen_capture_granted() {
+        out.push_str(
+            " Bespoke has no Screen Recording permission, so marks come without pictures.",
+        );
+    }
+    out
+}
+
+async fn show(arguments: &Value) -> Result<Vec<Value>> {
+    let caption =
+        string(arguments, "text").ok_or_else(|| anyhow!("Pass the caption as `text`."))?;
+    let step = string(arguments, "step");
+    let target = arguments.get("target").unwrap_or(&Value::Null);
+    let rect = rect(target)?;
+    let query = Query {
+        id: string(target, "id").map(|id| id.trim_start_matches('#').to_owned()),
+        text: string(target, "text"),
+        role: string(target, "role"),
+    };
+    if query.is_empty() && query.role.is_some() {
+        bail!("`role` narrows `text`. Pass `text` or `id` with it.");
+    }
+    let (session, app) = {
+        let state = HUB.lock();
+        if state.phase != Phase::Live {
+            drop(state);
+            return over();
+        }
+        (state.session, state.app.clone())
+    };
+    let found = if query.is_empty() {
+        None
+    } else {
+        let (app, query) = (app.clone(), query.clone());
+        let search =
+            crate::runtime::spawn_blocking(move || ax::find(app.as_deref(), &query, true)).await?;
+        Some(search)
+    };
+    let number = HUB.caption(&caption, step, rect);
+    let Some(number) = number else {
+        return over();
+    };
+    let report = match (found, rect) {
+        (Some(Ok(found)), _) => {
+            let name = find::describe(&found.element);
+            super::follow(session, number, found.node, app, query);
+            format!("Caption {number} is up, beside {name}.")
+        }
+        (Some(Err(why)), Some(_)) => {
+            format!("Caption {number} is up, beside the rect you gave. {why}")
+        }
+        (Some(Err(why)), None) => {
+            format!("Caption {number} is up without a ring. {why}")
+        }
+        (None, Some(_)) => format!("Caption {number} is up, beside the rect you gave."),
+        (None, None) => format!("Caption {number} is up."),
+    };
+    let wait = seconds(arguments, "wait").unwrap_or(Duration::ZERO);
+    let mut content = vec![text(report)];
+    content.extend(answer(wait).await);
+    Ok(content)
+}
+
+async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
+    let wait = seconds(arguments, "seconds").unwrap_or(Duration::from_secs(DEFAULT_WAIT));
+    let content = answer(wait).await;
+    if !content.is_empty() {
+        return Ok(content);
+    }
+    if HUB.lock().phase != Phase::Live {
+        return over();
+    }
+    Ok(vec![text(format!(
+        "They stayed quiet for {} s.",
+        wait.as_secs()
+    ))])
+}
+
+fn end() -> Result<Vec<Value>> {
+    if HUB.lock().phase == Phase::Idle {
+        return over();
+    }
+    super::end(Ending::Agent);
+    let mut content = vec![text(
+        "The walkthrough is over and the microphone is closed.".into(),
+    )];
+    let unread: Vec<Message> = HUB.lock().messages.drain(..).collect();
+    content.extend(unread.iter().flat_map(report));
+    Ok(content)
+}
+
+/// What the user says within `wait`, with a note when they ended the walkthrough.
+async fn answer(wait: Duration) -> Vec<Value> {
+    let now = Instant::now();
+    // Someone in the middle of a sentence gets to finish it, unless the caller didn't wait.
+    let late = if wait.is_zero() { now } else { now + LONGEST };
+    let messages = HUB.next_messages(now + wait, late).await;
+    let mut content: Vec<Value> = messages.iter().flat_map(report).collect();
+    let state = HUB.lock();
+    if state.phase != Phase::Live && !content.is_empty() {
+        content.push(text(ending(state.ending).into()));
+    } else if state.speaking {
+        content.push(text(
+            "They're speaking now. Call wait_for_user to hear the rest.".into(),
+        ));
+    }
+    content
+}
+
+/// The answer to a call that needs a live walkthrough when there is none. Ending is the user's
+/// choice, so it isn't an error. Calling before starting is.
+fn over() -> Result<Vec<Value>> {
+    let mut state = HUB.lock();
+    let Some(why) = state.ending else {
+        if state.phase == Phase::Invited {
+            bail!("They haven't pressed Start yet. Call start_walkthrough again to wait for it.");
+        }
+        bail!("No walkthrough is running. Call start_walkthrough first.");
+    };
+    let unread: Vec<Message> = state.messages.drain(..).collect();
+    drop(state);
+    let mut content: Vec<Value> = unread.iter().flat_map(report).collect();
+    content.push(text(ending(Some(why)).into()));
+    Ok(content)
+}
+
+fn ending(ending: Option<Ending>) -> &'static str {
+    match ending {
+        Some(Ending::User) => {
+            "They ended the walkthrough. Stop showing captions, and do what they asked for in it."
+        }
+        Some(Ending::Declined) => "They pressed Not Now, so no walkthrough is running.",
+        Some(Ending::Agent) => "You ended the walkthrough.",
+        Some(Ending::Timeout) | None => {
+            "The walkthrough closed after going unused. Call start_walkthrough to begin again."
+        }
+    }
+}
+
+/// A message for the agent: the words with a number at each mark, then what each mark is, with
+/// its picture.
+fn report(message: &Message) -> Vec<Value> {
+    let Message { said, during, at } = message;
+    let mut line = String::from("The user");
+    if at.elapsed() >= STALE {
+        line.push_str(&format!(", {} seconds ago", at.elapsed().as_secs()));
+    }
+    if let Some((number, caption)) = during {
+        line.push_str(&format!(", on caption {number} (\"{caption}\")"));
+    }
+    line.push_str(match said.text.as_str() {
+        "" => " drew on the screen without a word.",
+        _ => ": ",
+    });
+    if !said.text.is_empty() {
+        line.push_str(&format!("\"{}\"", said.text));
+    }
+    for (i, mark) in said.marks.iter().enumerate() {
+        line.push_str(&format!("\n[{}] They {}.", i + 1, mark.description));
+    }
+    let mut content = vec![text(line)];
+    for (i, mark) in said.marks.iter().enumerate() {
+        let Some(png) = &mark.png else { continue };
+        content.push(text(format!("[{}], in red:", i + 1)));
+        content.push(json!({
+            "type": "image",
+            "data": base64::engine::general_purpose::STANDARD.encode(png),
+            "mimeType": "image/png",
+        }));
+    }
+    content
+}
+
+fn text(text: String) -> Value {
+    json!({"type": "text", "text": text})
+}
+
+fn string(arguments: &Value, key: &str) -> Option<String> {
+    arguments
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn seconds(arguments: &Value, key: &str) -> Option<Duration> {
+    arguments
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|seconds| seconds.is_finite())
+        .map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, MAX_WAIT as f64)))
+}
+
+fn rect(target: &Value) -> Result<Option<Rect>> {
+    let Some(value) = target.get("rect").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let numbers: Vec<f64> = value
+        .as_array()
+        .map(|list| list.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default();
+    match numbers[..] {
+        [x, y, w, h] if w > 0.0 && h > 0.0 => Ok(Some([x, y, w, h])),
+        _ => bail!("`rect` is [x, y, width, height] in screen points, with a size above 0."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::compose::{Said, SeenMark};
+    use super::*;
+
+    fn message(text: &str, marks: &[(&str, Option<Vec<u8>>)]) -> Message {
+        Message {
+            said: Said {
+                t0: 0,
+                text: text.into(),
+                marks: marks
+                    .iter()
+                    .map(|(description, png)| SeenMark {
+                        description: (*description).into(),
+                        png: png.clone(),
+                        ..SeenMark::default()
+                    })
+                    .collect(),
+            },
+            during: Some((2, "The discount field".into())),
+            at: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn a_message_reads_as_words_then_marks_then_pictures() {
+        let content = report(&message(
+            "Collapse this, [1] move it here. [2]",
+            &[
+                ("circled the field", Some(vec![1, 2, 3])),
+                ("drew an arrow", None),
+            ],
+        ));
+        assert_eq!(
+            content[0]["text"],
+            "The user, on caption 2 (\"The discount field\"): \"Collapse this, [1] move it \
+             here. [2]\"\n[1] They circled the field.\n[2] They drew an arrow."
+        );
+        assert_eq!(content[1]["text"], "[1], in red:");
+        assert_eq!(content[2]["data"], "AQID");
+        assert_eq!(content.len(), 3);
+    }
+
+    #[test]
+    fn marks_can_come_without_words() {
+        let content = report(&message("", &[("circled the field", None)]));
+        assert_eq!(
+            content[0]["text"],
+            "The user, on caption 2 (\"The discount field\") drew on the screen without a \
+             word.\n[1] They circled the field."
+        );
+    }
+
+    #[test]
+    fn a_rect_needs_four_numbers_and_a_size() {
+        assert_eq!(rect(&json!({})).unwrap(), None);
+        assert_eq!(
+            rect(&json!({"rect": [1, 2.5, 3, 4]})).unwrap(),
+            Some([1.0, 2.5, 3.0, 4.0])
+        );
+        assert!(rect(&json!({"rect": [1, 2, 3]})).is_err());
+        assert!(rect(&json!({"rect": [1, 2, 0, 4]})).is_err());
+    }
+
+    #[test]
+    fn waits_stay_under_a_client_timeout() {
+        let wait = |value: Value| seconds(&json!({"wait": value}), "wait");
+        assert_eq!(wait(json!(900)), Some(Duration::from_secs(MAX_WAIT)));
+        assert_eq!(wait(json!(-1)), Some(Duration::ZERO));
+        assert_eq!(wait(json!("5")), None);
+    }
+}

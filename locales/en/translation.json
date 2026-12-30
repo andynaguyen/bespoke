@@ -999,6 +999,22 @@
       "marks_one": "{{count}} mark",
       "marks_other": "{{count}} marks"
     },
+    "walkthrough": {
+      "invitation": "{{agent}} wants to show you: {{title}}",
+      "notNow": "Not Now",
+      "start": "Start",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "end": "End",
+      "opening": "Opening the microphone…",
+      "listening": "Talk, or hold ⇧ and draw",
+      "hearing": "Listening…",
+      "muted": "Muted. {{agent}} can't hear you.",
+      "working": "{{agent}} is working…",
+      "unread_one": "1 message waiting for {{agent}}",
+      "unread_other": "{{count}} messages waiting for {{agent}}",
+      "cannotHear": "Can't hear you. Check the microphone in Settings."
+    },
     "library": {
       "folder": "Captures Folder",
       "record": "Record",

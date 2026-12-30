@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::annotate::walkthrough::tools as walkthrough;
 use crate::app_handle::AppHandle;
 use crate::settings::{self, McpReach, get_settings};
 
@@ -51,8 +52,20 @@ pub fn status() -> Status {
     STATUS.lock().clone()
 }
 
+/// `PORT`, or `BESPOKE_DEV_MCP_PORT` in a debug build, so it can run beside the installed app.
+fn port() -> u16 {
+    #[cfg(debug_assertions)]
+    if let Some(port) = std::env::var("BESPOKE_DEV_MCP_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+    {
+        return port;
+    }
+    PORT
+}
+
 fn url(host: impl std::fmt::Display) -> String {
-    format!("http://{host}:{PORT}/mcp")
+    format!("http://{host}:{}/mcp", port())
 }
 
 fn agent_url(app: &AppHandle) -> Result<String> {
@@ -106,7 +119,7 @@ fn is_tailscale(address: Ipv4Addr) -> bool {
 }
 
 pub fn ssh_forward() -> String {
-    format!("RemoteForward {PORT} 127.0.0.1:{PORT}")
+    format!("RemoteForward {PORT} 127.0.0.1:{}", port())
 }
 
 pub fn claude_command(app: &AppHandle) -> Result<String> {
@@ -180,9 +193,9 @@ async fn listen(app: &AppHandle) -> Result<impl Future<Output = ()> + use<>> {
         token: token(app)?,
         captures: crate::annotate::handoff::default_captures_dir().context("No captures folder")?,
     });
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT))
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port()))
         .await
-        .with_context(|| format!("Couldn't listen on 127.0.0.1:{PORT}"))?;
+        .with_context(|| format!("Couldn't listen on 127.0.0.1:{}", port()))?;
     let tailscale = get_settings(app).annotate_mcp_reach == McpReach::Tailnet;
     Ok(async move {
         if tailscale {
@@ -203,7 +216,7 @@ async fn serve_tailscale(service: Arc<Service>) {
             while serving.join_next().await.is_some() {}
             current = address;
             if let Some(address) = address {
-                match TcpListener::bind((address, PORT)).await {
+                match TcpListener::bind((address, port())).await {
                     Ok(listener) => {
                         log::info!("Annotate MCP server listening on {}", url(address));
                         serving.spawn(serve(listener, service.clone()));
@@ -353,7 +366,7 @@ impl Service {
         let result = match method.as_str() {
             "initialize" => Ok(initialize(&params)),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools::list()})),
+            "tools/list" => Ok(json!({"tools": all_tools()})),
             "tools/call" => self.call(params).await,
             _ => Err((-32601, format!("Method not found: {method}"))),
         };
@@ -375,12 +388,16 @@ impl Service {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let captures = self.captures.clone();
-        let tool = name.clone();
-        let outcome =
-            crate::runtime::spawn_blocking(move || tools::call(&captures, &tool, &arguments))
-                .await
-                .map_err(|error| (-32603, format!("{name} failed: {error}")))?;
+        let outcome = match walkthrough::call(&name, &arguments).await {
+            Some(outcome) => Some(outcome),
+            None => {
+                let captures = self.captures.clone();
+                let tool = name.clone();
+                crate::runtime::spawn_blocking(move || tools::call(&captures, &tool, &arguments))
+                    .await
+                    .map_err(|error| (-32603, format!("{name} failed: {error}")))?
+            }
+        };
         match outcome {
             Some(Ok(content)) => Ok(json!({"content": content})),
             Some(Err(error)) => {
@@ -393,6 +410,12 @@ impl Service {
             None => Err((-32602, format!("Unknown tool: {name}"))),
         }
     }
+}
+
+fn all_tools() -> Vec<Value> {
+    let mut all = tools::list();
+    all.extend(walkthrough::list());
+    all
 }
 
 fn initialize(params: &Value) -> Value {
@@ -543,7 +566,25 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["get_capture", "get_frames", "list_captures", "get_manifest"]
+            [
+                "get_capture",
+                "get_frames",
+                "list_captures",
+                "get_manifest",
+                "start_walkthrough",
+                "show",
+                "wait_for_user",
+                "end_walkthrough"
+            ]
+        );
+
+        let early = call(&url, 10, "show", json!({"text": "Hello"})).await;
+        assert_eq!(early["result"]["isError"], true);
+        assert!(
+            early["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("start_walkthrough")
         );
 
         let capture = call(

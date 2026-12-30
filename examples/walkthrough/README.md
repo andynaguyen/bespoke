@@ -1,0 +1,18 @@
+# Try a walkthrough
+
+`checkout.html` is a checkout page with a discount field for an agent to show you.
+
+1. Install this build with `scripts/install-local.sh`. In System Settings, Bespoke needs Microphone, Accessibility and Screen Recording.
+2. On Bespoke's MCP page, set Agent Access to This Mac, and add the server to Claude Code with the command there. Restart Claude Code so it loads the new tools.
+3. Run `open -a "Google Chrome" examples/walkthrough/checkout.html`.
+4. Tell Claude: "Walk me through the discount field on the checkout page in Chrome with Bespoke. The page is `examples/walkthrough/checkout.html`, and you can edit it when I ask for changes."
+5. Press Start on the bar. Talk whenever you like. Hold ⇧ and move the pointer to draw.
+
+Things to say: "Why one code per order?", "Show me the error", or "Collapse this and move it here" while you circle the field and draw an arrow.
+
+## Limits
+
+- It stays on the display where you press Start.
+- Captions point at elements by id or text through Accessibility. Chrome builds that tree when it's first asked, so the first caption can take up to 1.5 seconds.
+- The bar shows your newest sentence only. There is no history.
+- Annotate can't record during a walkthrough.

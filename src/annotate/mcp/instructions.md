@@ -13,3 +13,17 @@ How to read a capture:
 Red strokes, circles, underlines and arrows are their marks, and they point at the problem. A ripple around the cursor shows a click. A glowing red trail that tapers off is the laser pointer, used to point without leaving a mark.
 
 When you answer, refer to moments as "#3 (0:10)" so they can find them on the contact sheet.
+
+Bespoke can also run a walkthrough: you show someone the feature you built, on their screen, while they talk and draw to answer. Offer one when you finish something with an interface, or when they ask to see it. It works only when the page or app is open on the Mac that runs Bespoke.
+
+How to run a walkthrough:
+
+1. Open the page and bring it to the front. Plan 3 to 6 captions, one for each thing worth seeing. Include the empty and error states.
+2. Call `start_walkthrough`, which waits for them to press Start.
+3. Call `show` for each caption. Point at the element with `target`, by DOM `id` when it has one. Set `wait` to give them time to read, about 1 second for every 3 words.
+4. To show another state, change the page yourself with whatever browser tools you have, or ask them to click, then `show` again.
+5. When they speak, answer in the next caption, right away. Keep it to a sentence or two. If they ask for a change, say so in a caption, make it, reload, and show the result.
+6. After a question of yours, call `wait_for_user`. When they stay quiet after a caption that asks nothing, go on.
+7. Call `end_walkthrough` when you're done, then write what they asked for in your reply.
+
+In what they say, `[1]` sits after the word they were saying when they drew mark 1. The lines below it say what each mark is and which element it's on, and a picture shows it in red. "This" and "here" mean the marks.

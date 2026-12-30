@@ -366,6 +366,10 @@ impl Coordinator {
     }
 
     pub fn press_shortcut(&mut self, cx: &mut Context<Self>) {
+        if !crate::annotate::walkthrough::make_way() {
+            annotate_log("Shortcut held back: a walkthrough is running");
+            return;
+        }
         let activity = self.activity();
         if self.gate.is_pending() {
             return;
@@ -1100,7 +1104,8 @@ impl Coordinator {
     }
 
     fn open_picker(&mut self, mode: Option<SelectionMode>, hold: bool, cx: &mut Context<Self>) {
-        if self.is_recording() || self.is_processing() {
+        if self.is_recording() || self.is_processing() || !crate::annotate::walkthrough::make_way()
+        {
             return;
         }
         annotate_log(format!(
@@ -1202,7 +1207,8 @@ impl Coordinator {
     }
 
     pub fn start_recording_with_target(&mut self, target: TargetInfo, cx: &mut Context<Self>) {
-        if self.is_recording() || self.is_processing() {
+        if self.is_recording() || self.is_processing() || !crate::annotate::walkthrough::make_way()
+        {
             return;
         }
         if !self.ready_to_record() {

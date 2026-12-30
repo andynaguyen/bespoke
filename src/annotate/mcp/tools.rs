@@ -12,14 +12,14 @@ const MAX_IMAGE_EDGE: u32 = 1600;
 const MAX_FRAMES: usize = 8;
 const MANIFEST_EXTRAS: [&str; 3] = ["cursor", "windows", "strokes"];
 
-pub fn list() -> Value {
+pub fn list() -> Vec<Value> {
     let capture = json!({
         "type": "string",
         "description": "`latest` (the default), an id like `bespoke-1792561826739-14c29-6`, or the bundle path from a pasted capture."
     });
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
-    json!([
-        {
+    vec![
+        json!({
             "name": "get_capture",
             "title": "Get capture",
             "description": "Read an Annotate capture: the summary of its keyframes, with what was said and done at each, and the contact sheet showing every keyframe. Start here when a message contains a capture/Bespoke annotation or mentions something the user just recorded.",
@@ -34,8 +34,8 @@ pub fn list() -> Value {
                 }
             },
             "annotations": read_only,
-        },
-        {
+        }),
+        json!({
             "name": "get_frames",
             "title": "Get keyframes",
             "description": format!("Get keyframes at full size by their `#N` numbers from the summary, up to {MAX_FRAMES} per call."),
@@ -58,8 +58,8 @@ pub fn list() -> Value {
                 "required": ["keyframes"]
             },
             "annotations": read_only,
-        },
-        {
+        }),
+        json!({
             "name": "list_captures",
             "title": "List captures",
             "description": "List recent Annotate captures, newest first, with their ids, times, lengths and the app recorded.",
@@ -70,8 +70,8 @@ pub fn list() -> Value {
                 }
             },
             "annotations": read_only,
-        },
-        {
+        }),
+        json!({
             "name": "get_manifest",
             "title": "Get manifest",
             "description": "Get a capture's scrawl.json: marks with their shape and box, click and key events, word timings, and how each keyframe was cropped. Cursor samples, on-screen window lists and stroke points are left out unless named in `include`.",
@@ -87,8 +87,8 @@ pub fn list() -> Value {
                 }
             },
             "annotations": read_only,
-        },
-    ])
+        }),
+    ]
 }
 
 pub fn call(captures: &Path, name: &str, arguments: &Value) -> Option<Result<Vec<Value>>> {
