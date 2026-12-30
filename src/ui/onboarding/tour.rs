@@ -230,6 +230,8 @@ pub struct CoachPreview {
 }
 
 impl CoachPreview {
+    /// Only dev snapshots, in debug builds, name a preview by its id.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub fn parse(id: &str) -> Self {
         let (stage, detail) = id.split_once('-').unwrap_or((id, ""));
         let (detail, ms) = detail.split_once('-').unwrap_or((detail, ""));

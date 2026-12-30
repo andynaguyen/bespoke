@@ -23,7 +23,7 @@ pub struct SettingsStore {
 
 struct Write {
     job: Pin<Box<dyn Future<Output = Result<(), String>> + Send>>,
-    on_done: Option<OnDone>,
+    on_done: OnDone,
 }
 
 type OnDone = Box<dyn FnOnce(Result<(), String>, &mut App)>;
@@ -159,7 +159,7 @@ impl SettingsStore {
         command: impl Future<Output = Result<(), String>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.write(key, apply, command, None, cx);
+        self.update_async_then(key, apply, command, |_, _| {}, cx);
     }
 
     pub fn update_async_then(
@@ -170,22 +170,11 @@ impl SettingsStore {
         on_done: impl FnOnce(Result<(), String>, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.write(key, apply, command, Some(Box::new(on_done)), cx);
-    }
-
-    fn write(
-        &mut self,
-        key: &str,
-        apply: impl FnOnce(&mut AppSettings),
-        command: impl Future<Output = Result<(), String>> + Send + 'static,
-        on_done: Option<OnDone>,
-        cx: &mut Context<Self>,
-    ) {
         let key = SharedString::from(key.to_string());
         apply(&mut self.settings);
         let write = Write {
             job: Box::pin(command),
-            on_done,
+            on_done: Box::new(on_done),
         };
         if let Some(write) = self.writes.start_or_wait(&key, write) {
             self.start_write(key, write, cx);
@@ -207,9 +196,7 @@ impl SettingsStore {
                 this.reload_unless_writing(cx);
             });
             // Outside the store's update, so `on_done` can update the store itself.
-            if let Some(on_done) = on_done {
-                let _ = cx.update(|cx| on_done(result, cx));
-            }
+            let _ = cx.update(|cx| on_done(result, cx));
         })
         .detach();
     }
@@ -267,13 +254,7 @@ impl SettingsStore {
                     entry.current_binding = shown;
                 }
             },
-            async move {
-                crate::runtime::spawn_blocking(move || {
-                    crate::shortcut::change_binding(app, id, binding)
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
+            run_blocking(move || crate::shortcut::change_binding(app, id, binding)),
             on_done,
             cx,
         );
@@ -304,13 +285,7 @@ impl SettingsStore {
                     None => entry.extra_bindings.push(shown),
                 }
             },
-            async move {
-                crate::runtime::spawn_blocking(move || {
-                    crate::shortcut::set_extra_binding(app, id, previous, binding)
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
+            run_blocking(move || crate::shortcut::set_extra_binding(app, id, previous, binding)),
             on_done,
             cx,
         );
@@ -336,13 +311,7 @@ impl SettingsStore {
                     *entry = updated;
                 }
             },
-            async move {
-                crate::runtime::spawn_blocking(move || {
-                    crate::shortcut::remove_shortcut(app, id, binding)
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
+            run_blocking(move || crate::shortcut::remove_shortcut(app, id, binding)),
             on_done,
             cx,
         );
@@ -354,11 +323,7 @@ impl SettingsStore {
         self.update_async(
             &key,
             |_| {},
-            async move {
-                crate::runtime::spawn_blocking(move || crate::shortcut::reset_binding(app, id))
-                    .await
-                    .map_err(|e| e.to_string())?
-            },
+            run_blocking(move || crate::shortcut::reset_binding(app, id)),
             cx,
         );
     }
@@ -385,6 +350,15 @@ impl SettingsStore {
         })
         .detach();
     }
+}
+
+/// Runs a shortcut command on a blocking thread.
+async fn run_blocking(
+    command: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    crate::runtime::spawn_blocking(command)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

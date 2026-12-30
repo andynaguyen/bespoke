@@ -145,13 +145,9 @@ impl ModelStore {
         cx.notify();
         let manager = self.manager();
         cx.spawn(async move |this, cx| {
-            let result =
-                crate::runtime::spawn_blocking(move || manager.rescan_local_models()).await;
+            let _ = crate::runtime::spawn_blocking(move || manager.rescan_local_models()).await;
             let _ = this.update(cx, |this, cx| {
                 this.is_rescanning = false;
-                if let Err(e) = result {
-                    toast::error_with(t("modelSelector.errors.rescan"), e.to_string(), cx);
-                }
                 cx.notify();
             });
         })
@@ -215,24 +211,13 @@ impl ModelStore {
         cx.notify();
 
         let app = self.app.clone();
-        cx.spawn(async move |this, cx| {
-            let id = model_id.clone();
+        cx.spawn(async move |_, cx| {
             let result = crate::runtime::run(async move {
                 let manager = app.state::<Arc<ModelManager>>();
-                crate::commands::models::download_model(app.clone(), manager, id).await
+                crate::commands::models::download_model(app.clone(), manager, model_id).await
             })
             .await;
-            let updated = this.update(cx, |this, cx| {
-                let ok = result.is_ok();
-                if !ok {
-                    this.clear_download(&model_id);
-                }
-                cx.notify();
-                ok
-            });
-            if let Ok(ok) = updated {
-                let _ = cx.update(|cx| on_done(ok, cx));
-            }
+            let _ = cx.update(|cx| on_done(result.is_ok(), cx));
         })
         .detach();
     }

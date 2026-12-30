@@ -174,16 +174,9 @@ mod macos {
     }
 
     pub fn check_now() {
-        if MainThreadMarker::new().is_none() {
-            return;
-        }
-        UPDATER.with(|slot| {
-            if let Some(updater) = slot.borrow().as_ref() {
-                // SAFETY: checkForUpdates: takes an optional sender.
-                let _: () = unsafe {
-                    msg_send![&*updater.controller, checkForUpdates: Option::<&AnyObject>::None]
-                };
-            }
+        // SAFETY: SPUUpdater's checkForUpdates takes no arguments and returns nothing.
+        with_updater(|spu| {
+            let _: () = unsafe { msg_send![spu, checkForUpdates] };
         });
     }
 

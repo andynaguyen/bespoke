@@ -33,7 +33,7 @@ const POST_PROCESS_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Clone, serde::Serialize)]
 struct RecordingErrorEvent {
     error_type: String,
-    detail: Option<String>,
+    detail: String,
 }
 
 struct EndDictationOnDrop(Arc<TranscriptionManager>);
@@ -629,7 +629,7 @@ impl ShortcutAction for TranscribeAction {
                     "recording-error",
                     RecordingErrorEvent {
                         error_type: error_type.to_string(),
-                        detail: Some(err),
+                        detail: err,
                     },
                 );
             }

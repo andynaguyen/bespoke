@@ -165,12 +165,10 @@ pub struct PlayerState {
     drag: Option<Duration>,
 }
 
-fn finish_drag(state: &Entity<PlayerState>, path: Option<&Path>, cx: &mut App) {
+fn finish_drag(state: &Entity<PlayerState>, path: &Path, cx: &mut App) {
     state.update(cx, |s, cx| {
         if let Some(to) = s.drag.take() {
-            if let Some(path) = path {
-                seek(path, to);
-            }
+            seek(path, to);
             s.offset = to;
             cx.notify();
         }
@@ -182,21 +180,20 @@ fn time_at(x: Pixels, track: Bounds<Pixels>, duration: Duration) -> Duration {
     duration.mul_f32(fraction)
 }
 
-pub fn audio_player<I: Into<ElementId>, R: Fn(&mut App) -> Option<PathBuf> + 'static>(
+pub fn audio_player<I: Into<ElementId>>(
     id: I,
-    path: Option<PathBuf>,
+    path: PathBuf,
     state: Entity<PlayerState>,
-    resolve: R,
     cx: &mut App,
-) -> impl IntoElement + use<I, R> {
+) -> impl IntoElement + use<I> {
     let p = palette(cx);
     let id: ElementId = id.into();
-    let playing = path.as_deref().is_some_and(is_playing);
+    let playing = is_playing(&path);
     let duration = state.read(cx).duration.unwrap_or_default();
     let elapsed = state
         .read(cx)
         .drag
-        .or_else(|| path.as_deref().and_then(position))
+        .or_else(|| position(&path))
         .unwrap_or(state.read(cx).offset)
         .min(duration);
     let progress = if duration.is_zero() {
@@ -240,12 +237,10 @@ pub fn audio_player<I: Into<ElementId>, R: Fn(&mut App) -> Option<PathBuf> + 'st
                 .hover(|s| s.bg(p.accent.a(0.85)))
                 .keyboard_focus(cx)
                 .on_click(move |_, _, cx| {
-                    let Some(path) = toggle_path.clone().or_else(|| resolve(cx)) else {
-                        return;
-                    };
-                    if is_playing(&path) {
-                        let pos = position(&path).unwrap_or_default();
-                        pause(&path);
+                    let path = toggle_path.as_path();
+                    if is_playing(path) {
+                        let pos = position(path).unwrap_or_default();
+                        pause(path);
                         toggle_state.update(cx, |s, cx| {
                             s.offset = pos;
                             cx.notify();
@@ -255,13 +250,13 @@ pub fn audio_player<I: Into<ElementId>, R: Fn(&mut App) -> Option<PathBuf> + 'st
                             let s = toggle_state.read(cx);
                             (s.duration, s.offset)
                         };
-                        let duration = duration.or_else(|| wav_duration(&path));
-                        let from = if ended(&path) || duration.is_some_and(|d| offset >= d) {
+                        let duration = duration.or_else(|| wav_duration(path));
+                        let from = if ended(path) || duration.is_some_and(|d| offset >= d) {
                             Duration::ZERO
                         } else {
                             offset
                         };
-                        play(&path, from);
+                        play(path, from);
                         toggle_state.update(cx, |s, cx| {
                             s.duration = duration;
                             cx.notify();
@@ -331,7 +326,7 @@ pub fn audio_player<I: Into<ElementId>, R: Fn(&mut App) -> Option<PathBuf> + 'st
                                     return;
                                 }
                                 if event.pressed_button != Some(MouseButton::Left) {
-                                    finish_drag(&move_state, move_path.as_deref(), cx);
+                                    finish_drag(&move_state, &move_path, cx);
                                     return;
                                 }
                                 move_state.update(cx, |s, cx| {
@@ -344,7 +339,7 @@ pub fn audio_player<I: Into<ElementId>, R: Fn(&mut App) -> Option<PathBuf> + 'st
                             let up_path = drag_path.clone();
                             window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
                                 if phase == DispatchPhase::Bubble {
-                                    finish_drag(&up_state, up_path.as_deref(), cx);
+                                    finish_drag(&up_state, &up_path, cx);
                                 }
                             });
                         },

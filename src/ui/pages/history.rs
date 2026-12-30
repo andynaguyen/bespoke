@@ -476,14 +476,7 @@ impl HistoryPage {
             self.ticker = None;
         }
         let state = self.player_state(id, &path, cx);
-        let file_name = entry.file_name.clone();
-        audio_player(
-            SharedString::from(format!("player-{id}")),
-            Some(path),
-            state,
-            move |_| Some(manager().get_audio_file_path(&file_name)),
-            cx,
-        )
+        audio_player(SharedString::from(format!("player-{id}")), path, state, cx)
     }
 
     fn render_inspector(

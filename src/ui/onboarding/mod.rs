@@ -11,7 +11,7 @@ pub use permissions::AccessibilityOnboarding;
 pub enum OnboardingPreview {
     Accessibility,
     Model,
-    Coach,
+    Coach(tour::CoachPreview),
 }
 
 fn top_padding() -> gpui::Pixels {

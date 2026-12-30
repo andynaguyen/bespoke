@@ -64,16 +64,6 @@ fn is_recording(activity: Activity) -> bool {
     matches!(activity, Activity::Recording(_))
 }
 
-fn initialize_input() {
-    let app = AppHandle::global().clone();
-    std::thread::spawn(move || {
-        if let Err(e) = crate::commands::initialize_enigo(app.clone()) {
-            log::warn!("Failed to initialize after permission grant: {e}");
-        }
-        crate::commands::initialize_shortcuts(app);
-    });
-}
-
 fn binding(id: &str, cx: &App) -> Vec<String> {
     SettingsStore::get(cx)
         .bindings
@@ -109,7 +99,7 @@ impl KeycapCoach {
         let microphone = crate::ui::platform::microphone_granted();
         let accessibility = crate::ui::platform::accessibility_granted();
         if accessibility {
-            initialize_input();
+            crate::commands::initialize_input();
         }
         let stage = tour::first_stage(
             tour,
@@ -314,10 +304,6 @@ impl KeycapCoach {
     }
 
     fn after_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        SettingsStore::global(cx).update(cx, |store, cx| {
-            store.refresh_audio_devices(cx);
-            store.refresh_output_devices(cx);
-        });
         let next = tour::stage_after_permissions(
             self.tour,
             Self::model_ready(&self.models, cx),
@@ -348,7 +334,7 @@ impl KeycapCoach {
             }
             Stage::Accessibility if self.ticks.is_multiple_of(PERMISSION_EVERY) => {
                 if crate::ui::platform::accessibility_granted() {
-                    initialize_input();
+                    crate::commands::initialize_input();
                     self.after_permissions(window, cx);
                 }
             }
@@ -385,7 +371,7 @@ impl KeycapCoach {
     fn poll_microphone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if crate::ui::platform::microphone_granted() {
             if crate::ui::platform::accessibility_granted() {
-                initialize_input();
+                crate::commands::initialize_input();
                 self.after_permissions(window, cx);
             } else {
                 self.enter(Stage::Accessibility, cx);

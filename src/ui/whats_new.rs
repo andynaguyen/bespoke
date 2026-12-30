@@ -22,16 +22,8 @@ pub struct ReleaseNote {
 }
 
 fn parse_version(version: &str) -> Option<(u64, u64, u64)> {
-    let v = version.trim().trim_start_matches(['v', 'V']);
-    let mut parts = v.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    let patch_part = parts.next()?;
-    let digits: String = patch_part
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    Some((major, minor, digits.parse().ok()?))
+    let mut parts = version.split('.').map(|part| part.parse().ok());
+    Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
 fn notes() -> impl Iterator<Item = ReleaseNote> {
@@ -101,12 +93,6 @@ impl WhatsNewGate {
         }
         self.shown = Some(note.version.clone());
         window.defer(cx, move |window, cx| open_modal(note, true, window, cx));
-    }
-}
-
-impl Render for WhatsNewGate {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
     }
 }
 
@@ -193,14 +179,6 @@ enum Block {
     },
 }
 
-fn is_safe_url(url: &str) -> bool {
-    url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:")
-}
-
-fn is_safe_image(src: &str) -> bool {
-    src.starts_with("/release-notes/") && !src.contains("..") && !src.contains('\\')
-}
-
 fn parse_markdown(markdown: &str) -> Vec<Block> {
     let mut stack: Vec<Vec<Block>> = vec![Vec::new()];
     let mut lists: Vec<(Option<u64>, Vec<Vec<Block>>)> = Vec::new();
@@ -276,13 +254,11 @@ fn parse_markdown(markdown: &str) -> Vec<Block> {
             }
             Event::Rule => stack.last_mut().unwrap().push(Block::Rule),
             Event::Start(Tag::Image { dest_url, .. }) => {
-                if is_safe_image(&dest_url) {
-                    flush_inline(&mut inline, &mut stack, heading);
-                    stack.last_mut().unwrap().push(Block::Image {
-                        src: dest_url.to_string(),
-                    });
-                    inline = Some(Inline::default());
-                }
+                flush_inline(&mut inline, &mut stack, heading);
+                stack.last_mut().unwrap().push(Block::Image {
+                    src: dest_url.to_string(),
+                });
+                inline = Some(Inline::default());
                 span.code = false;
             }
             Event::End(TagEnd::Image) => {
@@ -297,10 +273,8 @@ fn parse_markdown(markdown: &str) -> Vec<Block> {
             Event::End(TagEnd::Strong) => span.bold = false,
             Event::Start(Tag::Link { dest_url, .. }) => {
                 let start = inline.as_ref().map(|i| i.text.len()).unwrap_or(0);
-                if is_safe_url(&dest_url) {
-                    link = Some((start, dest_url.to_string()));
-                    span.link = true;
-                }
+                link = Some((start, dest_url.to_string()));
+                span.link = true;
             }
             Event::End(TagEnd::Link) => {
                 if let (Some((start, url)), Some(inline)) = (link.take(), inline.as_mut()) {
@@ -392,10 +366,7 @@ fn render_block(block: &Block, index: usize, cx: &App) -> AnyElement {
     let id = format!("md-{index}");
     match block {
         Block::Heading(level, inline) => {
-            let base = div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .leading_snug()
-                .text_color(p.text);
+            let base = div().font_weight(FontWeight::SEMIBOLD).text_color(p.text);
             let base = match level {
                 1 => base.base_text(),
                 2 => base.text_px(15.),

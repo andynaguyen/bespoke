@@ -247,23 +247,15 @@ fn write_settings_copy(data_dir: &Path, session_dir: &Path) -> Result<PathBuf, S
 }
 
 fn redact_settings(mut store: serde_json::Value) -> serde_json::Value {
-    fn redact_keys(keys: Option<&mut serde_json::Value>) {
-        let Some(serde_json::Value::Object(keys)) = keys else {
-            return;
-        };
+    if let Some(serde_json::Value::Object(keys)) =
+        store.pointer_mut("/settings/post_process_api_keys")
+    {
         for value in keys.values_mut() {
             if value.as_str().is_some_and(|key| !key.is_empty()) {
                 *value = serde_json::Value::String(REDACTED.to_string());
             }
         }
     }
-
-    redact_keys(
-        store
-            .get_mut("settings")
-            .and_then(|settings| settings.get_mut("post_process_api_keys")),
-    );
-    redact_keys(store.get_mut("post_process_api_keys"));
     store
 }
 
