@@ -101,8 +101,10 @@ impl LanguagePicker {
     }
 
     fn pick(&mut self, code: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        (self.on_select)(code, window, cx);
         self.close(window, cx);
+        // `on_select` may update this picker, and GPUI panics on that until this update ends.
+        let on_select = self.on_select.clone();
+        window.defer(cx, move |window, cx| on_select(code, window, cx));
     }
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
