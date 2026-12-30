@@ -3,6 +3,12 @@ use objc2_app_kit::{NSPasteboard, NSPasteboardItem};
 use objc2_foundation::{NSArray, NSData, NSString};
 use std::time::{Duration, Instant};
 
+const TEXT: &str = "public.utf8-plain-text";
+
+/// Some apps draw each format only when it is read. After this long, a snapshot reads only the
+/// plain text of what is left.
+const READ_FORMATS_FOR: Duration = Duration::from_secs(2);
+
 /// macOS waits 120 seconds for an app that doesn't deliver a type it promised, and does so for
 /// every type. A read this long that brings nothing means the app is stuck.
 const STUCK_AFTER: Duration = Duration::from_secs(5);
@@ -11,33 +17,21 @@ const STUCK_AFTER: Duration = Duration::from_secs(5);
 /// without data, so that clipboard managers skip it.
 const MARKER_PREFIX: &str = "org.nspasteboard.";
 
-fn with_clipboard<R>(
-    f: impl FnOnce(&mut arboard::Clipboard) -> Result<R, arboard::Error>,
-) -> Result<R, String> {
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    f(&mut clipboard).map_err(|e| e.to_string())
-}
-
 #[derive(Clone, Copy)]
 pub struct Clipboard;
 
 impl Clipboard {
     pub fn write_text(&self, text: impl AsRef<str>) -> Result<(), String> {
-        let text = text.as_ref().to_string();
-        with_clipboard(move |c| c.set_text(text))
+        self.publish(text.as_ref()).map(drop)
+    }
+
+    /// Writes `text` and returns its change count, which moves once anything else is copied.
+    pub fn publish(&self, text: &str) -> Result<isize, String> {
+        publish(&NSPasteboard::generalPasteboard(), text)
     }
 
     pub fn snapshot(&self) -> ClipboardSnapshot {
         snapshot(&NSPasteboard::generalPasteboard())
-    }
-
-    pub fn restore(&self, snapshot: &ClipboardSnapshot) {
-        restore(&NSPasteboard::generalPasteboard(), snapshot);
-    }
-
-    /// Changes each time an app copies something.
-    pub fn change_count(&self) -> isize {
-        NSPasteboard::generalPasteboard().changeCount()
     }
 
     /// Restores unless something was copied since `change_count`.
@@ -52,36 +46,68 @@ type SavedItem = Vec<(String, Vec<u8>)>;
 /// Every item on the clipboard, or `None` when it held something that couldn't be read.
 pub struct ClipboardSnapshot(Option<Vec<SavedItem>>);
 
+fn publish(board: &NSPasteboard, text: &str) -> Result<isize, String> {
+    let change_count = board.clearContents();
+    let text = ProtocolObject::from_retained(NSString::from_str(text));
+    if board.writeObjects(&NSArray::from_retained_slice(&[text])) {
+        Ok(change_count)
+    } else {
+        Err("the clipboard refused the text".to_string())
+    }
+}
+
 fn snapshot(board: &NSPasteboard) -> ClipboardSnapshot {
+    read_settled(board, || read_items(board))
+}
+
+/// Reads again when something is copied during a slow read.
+fn read_settled<T>(board: &NSPasteboard, mut read: impl FnMut() -> T) -> T {
+    for _ in 0..2 {
+        let change_count = board.changeCount();
+        let contents = read();
+        if board.changeCount() == change_count {
+            return contents;
+        }
+    }
+    read()
+}
+
+fn read_items(board: &NSPasteboard) -> ClipboardSnapshot {
     let Some(items) = board.pasteboardItems() else {
         return ClipboardSnapshot(None);
     };
+    let began = Instant::now();
     let mut stuck = false;
-    let mut read_any = false;
+    let mut skipped = false;
     let mut saved = Vec::new();
     for item in &items {
         let mut types = Vec::new();
+        let mut read = false;
         for kind in &item.types() {
             let started = Instant::now();
-            let data = if stuck { None } else { item.dataForType(&kind) };
+            let name = kind.to_string();
+            let skip = stuck || (began.elapsed() > READ_FORMATS_FOR && name != TEXT);
+            let data = if skip { None } else { item.dataForType(&kind) };
             stuck |= data.is_none() && started.elapsed() > STUCK_AFTER;
-            read_any |= data.is_some();
-            let kind = kind.to_string();
+            skipped |= skip;
+            read |= data.is_some();
             if let Some(data) = data {
-                types.push((kind, data.to_vec()));
-            } else if kind.starts_with(MARKER_PREFIX) {
-                types.push((kind, Vec::new()));
+                types.push((name, data.to_vec()));
+            } else if name.starts_with(MARKER_PREFIX) {
+                types.push((name, Vec::new()));
             }
         }
-        saved.push(types);
+        if read {
+            saved.push(types);
+        }
     }
-    if stuck {
-        log::warn!("The app that filled the clipboard is stuck, so some of it can't be restored");
+    if stuck || skipped {
+        log::warn!("The app that filled the clipboard is slow, so some of it can't be restored");
     }
-    ClipboardSnapshot((read_any || items.is_empty()).then_some(saved))
+    ClipboardSnapshot((!saved.is_empty() || items.is_empty()).then_some(saved))
 }
 
-fn restore(board: &NSPasteboard, snapshot: &ClipboardSnapshot) {
+fn restore_if_unchanged(board: &NSPasteboard, snapshot: &ClipboardSnapshot, change_count: isize) {
     let Some(saved) = &snapshot.0 else {
         log::warn!("Couldn't read the previous clipboard, so there is nothing to restore");
         return;
@@ -96,17 +122,14 @@ fn restore(board: &NSPasteboard, snapshot: &ClipboardSnapshot) {
             ProtocolObject::from_retained(item)
         })
         .collect();
+    // Copying a large snapshot takes time, so this check comes right before the write.
+    if board.changeCount() != change_count {
+        log::info!("Something was copied during the paste, leaving the clipboard untouched");
+        return;
+    }
     board.clearContents();
     if !board.writeObjects(&NSArray::from_retained_slice(&items)) {
         log::warn!("Couldn't restore the previous clipboard");
-    }
-}
-
-fn restore_if_unchanged(board: &NSPasteboard, snapshot: &ClipboardSnapshot, change_count: isize) {
-    if board.changeCount() == change_count {
-        restore(board, snapshot);
-    } else {
-        log::info!("Something was copied during the paste, leaving the clipboard untouched");
     }
 }
 
@@ -116,7 +139,6 @@ mod tests {
     use objc2::msg_send;
     use objc2::rc::Retained;
 
-    const TEXT: &str = "public.utf8-plain-text";
     const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 
     struct PrivateBoard(Retained<NSPasteboard>);
@@ -167,9 +189,8 @@ mod tests {
 
         fn dictate_over(&self) {
             let saved = snapshot(&self.0);
-            self.declare(&[TEXT]);
-            self.set(TEXT, "the dictation");
-            restore_if_unchanged(&self.0, &saved, self.0.changeCount());
+            let ours = publish(&self.0, "the dictation").unwrap();
+            restore_if_unchanged(&self.0, &saved, ours);
         }
     }
 
@@ -250,11 +271,27 @@ mod tests {
     fn something_copied_during_the_paste_stays() {
         let board = PrivateBoard::new(&[&[(TEXT, "old")]]);
         let saved = snapshot(&board.0);
-        board.declare(&[TEXT]);
-        board.set(TEXT, "the dictation");
-        let ours = board.0.changeCount();
+        let ours = publish(&board.0, "the dictation").unwrap();
         board.declare(&[TEXT]);
         board.set(TEXT, "new");
+        restore_if_unchanged(&board.0, &saved, ours);
+        assert_eq!(board.contents(), [[(TEXT.into(), Some("new".into()))]]);
+    }
+
+    #[test]
+    fn something_copied_during_the_snapshot_is_what_gets_saved() {
+        let board = PrivateBoard::new(&[&[(TEXT, "old")]]);
+        let mut reads = 0;
+        let saved = read_settled(&board.0, || {
+            let saved = read_items(&board.0);
+            reads += 1;
+            if reads == 1 {
+                board.declare(&[TEXT]);
+                board.set(TEXT, "new");
+            }
+            saved
+        });
+        let ours = publish(&board.0, "the dictation").unwrap();
         restore_if_unchanged(&board.0, &saved, ours);
         assert_eq!(board.contents(), [[(TEXT.into(), Some("new".into()))]]);
     }

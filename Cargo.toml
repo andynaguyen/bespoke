@@ -26,7 +26,6 @@ gpui-component = "0.5.1"
 
 tray-icon = "0.24.1"
 global-hotkey = "0.8.0"
-arboard = "3.6.1"
 open = "5.3.3"
 dirs = "6"
 pulldown-cmark = { version = "0.13", default-features = false }
