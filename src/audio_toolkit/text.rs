@@ -12,6 +12,18 @@ pub fn build_match_key(word: &str) -> String {
         .collect()
 }
 
+/// Splits a possessive or plural s from a word: `Karat's,` is `Karat` and `'s`. The ending is
+/// empty without one, and neither part has the punctuation around the word.
+pub fn split_s_ending(word: &str) -> (&str, &str) {
+    let word = trim_punctuation(word);
+    let stem = word
+        .strip_suffix(['s', 'S'])
+        .map(|stem| stem.trim_end_matches(['\'', '’']))
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or(word);
+    word.split_at(stem.len())
+}
+
 struct CustomWordMatchKey {
     word_index: usize,
     key: String,
@@ -242,7 +254,7 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
     let mut i = 0;
 
     while i < words.len() {
-        let mut best_match: Option<(usize, &String, f64)> = None;
+        let mut best_match: Option<(usize, &String, f64, &str)> = None;
 
         for n in (1..=3).rev() {
             if i + n > words.len() {
@@ -256,35 +268,66 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
             {
                 continue;
             }
-            let parts: Vec<String> = ngram_words.iter().map(|w| build_match_key(w)).collect();
+            let find = |last: &str| {
+                let mut parts: Vec<String> =
+                    ngram_words.iter().map(|w| build_match_key(w)).collect();
+                parts[n - 1] = build_match_key(last);
+                let (entry, score) = find_best_match(
+                    &parts.concat(),
+                    custom_words,
+                    &custom_word_match_keys,
+                    threshold,
+                )?;
+                Some((parts, entry, score))
+            };
+            let whole = find(ngram_words[n - 1]);
+            let (stem, s_ending) = split_s_ending(ngram_words[n - 1]);
+            let possessive = s_ending.len() > 1;
+            // An s without an apostrophe is a plural only when the whole word matched too, because
+            // "clouds" is a word of its own. The s of "is" and "bass" isn't a plural, and "codecs"
+            // is Codex, not Codexs.
+            let try_stem =
+                possessive || (whole.is_some() && stem.len() > 1 && !stem.ends_with(['s', 'S']));
+            let stemmed = try_stem
+                .then(|| find(stem))
+                .flatten()
+                .filter(|(_, entry, _)| {
+                    possessive || !build_match_key(entry).ends_with(['s', 'x', 'z'])
+                });
+            let (found, ending) = match (whole, stemmed) {
+                (Some(whole), Some(stemmed)) if whole.2 < stemmed.2 => (Some(whole), ""),
+                (_, Some(stemmed)) => (Some(stemmed), s_ending),
+                (whole, None) => (whole, ""),
+            };
 
-            if let Some((replacement, score)) = find_best_match(
-                &parts.concat(),
-                custom_words,
-                &custom_word_match_keys,
-                threshold,
-            ) && every_word_fits(&parts, replacement, score, threshold)
+            if let Some((parts, replacement, score)) = found
+                && every_word_fits(&parts, replacement, score, threshold)
             {
                 let is_better = best_match
                     .as_ref()
-                    .is_none_or(|(_, _, best_score)| score < *best_score);
+                    .is_none_or(|(_, _, best_score, _)| score < *best_score);
                 if is_better {
-                    best_match = Some((n, replacement, score));
+                    best_match = Some((n, replacement, score, ending));
                 }
             }
         }
 
-        if let Some((n, replacement, _)) = best_match {
+        if let Some((n, replacement, _, ending)) = best_match {
             let ngram_words = &words[i..i + n];
             let (prefix, _) = extract_punctuation(ngram_words[0]);
             let (_, suffix) = extract_punctuation(ngram_words[n - 1]);
 
-            let corrected = preserve_case_pattern(ngram_words[0], replacement);
+            let cased_like = if n == 1 && !ending.is_empty() {
+                split_s_ending(ngram_words[0]).0
+            } else {
+                ngram_words[0]
+            };
+            let corrected = preserve_case_pattern(cased_like, replacement);
 
             result.push(WordSpan {
                 start: i,
                 len: n,
-                text: format!("{}{}{}", prefix, corrected, suffix),
+                text: format!("{prefix}{corrected}{ending}{suffix}"),
             });
             i += n;
         } else {
@@ -732,14 +775,14 @@ mod tests {
     fn custom_words_report_what_they_heard_and_wrote() {
         let words = ["IntraFi".to_string(), "Karat".to_string()];
         let (text, fixes) =
-            apply_custom_words_with_fixes("ping the karet team about intra fi.", &words, 0.18);
-        assert_eq!(text, "ping the Karat team about IntraFi.");
+            apply_custom_words_with_fixes("ping karet's team about intra fi.", &words, 0.18);
+        assert_eq!(text, "ping Karat's team about IntraFi.");
         assert_eq!(
             fixes,
             [
                 Fix {
-                    heard: "karet".into(),
-                    written: "Karat".into(),
+                    heard: "karet's".into(),
+                    written: "Karat's".into(),
                     replacement: false,
                 },
                 Fix {
@@ -1192,6 +1235,35 @@ mod tests {
             ("Anthropic", "ant tropic is up", "Anthropic is up"),
             ("iPhone 16", "my iPhone 15", "my iPhone 15"),
             ("iPhone 16", "my i phone 16 too", "my iPhone 16 too"),
+        ]);
+    }
+
+    #[test]
+    fn possessives_and_plurals_survive_a_correction() {
+        assert_corrections(&[
+            ("Karat", "Karat's cards", "Karat's cards"),
+            ("Karat", "Karat’s cards", "Karat’s cards"),
+            ("Karat", "it is \"karat's,\" not", "it is \"Karat's,\" not"),
+            ("Karat", "KARAT'S CARDS", "KARAT'S CARDS"),
+            ("Karat", "two Karats", "two Karats"),
+            ("Karat", "the Karats' cards", "the Karats' cards"),
+            ("iPhone", "two iphones.", "two iPhones."),
+            ("Claude", "cloud's answer", "Claude's answer"),
+            ("Claude", "the clouds", "the clouds"),
+            ("ChargeBee", "the charge bee's API", "the ChargeBee's API"),
+            ("ChargeBee", "Charge B's API", "ChargeBee's API"),
+            ("ChargeBee", "both charge bees", "both ChargeBees"),
+            // The entry ends in s itself.
+            ("Reuters", "a reuter's story", "a Reuters story"),
+            ("Reuters", "Reuters' story", "Reuters' story"),
+            ("McDonald's", "at mcdonalds", "at McDonald's"),
+            ("McDonald's", "at McDonald’s", "at McDonald's"),
+            ("Claude's", "cloud's answer", "Claude's answer"),
+            // The s is a misheard letter of the entry.
+            ("Linux", "on linus", "on Linux"),
+            ("Codex", "ask codecs", "ask Codex"),
+            ("Supabase", "in supa bass", "in Supabase"),
+            ("ClickHouse", "in click hows", "in ClickHouse"),
         ]);
     }
 

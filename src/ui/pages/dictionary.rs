@@ -8,7 +8,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 
 use crate::app_handle::AppEvent;
-use crate::audio_toolkit::{apply_custom_words_with_fixes, build_match_key};
+use crate::audio_toolkit::{apply_custom_words_with_fixes, build_match_key, split_s_ending};
 use crate::i18n::{t, t_count, t_with};
 use crate::settings::{AppSettings, Snippet};
 use crate::shortcut;
@@ -222,7 +222,7 @@ fn find_ignoring_case(haystack: &str, needle: &str) -> Option<usize> {
 }
 
 fn used_entries(take: &Take, settings: &AppSettings) -> HashSet<EntryRef> {
-    let tokens: Vec<String> = take.text.split_whitespace().map(build_match_key).collect();
+    let tokens: Vec<&str> = take.text.split_whitespace().collect();
     let words = settings
         .custom_words
         .iter()
@@ -230,11 +230,16 @@ fn used_entries(take: &Take, settings: &AppSettings) -> HashSet<EntryRef> {
         .filter_map(|(i, word)| {
             let key = build_match_key(word);
             let span = word.split_whitespace().count().max(1);
-            let fixed = take
-                .fixes
-                .iter()
-                .any(|fix| !fix.replacement && build_match_key(&fix.written) == key);
-            let spelled = !key.is_empty() && tokens.windows(span).any(|run| run.concat() == key);
+            let fixed = take.fixes.iter().filter(|fix| !fix.replacement).any(|fix| {
+                build_match_key(&fix.written) == key
+                    || build_match_key(split_s_ending(&fix.written).0) == key
+            });
+            // An exact stem, so "its" doesn't count as the plural of IT.
+            let spelled = !key.is_empty()
+                && tokens.windows(span).any(|run| {
+                    let run = run.join(" ");
+                    build_match_key(&run) == key || split_s_ending(&run).0 == word
+                });
             (fixed || spelled).then_some(EntryRef::Word(i))
         });
     let snippets = settings
@@ -1493,10 +1498,26 @@ mod tests {
     }
 
     #[test]
+    fn fired_counts_an_entry_with_a_possessive_or_plural_s() {
+        let settings = settings(&["Claude", "Karat", "IT"], vec![]);
+        let take = Take {
+            text: "Claude's plan for its Karats".into(),
+            fixes: vec![fix("cloud's", "Claude's", false)],
+            cut_by_voice: false,
+        };
+        assert_eq!(
+            used_entries(&take, &settings),
+            HashSet::from([EntryRef::Word(0), EntryRef::Word(1)])
+        );
+    }
+
+    #[test]
     fn a_word_catches_only_what_the_dictionary_would_change() {
         assert!(word_catches("intra fi", "IntraFi", 0.18));
         assert!(word_catches("linear", "Linear", 0.18));
         assert!(!word_catches("lino", "Linear", 0.18));
         assert!(!word_catches("cloud a", "Claude", 0.18));
+        assert!(word_catches("cloud's", "Claude", 0.18));
+        assert!(!word_catches("Karats", "Karat", 0.18));
     }
 }
