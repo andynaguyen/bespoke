@@ -88,6 +88,15 @@ struct Message {
     at: Instant,
 }
 
+/// Why the agent can't act yet.
+#[derive(Debug, PartialEq)]
+enum Interruption {
+    None,
+    Said(Vec<Message>),
+    /// They spoke before an earlier action, and the agent went on without answering.
+    Unanswered,
+}
+
 /// Whether the agent may use an app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Permit {
@@ -113,6 +122,9 @@ struct State {
     refused: HashSet<i32>,
     /// The app the bar asks about, by pid and name.
     asking: Option<(i32, String)>,
+    /// The user spoke before an action, and the agent hasn't answered. It sends no input until
+    /// it does, so actions it had queued stop too.
+    held: bool,
     clock: Option<Instant>,
     /// When the agent last called a tool.
     called: Option<Instant>,
@@ -499,6 +511,27 @@ impl Hub {
         }
     }
 
+    /// Waits out a sentence, then returns what the user said that the agent hasn't heard. That
+    /// holds the agent's input until its next caption or wait.
+    async fn interruption(&self, late: Instant) -> Interruption {
+        let messages = self.next_messages(Instant::now(), late).await;
+        let mut state = self.lock();
+        if !messages.is_empty() {
+            state.held = true;
+            return Interruption::Said(messages);
+        }
+        if state.held {
+            Interruption::Unanswered
+        } else {
+            Interruption::None
+        }
+    }
+
+    /// The agent answered, or listens.
+    fn release(&self) {
+        self.lock().held = false;
+    }
+
     /// Takes the user's answer to the app the bar asks about.
     fn decide(&self, allow: bool) {
         let mut state = self.lock();
@@ -869,5 +902,18 @@ mod tests {
             hub.finish(Ending::User);
         });
         assert!(stopped.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_word_stops_queued_actions_until_the_agent_answers() {
+        let (hub, session) = live();
+        let act = || hub.interruption(Instant::now());
+        assert_eq!(act().await, Interruption::None);
+        say(&hub, session, "We're done with this");
+        assert!(matches!(act().await, Interruption::Said(said) if said.len() == 1));
+        assert_eq!(act().await, Interruption::Unanswered);
+        assert_eq!(act().await, Interruption::Unanswered);
+        hub.release();
+        assert_eq!(act().await, Interruption::None);
     }
 }

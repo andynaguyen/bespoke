@@ -148,6 +148,7 @@ fn started() -> String {
 async fn show(arguments: &Value) -> Result<Vec<Value>> {
     let caption =
         string(arguments, "text").ok_or_else(|| anyhow!("Pass the caption as `text`."))?;
+    HUB.release();
     let step = string(arguments, "step");
     let target = arguments.get("target").unwrap_or(&Value::Null);
     let rect = rect(target)?;
@@ -201,6 +202,7 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
 }
 
 async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
+    HUB.release();
     let wait = seconds(arguments, "seconds").unwrap_or(Duration::from_secs(DEFAULT_WAIT));
     let content = answer(wait).await;
     if !content.is_empty() {

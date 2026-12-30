@@ -4,8 +4,9 @@
 //!
 //! - The user allows each app on the bar first. Bespoke itself is never one, or an agent could
 //!   press Allow.
-//! - Input waits for the user. Something they said or drew goes to the agent before it acts,
-//!   and it can't act in an app they're clicking or typing in.
+//! - Input waits for the user. Something they said or drew goes to the agent before it acts, and
+//!   it can't act again until it answers. It can't act in an app they're clicking or typing in.
+//! - Input goes only to a window that still shows what the agent last read there.
 //! - Only the arguments listed here reach the driver, so an agent can't pick another window or
 //!   use the driver's other tools.
 
@@ -19,7 +20,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
 use super::tools::{over, report, string, text};
-use super::{HUB, Permit, Phase, ax};
+use super::{HUB, Interruption, Permit, Phase, ax};
 use crate::annotate::cua::{self, driver::Answer, driver::Driver};
 
 /// MCP clients give up on a call after about a minute.
@@ -33,7 +34,7 @@ struct Running {
     session: u64,
     driver: Driver,
     /// The window last read in each app, by pid. Input goes to that one.
-    windows: HashMap<i32, i64>,
+    windows: HashMap<i32, Window>,
     /// When the driver last sent input, which macOS can count as the user's.
     acted: Option<Instant>,
 }
@@ -49,6 +50,13 @@ pub fn stop() {
     crate::runtime::spawn(async {
         running().lock().await.take();
     });
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Window {
+    id: i64,
+    /// A browser names its tab here, so this changes when the user goes to another one.
+    title: String,
 }
 
 struct Tool {
@@ -352,12 +360,20 @@ fn pass(tool: &Tool, arguments: &Value) -> Result<Map<String, Value>> {
 /// What the user said or drew that the agent hasn't heard. Lets them finish a sentence.
 async fn heard_first(tool: &Tool) -> Option<Vec<Value>> {
     let now = Instant::now();
-    let messages = HUB.next_messages(now, now + LONGEST).await;
-    if messages.is_empty() {
-        return None;
-    }
+    let messages = match HUB.interruption(now + LONGEST).await {
+        Interruption::None => return None,
+        Interruption::Said(messages) => messages,
+        Interruption::Unanswered => {
+            return Some(vec![text(format!(
+                "{} did nothing. They said something, and you haven't answered. Answer with \
+                 `show`, or call `wait_for_user`, before you go on.",
+                tool.name
+            ))]);
+        }
+    };
     let mut content = vec![text(format!(
-        "{} did nothing, because they said something first. Answer it before you go on.",
+        "{} did nothing, because they said something first. Answer with \
+         `show` before you go on.",
         tool.name
     ))];
     content.extend(messages.iter().flat_map(report));
@@ -374,11 +390,18 @@ impl Running {
     ) -> Result<Answer> {
         let window = if tool.name == READ {
             let window = self.front_window(pid, app).await?;
-            self.windows.insert(pid, window);
+            self.windows.insert(pid, window.clone());
             window
         } else {
+            let shown = self.front_window(pid, app).await?;
             match self.windows.get(&pid) {
-                Some(window) => *window,
+                Some(window) if *window == shown => shown,
+                Some(_) => {
+                    return Ok(refuse(format!(
+                        "{app} shows something else now, so nothing was sent. Call read_app \
+                         again."
+                    )));
+                }
                 None => {
                     return Ok(refuse(format!(
                         "Call read_app on {app} first, to see what's there."
@@ -387,7 +410,7 @@ impl Running {
             }
         };
         arguments.insert("pid".into(), pid.into());
-        arguments.insert("window_id".into(), window.into());
+        arguments.insert("window_id".into(), window.id.into());
         arguments.insert("session".into(), "walkthrough".into());
         let mut answer = self
             .driver
@@ -411,7 +434,7 @@ impl Running {
         Ok(answer)
     }
 
-    async fn front_window(&mut self, pid: i32, app: &str) -> Result<i64> {
+    async fn front_window(&mut self, pid: i32, app: &str) -> Result<Window> {
         let listed = self
             .driver
             .call("list_windows", json!({"pid": pid, "on_screen_only": true}))
@@ -422,8 +445,8 @@ impl Running {
 }
 
 /// The window in front that isn't a menu, a tooltip or a small panel.
-fn front_window(windows: &Value) -> Option<i64> {
-    windows
+fn front_window(windows: &Value) -> Option<Window> {
+    let window = windows
         .as_array()?
         .iter()
         .filter(|window| {
@@ -432,8 +455,11 @@ fn front_window(windows: &Value) -> Option<i64> {
                 && size("width") >= SMALLEST_WINDOW
                 && size("height") >= SMALLEST_WINDOW
         })
-        .max_by_key(|window| window["z_index"].as_i64())?["window_id"]
-        .as_i64()
+        .max_by_key(|window| window["z_index"].as_i64())?;
+    Some(Window {
+        id: window["window_id"].as_i64()?,
+        title: window["title"].as_str().unwrap_or_default().to_owned(),
+    })
 }
 
 fn refuse(why: String) -> Answer {
@@ -533,7 +559,7 @@ mod tests {
             window(3, 0, 64.0, 8),
             window(4, 101, 300.0, 9),
         ]);
-        assert_eq!(front_window(&windows), Some(2));
+        assert_eq!(front_window(&windows).map(|window| window.id), Some(2));
         assert_eq!(front_window(&json!([])), None);
     }
 
