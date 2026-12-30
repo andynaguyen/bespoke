@@ -11,7 +11,7 @@ use gpui::{
     WindowDecorations, WindowHandle, WindowKind, WindowOptions, canvas, div, prelude::*, px, size,
 };
 
-use super::{Ending, HUB, Phase, Snapshot};
+use super::{Decision, Ending, HUB, Phase, Question, Snapshot, control};
 use crate::annotate::audio::MIC_LEVEL_EVENT;
 use crate::annotate::capsule::{EDGE_GAP, PAD_BOTTOM, PAD_TOP, PAD_X, capsule_origin};
 use crate::annotate::capture::{self, annotate_log};
@@ -27,13 +27,20 @@ use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 use crate::ui::theme::Alpha;
 
-const BAR_W: f32 = 760.;
+/// Wide enough for the longest question and its four buttons. The clear part lets clicks through.
+const BAR_W: f32 = 900.;
 const BAR_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
 const LINE_W: f32 = 340.;
 /// The newest characters of the live transcript that fit `LINE_W`.
 const LINE_CHARS: usize = 50;
 /// How long the last words stay on the bar.
 const WORDS_LINGER: Duration = Duration::from_millis(1_800);
+/// How long the bar names the app the agent used, because a click takes a tenth of that.
+const USING_LINGER: Duration = Duration::from_secs(2);
+/// The question shortens each name on its own. The agent picks its name, and a long one would
+/// push the app's off the bar.
+const AGENT_CHARS: usize = 18;
+const APP_CHARS: usize = 28;
 const POLL: Duration = Duration::from_millis(33);
 
 const CARD_W: f32 = 300.;
@@ -84,7 +91,7 @@ pub fn open(cx: &mut App) {
                 }
                 #[cfg(debug_assertions)]
                 if snapshot.asking.is_some() && super::dev::scripted() {
-                    HUB.decide(true);
+                    control::decide(Decision::AlwaysAllow);
                 }
                 if let Some((stage, _)) = &stage {
                     stage.update(cx, |stage, cx| stage.apply(snapshot.clone(), cx));
@@ -165,6 +172,7 @@ struct Bar {
     card: Bounds<Pixels>,
     levels: [f32; capsule::METER_BARS],
     words_until: Option<Instant>,
+    using_until: Option<Instant>,
     at_top: bool,
     poll: Option<Task<()>>,
     _levels: Subscription,
@@ -182,12 +190,16 @@ impl Bar {
         });
         Self {
             window: None,
-            snapshot,
             display: None,
             ink: None,
             card: Bounds::default(),
             levels: [0.; capsule::METER_BARS],
             words_until: None,
+            using_until: snapshot
+                .using
+                .is_some()
+                .then(|| Instant::now() + USING_LINGER),
+            snapshot,
             at_top: false,
             poll: None,
             _levels: levels,
@@ -234,12 +246,11 @@ impl Bar {
 
     /// Takes clicks only while the pointer is on the bar, and drops old words from it.
     fn tick(&mut self, cx: &mut Context<Self>) {
-        if self
-            .words_until
-            .is_some_and(|until| Instant::now() >= until)
-        {
-            self.words_until = None;
-            cx.notify();
+        for until in [&mut self.words_until, &mut self.using_until] {
+            if until.is_some_and(|until| Instant::now() >= until) {
+                *until = None;
+                cx.notify();
+            }
         }
         if let Some(window) = &self.window
             && let Some((pointer, _)) = native::pointer()
@@ -252,6 +263,9 @@ impl Bar {
     fn apply(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
         if snapshot.words != self.snapshot.words && !snapshot.words.is_empty() {
             self.words_until = Some(Instant::now() + WORDS_LINGER);
+        }
+        if snapshot.using != self.snapshot.using && snapshot.using.is_some() {
+            self.using_until = Some(Instant::now() + USING_LINGER);
         }
         self.snapshot = snapshot;
         cx.notify();
@@ -303,7 +317,13 @@ impl Bar {
         vec![
             capsule::status_row()
                 .child(icon("nav-bot").size(px(15.)).text_color(c.accent))
-                .child(capsule::label(title, c).max_w(px(420.)).truncate())
+                .child(capsule::label(title, c).max_w(px(380.)).truncate())
+                .children(always(&self.snapshot).map(|always| {
+                    capsule::label(always, c)
+                        .max_w(px(280.))
+                        .truncate()
+                        .text_color(c.secondary)
+                }))
                 .into_any_element(),
             capsule::divider(c).into_any_element(),
             capsule::chip("walkthrough-decline", ChipKind::Plain, c)
@@ -318,37 +338,61 @@ impl Bar {
         ]
     }
 
-    /// Asks whether the agent may use `app`. End stays, so a no to everything is one click.
-    fn question(&self, app: &str, c: &Colors) -> Vec<AnyElement> {
-        let question = t_with(
+    /// Asks whether the agent may use an app. End stays, so a no to everything is one click.
+    fn question(&self, question: &Question, c: &Colors) -> Vec<AnyElement> {
+        let text = t_with(
             "annotate.walkthrough.mayControl",
-            &[("agent", &self.snapshot.agent), ("app", &app)],
+            &[
+                ("agent", &shorten(&self.snapshot.agent, AGENT_CHARS)),
+                ("app", &shorten(&question.app, APP_CHARS)),
+            ],
         );
-        vec![
+        let answer = |id: &'static str, kind: ChipKind, label: &str, decision: Decision| {
+            capsule::chip(id, kind, c)
+                .on_click(move |_, _, _| control::decide(decision))
+                .child(t(label))
+                .into_any_element()
+        };
+        let mut row = vec![
             capsule::status_row()
                 .child(icon("nav-bot").size(px(15.)).text_color(c.accent))
-                .child(capsule::label(question, c).max_w(px(420.)).truncate())
+                .child(capsule::label(text, c).max_w(px(500.)).truncate())
                 .into_any_element(),
             capsule::divider(c).into_any_element(),
-            capsule::chip("walkthrough-refuse", ChipKind::Plain, c)
-                .on_click(|_, _, _| HUB.decide(false))
-                .child(t("annotate.walkthrough.dontAllow"))
-                .into_any_element(),
-            capsule::chip("walkthrough-allow", ChipKind::Primary, c)
-                .on_click(|_, _, _| HUB.decide(true))
-                .child(t("annotate.walkthrough.allow"))
-                .into_any_element(),
+            answer(
+                "walkthrough-refuse",
+                ChipKind::Plain,
+                "annotate.walkthrough.dontAllow",
+                Decision::DontAllow,
+            ),
+        ];
+        if question.can_save {
+            row.push(answer(
+                "walkthrough-always",
+                ChipKind::Plain,
+                "annotate.walkthrough.alwaysAllow",
+                Decision::AlwaysAllow,
+            ));
+        }
+        row.push(answer(
+            "walkthrough-allow",
+            ChipKind::Primary,
+            "annotate.walkthrough.allow",
+            Decision::Allow,
+        ));
+        row.push(
             capsule::chip("walkthrough-end", ChipKind::Plain, c)
                 .on_click(|_, _, _| super::end(Ending::User))
                 .child(t("annotate.walkthrough.end"))
                 .into_any_element(),
-        ]
+        );
+        row
     }
 
     fn controls(&self, c: &Colors) -> Vec<AnyElement> {
         let hears = self.snapshot.ready && !self.snapshot.muted;
         let lingering = self.words_until.is_some();
-        let (text, strong) = line(&self.snapshot, lingering);
+        let (text, strong) = line(&self.snapshot, lingering, self.using_until.is_some());
         let muted = self.snapshot.muted;
         vec![
             capsule::status_row()
@@ -379,11 +423,46 @@ impl Bar {
     }
 }
 
-/// The bar's line of text, and whether it's the user's own words rather than a status.
-fn line(snapshot: &Snapshot, lingering: bool) -> (SharedString, bool) {
+/// `text` on one line, with an ellipsis when it's longer than `most` characters.
+fn shorten(text: &str, most: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= most {
+        return text;
+    }
+    let start: String = text.chars().take(most.saturating_sub(1)).collect();
+    format!("{}…", start.trim_end())
+}
+
+/// The apps the agent may use without asking: the first two by name, then how many more.
+fn always(snapshot: &Snapshot) -> Option<SharedString> {
+    let apps = &snapshot.always;
+    let mut names = apps
+        .iter()
+        .take(2)
+        .map(|app| shorten(app, 14))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.is_empty() {
+        return None;
+    }
+    if apps.len() > 2 {
+        names.push_str(&format!(" +{}", apps.len() - 2));
+    }
+    Some(t_with("annotate.walkthrough.canUse", &[("apps", &names)]))
+}
+
+/// The bar's line of text, and whether to show it at full strength: the user's own words, and
+/// the app the agent uses.
+fn line(snapshot: &Snapshot, lingering: bool, using: bool) -> (SharedString, bool) {
     let agent: (&str, &dyn std::fmt::Display) = ("agent", &snapshot.agent);
     if (snapshot.speaking || lingering) && !snapshot.words.is_empty() {
         return (newest(&snapshot.words).into(), true);
+    }
+    if using && let Some((app, _)) = &snapshot.using {
+        return (
+            t_with("annotate.walkthrough.using", &[agent, ("app", app)]),
+            true,
+        );
     }
     let status = if snapshot.trouble.is_some() {
         t("annotate.walkthrough.cannotHear")
@@ -424,7 +503,7 @@ impl Render for Bar {
         let items = match self.snapshot.phase {
             Phase::Invited => self.invitation(&c, cx),
             _ => match &self.snapshot.asking {
-                Some(app) => self.question(app, &c),
+                Some(question) => self.question(question, &c),
                 None => self.controls(&c),
             },
         };
@@ -789,7 +868,34 @@ mod preview {
                 ..live
             },
             "asking" => Snapshot {
-                asking: Some("Safari".into()),
+                asking: Some(Question {
+                    app: "Safari".into(),
+                    can_save: true,
+                }),
+                ..live
+            },
+            "asking-long" => Snapshot {
+                agent: "Claude Code on this Mac".into(),
+                asking: Some(Question {
+                    app: "Adobe Lightroom Classic Quarterly Edition".into(),
+                    can_save: true,
+                }),
+                ..live
+            },
+            "asking-sensitive" => Snapshot {
+                asking: Some(Question {
+                    app: "1Password".into(),
+                    can_save: false,
+                }),
+                ..live
+            },
+            "using" => Snapshot {
+                using: Some(("Ardia".into(), 1)),
+                ..live
+            },
+            "invite-always" => Snapshot {
+                phase: Phase::Invited,
+                always: vec!["Ardia".into(), "Slack".into(), "Safari".into()],
                 ..live
             },
             "muted" => Snapshot {
@@ -902,9 +1008,44 @@ mod tests {
             agent: "Claude".into(),
             ..Snapshot::default()
         };
-        assert_eq!(line(&snapshot, true).0, "Make it blue.");
-        assert!(!line(&snapshot, false).1);
+        assert_eq!(line(&snapshot, true, false).0, "Make it blue.");
+        assert!(!line(&snapshot, false, false).1);
         snapshot.unread = 1;
-        assert!(line(&snapshot, false).0.contains("Claude"));
+        assert!(line(&snapshot, false, false).0.contains("Claude"));
+
+        snapshot.using = Some(("Ardia".into(), 3));
+        assert!(!line(&snapshot, false, false).0.contains("Ardia"));
+        assert!(line(&snapshot, false, true).0.contains("Ardia"));
+        snapshot.words = "Wait".into();
+        assert_eq!(line(&snapshot, true, true).0, "Wait");
+    }
+
+    #[test]
+    fn a_long_name_keeps_to_its_own_room() {
+        assert_eq!(shorten("Claude", 18), "Claude");
+        assert_eq!(shorten("Claude\n Code", 18), "Claude Code");
+        let long = shorten("Claude, who would like to look at nothing", 18);
+        assert_eq!(long, "Claude, who would…");
+    }
+
+    #[test]
+    fn the_invitation_names_the_apps_it_lets_the_agent_use() {
+        let named = |apps: &[&str]| {
+            always(&Snapshot {
+                always: apps.iter().map(|app| (*app).to_owned()).collect(),
+                ..Snapshot::default()
+            })
+        };
+        assert_eq!(named(&[]), None);
+        assert!(
+            named(&["Ardia", "Slack"])
+                .unwrap()
+                .contains("Ardia, Slack ")
+        );
+        assert!(
+            named(&["Ardia", "Slack", "Safari"])
+                .unwrap()
+                .contains("Slack +1")
+        );
     }
 }

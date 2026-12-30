@@ -2,7 +2,8 @@
 //! (`annotate/cua.rs`). The driver runs only while the walkthrough does, and these limits hold
 //! for every call:
 //!
-//! - The user allows each app on the bar first. Bespoke itself is never one, or an agent could
+//! - The user allows each app on the bar first. Always Allow saves one, and the invitation then
+//!   lists it, so pressing Start agrees to it. Bespoke itself is never one, or an agent could
 //!   press Allow.
 //! - Input waits for the user. Something they said or drew goes to the agent before it acts, and
 //!   it can't act again until it answers. It can't act in an app they're clicking or typing in.
@@ -20,8 +21,10 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
 use super::tools::{over, report, string, text};
-use super::{HUB, Interruption, Permit, Phase, ax};
+use super::{Decision, HUB, Interruption, Permit, Phase, Wanted, ax};
 use crate::annotate::cua::{self, driver::Answer, driver::Driver};
+use crate::app_handle::{APP_IDENTIFIER, AppHandle};
+use crate::settings::{self, AllowedApp, get_settings};
 
 /// MCP clients give up on a call after about a minute.
 const LONGEST: Duration = Duration::from_secs(50);
@@ -256,11 +259,13 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     let (pid, app) = crate::runtime::spawn_blocking(move || ax::running_app(Some(&app)))
         .await?
         .map_err(|why| anyhow!(why))?;
-    ensure!(!is_bespoke(pid), "Bespoke can't be controlled.");
-    match HUB
-        .permit(session, pid, &app, Instant::now() + LONGEST)
-        .await
-    {
+    let wanted = Wanted {
+        pid,
+        name: app.clone(),
+        id: bundle_id(pid),
+    };
+    ensure!(!is_bespoke(&wanted), "Bespoke can't be controlled.");
+    match HUB.permit(session, &wanted, Instant::now() + LONGEST).await {
         Permit::Allowed => {}
         Permit::Refused => bail!(
             "They don't want you to use {app}. Don't ask again unless they bring it up. Ask them \
@@ -301,6 +306,7 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
              read_app again, because it may have changed."
         );
     }
+    HUB.using(session, &app);
     let outcome = tokio::select! {
         outcome = it.send(tool, pid, &app, passed) => Some(outcome),
         () = HUB.done(session) => None,
@@ -330,12 +336,86 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     Ok(answer.content)
 }
 
-/// Whether `pid` is Bespoke, this copy or another.
-fn is_bespoke(pid: i32) -> bool {
-    pid == std::process::id() as i32
-        || NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-            .and_then(|app| app.bundleIdentifier())
-            .is_some_and(|id| id.to_string() == crate::app_handle::APP_IDENTIFIER)
+fn bundle_id(pid: i32) -> Option<String> {
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+    Some(app.bundleIdentifier()?.to_string())
+}
+
+/// Whether an app is Bespoke, this copy or another.
+fn is_bespoke(app: &Wanted) -> bool {
+    app.pid == std::process::id() as i32 || app.id.as_deref() == Some(APP_IDENTIFIER)
+}
+
+/// The starts of bundle IDs the bar asks about every time: System Settings, password managers,
+/// and terminals and script editors, which can run anything.
+const ASK_EVERY_TIME: [&str; 22] = [
+    "com.apple.systempreferences",
+    "com.apple.passwords",
+    "com.apple.keychainaccess",
+    "com.1password.",
+    "com.agilebits.",
+    "com.bitwarden.",
+    "com.dashlane.",
+    "com.lastpass.",
+    "org.keepassxc.",
+    "me.proton.pass",
+    "com.apple.terminal",
+    "com.apple.scripteditor",
+    "com.apple.automator",
+    "com.apple.shortcuts",
+    "com.googlecode.iterm2",
+    "com.mitchellh.ghostty",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+    "io.alacritty",
+    "com.github.wez.wezterm",
+    "dev.warp.",
+    "co.zeit.hyper",
+];
+
+/// Whether the user can always allow the app `id`.
+pub fn can_save(id: &str) -> bool {
+    let id = id.to_lowercase();
+    id != APP_IDENTIFIER && !ASK_EVERY_TIME.iter().any(|start| id.starts_with(start))
+}
+
+/// The saved apps an agent on this Mac may use without asking, while Control Apps works.
+pub fn always_allowed() -> Vec<AllowedApp> {
+    let Some(app) = AppHandle::try_global().filter(|_| cua::ready().is_some()) else {
+        return Vec::new();
+    };
+    let mut saved = get_settings(app).annotate_always_allowed_apps;
+    saved.retain(|app| can_save(&app.id));
+    saved
+}
+
+/// Takes the user's answer on the bar, and saves the app when they always allow it.
+pub fn decide(decision: Decision) {
+    let (Some(saved), Some(app)) = (HUB.decide(decision), AppHandle::try_global()) else {
+        return;
+    };
+    settings::update(app, |settings| {
+        let apps = &mut settings.annotate_always_allowed_apps;
+        apps.retain(|app| app.id != saved.id);
+        apps.push(saved);
+        apps.sort_by_key(|app| app.name.to_lowercase());
+    });
+    if let Err(error) = app.emit(
+        "settings-changed",
+        json!({"setting": "annotate_always_allowed_apps"}),
+    ) {
+        log::warn!("Couldn't announce an allowed app: {error}");
+    }
+}
+
+/// Stops always allowing the app `id`, in a live walkthrough too.
+pub fn remove(app: &AppHandle, id: &str) {
+    settings::update(app, |settings| {
+        settings
+            .annotate_always_allowed_apps
+            .retain(|app| app.id != id);
+    });
+    HUB.revoke(id);
 }
 
 /// The driver's arguments, from the ones the agent passed. Leaves out what isn't listed.
@@ -579,5 +659,33 @@ mod tests {
         let error = answer.unwrap().unwrap_err().to_string();
         assert!(error.contains("on the Mac"), "{error}");
         assert!(call("show", &json!({}), true).await.is_none());
+    }
+
+    #[test]
+    fn some_apps_ask_every_time() {
+        for id in [
+            APP_IDENTIFIER,
+            "com.apple.systempreferences",
+            "com.apple.Passwords",
+            "com.1password.1password",
+            "com.apple.Terminal",
+            "com.mitchellh.ghostty",
+        ] {
+            assert!(!can_save(id), "{id}");
+        }
+        assert!(can_save("com.apple.Safari"));
+        assert!(can_save("com.tinyspeck.slackmacgap"));
+    }
+
+    #[test]
+    fn bespoke_stays_blocked() {
+        let app = |pid, id: Option<&str>| Wanted {
+            pid,
+            name: "Bespoke".into(),
+            id: id.map(Into::into),
+        };
+        assert!(is_bespoke(&app(1, Some(APP_IDENTIFIER))));
+        assert!(is_bespoke(&app(std::process::id() as i32, None)));
+        assert!(!is_bespoke(&app(1, Some("com.apple.Safari"))));
     }
 }

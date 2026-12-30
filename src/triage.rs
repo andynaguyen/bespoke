@@ -512,9 +512,10 @@ fn settings(app: &AppHandle) -> Vec<String> {
         ),
         format!("Agent Access (MCP): {:?}", s.annotate_mcp_reach),
         format!(
-            "Control Apps: {}, {:?}",
+            "Control Apps: {}, {:?}, {} apps always allowed",
             if s.annotate_control_apps { "on" } else { "off" },
-            crate::annotate::cua::status()
+            crate::annotate::cua::status(),
+            s.annotate_always_allowed_apps.len()
         ),
         format!(
             "Annotate prepares videos while recording: {}",

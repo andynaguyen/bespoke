@@ -221,6 +221,13 @@ pub enum TourProgress {
     Done,
 }
 
+/// An app, by its bundle ID. The name is for showing.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct AllowedApp {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum McpReach {
@@ -460,6 +467,8 @@ pub struct AppSettings {
     pub annotate_prepare_videos: bool,
     /// Lets agents on this Mac click and type during a walkthrough, with a downloaded driver.
     pub annotate_control_apps: bool,
+    /// The apps a walkthrough's agent may use without asking.
+    pub annotate_always_allowed_apps: Vec<AllowedApp>,
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 2;
@@ -914,6 +923,7 @@ pub fn get_default_settings() -> AppSettings {
         annotate_mcp_reach: McpReach::Off,
         annotate_prepare_videos: true,
         annotate_control_apps: false,
+        annotate_always_allowed_apps: Vec::new(),
     }
 }
 

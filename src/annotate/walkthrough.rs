@@ -24,7 +24,7 @@ mod marks;
 pub mod tools;
 mod view;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -37,6 +37,7 @@ use crate::annotate::capture;
 use crate::annotate::model::{CaptureMode, TargetInfo};
 use crate::annotate::screens::Rect;
 use crate::app_handle::AppHandle;
+use crate::settings::AllowedApp;
 
 #[cfg(debug_assertions)]
 pub use self::view::{dev_preview, window_handle};
@@ -97,6 +98,31 @@ enum Interruption {
     Unanswered,
 }
 
+/// An app the agent wants to use.
+#[derive(Clone, Debug, PartialEq)]
+struct Wanted {
+    pid: i32,
+    name: String,
+    /// Its bundle ID, when it has one.
+    id: Option<String>,
+}
+
+/// The question on the bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Question {
+    pub app: String,
+    /// Whether the bar offers Always Allow.
+    pub can_save: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decision {
+    DontAllow,
+    /// Until the walkthrough ends.
+    Allow,
+    AlwaysAllow,
+}
+
 /// Whether the agent may use an app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Permit {
@@ -117,11 +143,15 @@ struct State {
     title: String,
     agent: String,
     app: Option<String>,
-    /// The apps the agent may use, by pid, and the ones it may not.
-    allowed: HashSet<i32>,
+    /// The apps the user always allows, as the bar listed them when they pressed Start.
+    always: Vec<AllowedApp>,
+    /// The apps they allowed in this walkthrough, by pid, with their bundle IDs.
+    allowed: HashMap<i32, Option<String>>,
     refused: HashSet<i32>,
-    /// The app the bar asks about, by pid and name.
-    asking: Option<(i32, String)>,
+    /// The app the bar asks about.
+    asking: Option<Wanted>,
+    /// The app the agent used last, and how many times it has used one.
+    using: Option<(String, u64)>,
     /// The user spoke before an action, and the agent hasn't answered. It sends no input until
     /// it does, so actions it had queued stop too.
     held: bool,
@@ -154,8 +184,11 @@ pub struct Snapshot {
     pub title: String,
     pub agent: String,
     pub caption: Option<Caption>,
-    /// The app the agent wants to use, while the bar asks.
-    pub asking: Option<String>,
+    /// The apps the agent may use without asking.
+    pub always: Vec<String>,
+    pub asking: Option<Question>,
+    /// The app the agent used last. The number changes with each use.
+    pub using: Option<(String, u64)>,
     pub speaking: bool,
     pub words: String,
     pub ready: bool,
@@ -168,6 +201,14 @@ pub struct Snapshot {
 }
 
 impl State {
+    fn may_use(&self, wanted: &Wanted) -> bool {
+        self.allowed.contains_key(&wanted.pid)
+            || self
+                .always
+                .iter()
+                .any(|app| Some(&app.id) == wanted.id.as_ref())
+    }
+
     fn ms(&self) -> u64 {
         self.clock
             .map_or(0, |clock| clock.elapsed().as_millis() as u64)
@@ -205,7 +246,12 @@ impl State {
                 .captioned
                 .then(|| self.captions.last().cloned())
                 .flatten(),
-            asking: self.asking.as_ref().map(|(_, app)| app.clone()),
+            always: self.always.iter().map(|app| app.name.clone()).collect(),
+            asking: self.asking.as_ref().map(|wanted| Question {
+                app: wanted.name.clone(),
+                can_save: wanted.id.as_deref().is_some_and(control::can_save),
+            }),
+            using: self.using.clone(),
             speaking: self.speaking,
             words: self.words.clone(),
             ready: self.ready,
@@ -270,7 +316,14 @@ impl Hub {
     }
 
     /// Puts the invitation up, or keeps it up when the agent asks again. `Ok(true)` is a new one.
-    fn invite(&self, title: &str, agent: &str, app: Option<String>) -> Result<bool, String> {
+    /// `always` are the apps the agent may use without asking, which the invitation lists.
+    fn invite(
+        &self,
+        title: &str,
+        agent: &str,
+        app: Option<String>,
+        always: Vec<AllowedApp>,
+    ) -> Result<bool, String> {
         let mut state = self.lock();
         if state.phase != Phase::Idle {
             if state.title == title && state.agent == agent {
@@ -288,6 +341,7 @@ impl Hub {
             title: title.into(),
             agent: agent.into(),
             app,
+            always,
             called: Some(Instant::now()),
             ..State::default()
         };
@@ -469,18 +523,15 @@ impl Hub {
         }
     }
 
-    /// Asks on the bar whether the agent may use the app `pid`, and waits for the answer until
+    /// Asks on the bar whether the agent may use `wanted`, and waits for the answer until
     /// `until`. An app they allowed stays allowed for the walkthrough.
-    async fn permit(&self, session: u64, pid: i32, app: &str, until: Instant) -> Permit {
+    async fn permit(&self, session: u64, wanted: &Wanted, until: Instant) -> Permit {
         let mut revision = self.revision.subscribe();
         let asked = self.update(session, |state| {
-            let waiting = state
-                .asking
-                .as_ref()
-                .is_some_and(|(asked, _)| *asked == pid);
-            if !waiting && !state.allowed.contains(&pid) {
-                state.refused.remove(&pid);
-                state.asking = Some((pid, app.into()));
+            let waiting = state.asking.as_ref() == Some(wanted);
+            if !waiting && !state.may_use(wanted) {
+                state.refused.remove(&wanted.pid);
+                state.asking = Some(wanted.clone());
             }
         });
         if !asked {
@@ -494,10 +545,10 @@ impl Hub {
                 if state.session != session || state.phase != Phase::Live {
                     return Permit::Over;
                 }
-                if state.allowed.contains(&pid) {
+                if state.may_use(wanted) {
                     return Permit::Allowed;
                 }
-                if state.refused.contains(&pid) {
+                if state.refused.contains(&wanted.pid) {
                     return Permit::Refused;
                 }
             }
@@ -532,20 +583,40 @@ impl Hub {
         self.lock().held = false;
     }
 
-    /// Takes the user's answer to the app the bar asks about.
-    fn decide(&self, allow: bool) {
+    /// Takes the user's answer to the app the bar asks about. Returns the app to save, when they
+    /// always allow it.
+    fn decide(&self, decision: Decision) -> Option<AllowedApp> {
         let mut state = self.lock();
-        let Some((pid, app)) = state.asking.take() else {
-            return;
-        };
-        log::info!("Walkthrough may use {app}: {allow}");
-        if allow {
-            state.allowed.insert(pid);
-        } else {
+        let Wanted { pid, name, id } = state.asking.take()?;
+        log::info!("Walkthrough may use {name}: {decision:?}");
+        if decision == Decision::DontAllow {
             state.refused.insert(pid);
+        } else {
+            state.allowed.insert(pid, id.clone());
         }
         drop(state);
         self.changed();
+        let id = id.filter(|id| decision == Decision::AlwaysAllow && control::can_save(id))?;
+        Some(AllowedApp { id, name })
+    }
+
+    /// Asks again before the agent uses the app `id`, in a live walkthrough too.
+    fn revoke(&self, id: &str) {
+        let mut state = self.lock();
+        state.always.retain(|app| app.id != id);
+        state
+            .allowed
+            .retain(|_, allowed| allowed.as_deref() != Some(id));
+        drop(state);
+        self.changed();
+    }
+
+    /// Shows on the bar that the agent uses `app`.
+    fn using(&self, session: u64, app: &str) {
+        self.update(session, |state| {
+            let count = state.using.as_ref().map_or(0, |(_, count)| *count);
+            state.using = Some((app.into(), count + 1));
+        });
     }
 
     /// Returns when walkthrough `session` is over.
@@ -590,7 +661,8 @@ impl Drop for Listening<'_> {
 }
 
 /// Asks the user whether to start, on the bar. `Err` says why it can't ask now.
-fn invite(title: &str, agent: &str, app: Option<String>) -> Result<(), String> {
+/// `local` is whether the agent is on this Mac, so it can use apps.
+fn invite(title: &str, agent: &str, app: Option<String>, local: bool) -> Result<(), String> {
     let handle = AppHandle::try_global().ok_or("Bespoke isn't running")?;
     let telemetry = capture::telemetry().ok_or("Annotate hasn't started")?;
     if telemetry.active.load(Ordering::Acquire) != is_running()
@@ -600,7 +672,12 @@ fn invite(title: &str, agent: &str, app: Option<String>) -> Result<(), String> {
             "The user is recording a capture with Annotate. Ask again when it's done.".into(),
         );
     }
-    if HUB.invite(title, agent, app)? {
+    let always = if local {
+        control::always_allowed()
+    } else {
+        Vec::new()
+    };
+    if HUB.invite(title, agent, app, always)? {
         handle.with_ui(view::open);
         crate::runtime::spawn(async {
             while HUB.lock().phase != Phase::Idle {
@@ -740,7 +817,10 @@ mod tests {
 
     fn live() -> (Hub, u64) {
         let hub = Hub::new();
-        assert_eq!(hub.invite("Discounts", "Claude", None), Ok(true));
+        assert_eq!(
+            hub.invite("Discounts", "Claude", None, Vec::new()),
+            Ok(true)
+        );
         let session = hub.begin(Instant::now()).unwrap();
         (hub, session)
     }
@@ -767,13 +847,19 @@ mod tests {
     #[test]
     fn an_invitation_belongs_to_one_agent() {
         let hub = Hub::new();
-        assert_eq!(hub.invite("Discounts", "Claude", None), Ok(true));
-        assert_eq!(hub.invite("Discounts", "Claude", None), Ok(false));
-        assert!(hub.invite("Billing", "Codex", None).is_err());
+        assert_eq!(
+            hub.invite("Discounts", "Claude", None, Vec::new()),
+            Ok(true)
+        );
+        assert_eq!(
+            hub.invite("Discounts", "Claude", None, Vec::new()),
+            Ok(false)
+        );
+        assert!(hub.invite("Billing", "Codex", None, Vec::new()).is_err());
         assert!(hub.finish(Ending::Declined));
         assert!(!hub.finish(Ending::User));
         assert!(hub.begin(Instant::now()).is_none());
-        assert_eq!(hub.invite("Billing", "Codex", None), Ok(true));
+        assert_eq!(hub.invite("Billing", "Codex", None, Vec::new()), Ok(true));
     }
 
     #[tokio::test]
@@ -861,37 +947,87 @@ mod tests {
     #[tokio::test]
     async fn an_invitation_is_answered() {
         let hub = Hub::new();
-        hub.invite("Discounts", "Claude", None).unwrap();
+        hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
         assert_eq!(hub.answer(soon(10)).await, Phase::Invited);
         let (phase, _) = tokio::join!(hub.answer(soon(5_000)), async { hub.begin(Instant::now()) });
         assert_eq!(phase, Phase::Live);
     }
 
+    fn wanted(pid: i32, id: &str) -> Wanted {
+        Wanted {
+            pid,
+            name: format!("App {pid}"),
+            id: (!id.is_empty()).then(|| id.into()),
+        }
+    }
+
     #[tokio::test]
     async fn an_app_needs_a_yes_each_walkthrough() {
         let (hub, session) = live();
-        let permit = |pid| hub.permit(session, pid, "Safari", Instant::now());
-        assert_eq!(permit(7).await, Permit::Waiting);
-        assert_eq!(hub.snapshot().asking.as_deref(), Some("Safari"));
-        hub.decide(true);
+        let (safari, notes) = (wanted(7, "com.apple.Safari"), wanted(8, "com.apple.Notes"));
+        let now = Instant::now;
+        assert_eq!(hub.permit(session, &safari, now()).await, Permit::Waiting);
+        let question = hub.snapshot().asking.unwrap();
+        assert_eq!((question.app.as_str(), question.can_save), ("App 7", true));
+        assert_eq!(hub.decide(Decision::Allow), None);
         assert_eq!(hub.snapshot().asking, None);
-        assert_eq!(permit(7).await, Permit::Allowed);
+        assert_eq!(hub.permit(session, &safari, now()).await, Permit::Allowed);
 
-        assert_eq!(permit(8).await, Permit::Waiting);
-        let later = Instant::now() + Duration::from_secs(5);
-        let (answer, ()) = tokio::join!(hub.permit(session, 8, "Notes", later), async {
-            hub.decide(false);
+        assert_eq!(hub.permit(session, &notes, now()).await, Permit::Waiting);
+        let later = now() + Duration::from_secs(5);
+        let (answer, _) = tokio::join!(hub.permit(session, &notes, later), async {
+            hub.decide(Decision::DontAllow)
         });
         assert_eq!(answer, Permit::Refused);
 
         hub.finish(Ending::User);
-        assert_eq!(permit(7).await, Permit::Over);
-        assert_eq!(hub.invite("Again", "Claude", None), Ok(true));
-        let next = hub.begin(Instant::now()).unwrap();
-        assert_eq!(
-            hub.permit(next, 7, "Safari", Instant::now()).await,
-            Permit::Waiting
-        );
+        assert_eq!(hub.permit(session, &safari, now()).await, Permit::Over);
+        assert_eq!(hub.invite("Again", "Claude", None, Vec::new()), Ok(true));
+        let next = hub.begin(now()).unwrap();
+        assert_eq!(hub.permit(next, &safari, now()).await, Permit::Waiting);
+    }
+
+    #[tokio::test]
+    async fn a_saved_app_skips_the_question_until_it_is_removed() {
+        let hub = Hub::new();
+        let saved = AllowedApp {
+            id: "com.apple.Safari".into(),
+            name: "Safari".into(),
+        };
+        let invited = hub.invite("Discounts", "Claude", None, vec![saved]);
+        assert_eq!(invited, Ok(true));
+        assert_eq!(hub.snapshot().always, ["Safari"]);
+        let session = hub.begin(Instant::now()).unwrap();
+        let (safari, notes) = (wanted(7, "com.apple.Safari"), wanted(8, "com.apple.Notes"));
+        let permit = |app| hub.permit(session, app, Instant::now());
+        assert_eq!(permit(&safari).await, Permit::Allowed);
+        assert_eq!(permit(&notes).await, Permit::Waiting);
+        let to_save = hub.decide(Decision::AlwaysAllow).unwrap();
+        assert_eq!(to_save.id, "com.apple.Notes");
+
+        // Removing one app leaves the other alone.
+        hub.revoke("com.apple.Safari");
+        assert_eq!(permit(&safari).await, Permit::Waiting);
+        assert_eq!(permit(&notes).await, Permit::Allowed);
+        hub.revoke("com.apple.Notes");
+        assert_eq!(permit(&notes).await, Permit::Waiting);
+    }
+
+    #[tokio::test]
+    async fn a_sensitive_app_cannot_be_saved() {
+        let (hub, session) = live();
+        for id in ["com.1password.1password", ""] {
+            let app = wanted(9, id);
+            let asked = hub.permit(session, &app, Instant::now()).await;
+            assert_eq!(asked, Permit::Waiting);
+            assert!(!hub.snapshot().asking.unwrap().can_save);
+            assert_eq!(hub.decide(Decision::AlwaysAllow), None);
+            assert_eq!(
+                hub.permit(session, &app, Instant::now()).await,
+                Permit::Allowed
+            );
+            hub.lock().allowed.clear();
+        }
     }
 
     #[tokio::test]

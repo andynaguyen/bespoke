@@ -91,9 +91,10 @@ pub fn list() -> Vec<Value> {
 }
 
 /// Runs a walkthrough tool, or returns `None` when `name` isn't one.
-pub async fn call(name: &str, arguments: &Value) -> Option<Result<Vec<Value>>> {
+/// `local` is whether the agent connected from this Mac.
+pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<Vec<Value>>> {
     Some(match name {
-        "start_walkthrough" => start(arguments).await,
+        "start_walkthrough" => start(arguments, local).await,
         "show" => show(arguments).await,
         "wait_for_user" => wait_for_user(arguments).await,
         "end_walkthrough" => end(),
@@ -101,10 +102,10 @@ pub async fn call(name: &str, arguments: &Value) -> Option<Result<Vec<Value>>> {
     })
 }
 
-async fn start(arguments: &Value) -> Result<Vec<Value>> {
+async fn start(arguments: &Value, local: bool) -> Result<Vec<Value>> {
     let title = string(arguments, "title").ok_or_else(|| anyhow!("Pass a `title`."))?;
     let agent = string(arguments, "agent").unwrap_or_else(|| "Your agent".into());
-    super::invite(&title, &agent, string(arguments, "app")).map_err(|why| anyhow!(why))?;
+    super::invite(&title, &agent, string(arguments, "app"), local).map_err(|why| anyhow!(why))?;
     match HUB.answer(Instant::now() + LONGEST).await {
         Phase::Live => Ok(vec![text(started())]),
         Phase::Invited => Ok(vec![text(

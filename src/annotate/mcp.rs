@@ -398,7 +398,7 @@ impl Service {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let shown = match walkthrough::call(&name, &arguments).await {
+        let shown = match walkthrough::call(&name, &arguments, local).await {
             Some(outcome) => Some(outcome),
             None => control::call(&name, &arguments, local).await,
         };
