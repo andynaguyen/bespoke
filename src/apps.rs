@@ -1,10 +1,11 @@
+/// An app and the name to show for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InstalledApp {
+pub struct AppInfo {
     pub bundle_id: String,
     pub name: String,
 }
 
-pub fn installed_apps() -> Vec<InstalledApp> {
+pub fn installed_apps() -> Vec<AppInfo> {
     use objc2_foundation::{NSBundle, NSString};
     use std::path::PathBuf;
 
@@ -21,7 +22,7 @@ pub fn installed_apps() -> Vec<InstalledApp> {
         folders.push(PathBuf::from(home).join("Applications"));
     }
 
-    let mut apps: Vec<InstalledApp> = folders
+    let mut apps: Vec<AppInfo> = folders
         .iter()
         .filter_map(|folder| std::fs::read_dir(folder).ok())
         .flatten()
@@ -32,7 +33,7 @@ pub fn installed_apps() -> Vec<InstalledApp> {
             let bundle = NSBundle::bundleWithPath(&NSString::from_str(path.to_str()?))?;
             let bundle_id = bundle.bundleIdentifier()?.to_string();
             let name = path.file_stem()?.to_string_lossy().into_owned();
-            Some(InstalledApp { bundle_id, name })
+            Some(AppInfo { bundle_id, name })
         })
         .filter(|app| app.bundle_id != crate::app_handle::APP_IDENTIFIER)
         .collect();

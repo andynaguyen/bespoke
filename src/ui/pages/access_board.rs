@@ -1,13 +1,14 @@
 use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::annotate::collaborate::control;
+use crate::apps::AppInfo;
 use crate::i18n::t;
 use crate::settings::{AppAccess, AppRule, McpReach};
 use crate::ui::components::{RowDirection, Typography};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette};
 
-use super::app_board::{AppBoard, BoardApp, Column, DefaultChip};
+use super::app_board::{AppBoard, Column, DefaultChip};
 use super::rows::set;
 
 const SETTING: &str = "annotate_app_rules";
@@ -102,9 +103,9 @@ impl Column for AppAccess {
 
     fn move_default(self, _cx: &mut App) {}
 
-    fn placed(cx: &App) -> Vec<(BoardApp, Self)> {
+    fn placed(cx: &App) -> Vec<(AppInfo, Self)> {
         let place = |rule: AppRule| {
-            let app = BoardApp {
+            let app = AppInfo {
                 bundle_id: rule.id,
                 name: rule.name,
             };
@@ -116,7 +117,7 @@ impl Column for AppAccess {
             .collect()
     }
 
-    fn place(self, app: &BoardApp, cx: &mut App) {
+    fn place(self, app: &AppInfo, cx: &mut App) {
         let rule = AppRule {
             id: app.bundle_id.clone(),
             name: app.name.clone(),
@@ -134,7 +135,7 @@ impl Column for AppAccess {
         );
     }
 
-    fn remove(app: &BoardApp, cx: &mut App) {
+    fn remove(app: &AppInfo, cx: &mut App) {
         let (shown, stored) = (app.bundle_id.clone(), app.bundle_id.clone());
         set(
             cx,
@@ -152,7 +153,7 @@ impl Column for AppAccess {
         preview.bg(p.background).text_color(p.text)
     }
 
-    fn refuses(self, app: &BoardApp) -> Option<SharedString> {
+    fn refuses(self, app: &AppInfo) -> Option<SharedString> {
         (self == Self::Always && !control::can_always_allow(&app.bundle_id))
             .then(|| t("mcp.apps.refused"))
     }

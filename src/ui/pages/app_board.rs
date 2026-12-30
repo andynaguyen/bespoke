@@ -2,31 +2,24 @@ use std::collections::HashSet;
 use std::marker::PhantomData;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Pixels, SharedString, Stateful,
-    Subscription, WeakEntity, Window, canvas, div, prelude::*, px, relative, rems,
+    AnyElement, App, Bounds, Context, Div, Entity, Pixels, SharedString, Stateful, Subscription,
+    WeakEntity, Window, div, prelude::*, px, relative, rems,
 };
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::InputState;
 
-use crate::apps::InstalledApp;
+use crate::apps::AppInfo;
 use crate::i18n::t;
 use crate::ui::components::{
-    Dropdown, DropdownOption, RowDirection, SegmentedControl, TextField, Typography, icon,
-    width_tracker,
+    Dropdown, DropdownOption, RowDirection, SegmentedControl, TextField, Typography,
+    bounds_tracker, group_title, icon, notify_on_change, width_tracker,
 };
 use crate::ui::hover_card::{self, Card};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette};
-use crate::utils::RunningApp;
 
 const MIN_WIDTH_FOR_COLUMNS: f32 = 520.;
 const SHELF_MAX_HEIGHT: f32 = 196.;
 const REMOVE: &str = "remove";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BoardApp {
-    pub bundle_id: String,
-    pub name: String,
-}
 
 pub struct DefaultChip {
     pub label: SharedString,
@@ -58,9 +51,9 @@ pub trait Column: Copy + PartialEq + 'static {
     fn move_default(self, cx: &mut App);
 
     /// The apps on the board, each with its column.
-    fn placed(cx: &App) -> Vec<(BoardApp, Self)>;
-    fn place(self, app: &BoardApp, cx: &mut App);
-    fn remove(app: &BoardApp, cx: &mut App);
+    fn placed(cx: &App) -> Vec<(AppInfo, Self)>;
+    fn place(self, app: &AppInfo, cx: &mut App);
+    fn remove(app: &AppInfo, cx: &mut App);
 
     /// Changes how what's under the pointer looks during a drag.
     fn style_preview(preview: Div, _cx: &App) -> Div {
@@ -68,11 +61,11 @@ pub trait Column: Copy + PartialEq + 'static {
     }
 
     /// Whether the app gets a lock, because a column refuses it.
-    fn locked(app: &BoardApp) -> bool {
+    fn locked(app: &AppInfo) -> bool {
         Self::ALL.iter().any(|column| column.refuses(app).is_some())
     }
     /// Why `app` can't go in this column. `None` when it can.
-    fn refuses(self, _app: &BoardApp) -> Option<SharedString> {
+    fn refuses(self, _app: &AppInfo) -> Option<SharedString> {
         None
     }
 }
@@ -84,7 +77,7 @@ fn from_key<C: Column>(key: &str) -> Option<C> {
 #[derive(Clone, Debug, PartialEq)]
 enum Dragged {
     Default,
-    App { app: BoardApp, placed: bool },
+    App { app: AppInfo, placed: bool },
 }
 
 impl Dragged {
@@ -96,7 +89,7 @@ impl Dragged {
             Dragged::Default if C::of_default(cx) != column => column.move_default(cx),
             Dragged::Default => {}
             Dragged::App { app, .. } => {
-                let there = |(placed, at): &(BoardApp, C)| {
+                let there = |(placed, at): &(AppInfo, C)| {
                     placed.bundle_id == app.bundle_id && *at == column
                 };
                 if !C::placed(cx).iter().any(there) {
@@ -135,7 +128,7 @@ impl Dragged {
         self.app().map_or("default", |app| &app.bundle_id)
     }
 
-    fn app(&self) -> Option<&BoardApp> {
+    fn app(&self) -> Option<&AppInfo> {
         match self {
             Dragged::Default => None,
             Dragged::App { app, .. } => Some(app),
@@ -218,8 +211,8 @@ impl Shelf {
 pub struct AppBoard<C> {
     shelf: Shelf,
     search: Entity<InputState>,
-    installed: Vec<InstalledApp>,
-    running: Vec<RunningApp>,
+    installed: Vec<AppInfo>,
+    running: Vec<AppInfo>,
     loaded: bool,
     width: Pixels,
     default_hovered: bool,
@@ -236,11 +229,7 @@ impl<C: Column> AppBoard<C> {
             cx.new(|cx| InputState::new(window, cx).placeholder(t("settings.style.shelf.search")));
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
-            cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
+            notify_on_change(&search, cx),
         ];
         cx.spawn(async move |this, cx| {
             let installed = crate::runtime::spawn_blocking(crate::apps::installed_apps).await;
@@ -277,34 +266,21 @@ impl<C: Column> AppBoard<C> {
         cx.notify();
     }
 
-    fn shelf_apps(&self, cx: &App) -> Vec<BoardApp> {
+    fn shelf_apps(&self, cx: &App) -> Vec<AppInfo> {
         let query = self.search.read(cx).value().trim().to_lowercase();
         let placed: HashSet<String> = C::placed(cx)
             .into_iter()
             .map(|(app, _)| app.bundle_id)
             .collect();
-        let apps: Vec<BoardApp> = match self.shelf {
-            Shelf::Open => self
-                .running
-                .iter()
-                .map(|app| BoardApp {
-                    bundle_id: app.bundle_id.clone(),
-                    name: app.name.clone(),
-                })
-                .collect(),
-            Shelf::All => self
-                .installed
-                .iter()
-                .map(|app| BoardApp {
-                    bundle_id: app.bundle_id.clone(),
-                    name: app.name.clone(),
-                })
-                .collect(),
+        let apps = match self.shelf {
+            Shelf::Open => &self.running,
+            Shelf::All => &self.installed,
         };
-        apps.into_iter()
+        apps.iter()
             .filter(|app| !placed.contains(&app.bundle_id))
             .filter(|app| app.bundle_id != crate::app_handle::APP_IDENTIFIER)
             .filter(|app| query.is_empty() || app.name.to_lowercase().contains(&query))
+            .cloned()
             .collect()
     }
 
@@ -421,16 +397,9 @@ impl<C: Column> AppBoard<C> {
                             }
                         });
                     })
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = entity.update(cx, |this, _| this.default_bounds = bounds);
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
+                    .child(bounds_tracker(entity, |this: &mut Self| {
+                        &mut this.default_bounds
+                    }))
             })
             .child(Self::menu(
                 SharedString::from(format!("chip-menu-{key}")),
@@ -500,7 +469,7 @@ impl<C: Column> AppBoard<C> {
             .into_any_element()
     }
 
-    fn tile(&self, app: BoardApp, wide: bool, entity: WeakEntity<Self>, cx: &App) -> AnyElement {
+    fn tile(&self, app: AppInfo, wide: bool, entity: WeakEntity<Self>, cx: &App) -> AnyElement {
         let p = palette(cx);
         let name: SharedString = app.name.clone().into();
         let dragged = Dragged::App { app, placed: false };
@@ -571,12 +540,8 @@ impl<C: Column> AppBoard<C> {
                     .downcast_ref::<Dragged>()
                     .is_some_and(Dragged::removable)
             })
-            .drag_over::<Dragged>(|s, dragged, _, _| {
-                if dragged.removable() {
-                    s.border_color(gpui::red().a(0.6)).bg(gpui::red().a(0.06))
-                } else {
-                    s
-                }
+            .drag_over::<Dragged>(|s, _, _, _| {
+                s.border_color(gpui::red().a(0.6)).bg(gpui::red().a(0.06))
             })
             .on_drop(|dragged: &Dragged, _, cx| dragged.remove::<C>(cx))
             .child(
@@ -585,13 +550,7 @@ impl<C: Column> AppBoard<C> {
                     .row_dir()
                     .items_center()
                     .gap_3()
-                    .child(
-                        div()
-                            .text_px(11.)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.mid_gray)
-                            .child(t("settings.style.shelf.title")),
-                    )
+                    .child(group_title(t("settings.style.shelf.title"), cx))
                     .child(SegmentedControl::new(
                         SharedString::from(format!("{}-shelf-tabs", C::BOARD)),
                         vec![
@@ -713,7 +672,7 @@ mod tests {
     #[test]
     fn a_sensitive_app_stays_out_of_always() {
         let app = |bundle_id: &str| Dragged::App {
-            app: BoardApp {
+            app: AppInfo {
                 bundle_id: bundle_id.into(),
                 name: "App".into(),
             },

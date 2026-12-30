@@ -1,5 +1,6 @@
 use crate::TranscriptionCoordinator;
 use crate::app_handle::AppHandle;
+use crate::apps::AppInfo;
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::transcription::TranscriptionManager;
 use crate::shortcut;
@@ -41,17 +42,11 @@ pub fn cancel_current_operation(app: &AppHandle) {
     info!("Operation cancellation completed - returned to idle state");
 }
 
-#[derive(serde::Serialize, Clone)]
-pub struct RunningApp {
-    pub bundle_id: String,
-    pub name: String,
-}
-
-pub fn running_apps() -> Vec<RunningApp> {
+pub fn running_apps() -> Vec<AppInfo> {
     use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
 
     let own_pid = std::process::id() as i32;
-    let mut apps: Vec<RunningApp> = NSWorkspace::sharedWorkspace()
+    let mut apps: Vec<AppInfo> = NSWorkspace::sharedWorkspace()
         .runningApplications()
         .iter()
         .filter(|app| {
@@ -63,7 +58,7 @@ pub fn running_apps() -> Vec<RunningApp> {
             let name = app
                 .localizedName()
                 .map_or_else(|| bundle_id.clone(), |name| name.to_string());
-            Some(RunningApp { bundle_id, name })
+            Some(AppInfo { bundle_id, name })
         })
         .collect();
     apps.sort_by_key(|app| app.name.to_lowercase());
