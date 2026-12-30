@@ -185,6 +185,9 @@ fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64)
     let Some((last, head)) = parts.split_last().filter(|(_, head)| !head.is_empty()) else {
         return true;
     };
+    if score == 0. {
+        return true;
+    }
     let keys = build_custom_word_match_keys(entry, 0);
     let score_of = |key: &str| {
         find_best_match(key, std::slice::from_ref(entry), &keys, threshold).map(|m| m.1)
@@ -193,7 +196,7 @@ fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64)
     // "a Karat" is close enough to match, but "Karat" is closer.
     let closer_without_a_word = (0..head.len()).any(|skip| {
         let rest = [&parts[..skip], &parts[skip + 1..]].concat().concat();
-        score_of(&rest).is_some_and(|rest| rest < score)
+        score_of(&rest).is_some_and(|rest| rest <= score)
     });
     if closer_without_a_word {
         return false;
@@ -205,7 +208,10 @@ fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64)
         (0..=entry.key.len())
             .rev()
             .map(|at| entry.key.split_at(at))
-            .min_by_key(|(start, tail)| levenshtein(&head, start) + levenshtein(last, tail))
+            .min_by_key(|(start, tail)| {
+                let misheard = levenshtein(&head, start);
+                (misheard + levenshtein(last, tail), misheard)
+            })
             .is_some_and(|(_, tail)| spells_tail(last, tail, head_matches_alone, threshold))
     })
 }
@@ -222,20 +228,42 @@ fn spells_tail(word: &str, tail: &str, head_matches_alone: bool, threshold: f64)
         return true;
     }
     // Any short word is close to one leftover letter: "Kara to" isn't Karat.
-    if tail.len() == 1 || !supports_soundex(word) || !supports_soundex(tail) {
+    if tail.len() == 1
+        || FUNCTION_WORDS.contains(&word)
+        || !supports_soundex(word)
+        || !supports_soundex(tail)
+    {
         return false;
     }
     let distance = levenshtein(word, tail) as f64 / word.len().max(tail.len()) as f64;
     if distance < threshold {
         return true;
     }
+    let (word, tail) = (word.replace("ph", "f"), tail.replace("ph", "f"));
     if head_matches_alone {
-        !matches!(word, "a" | "i") && soundex(&word.replace("ph", "f"), &tail.replace("ph", "f"))
+        soundex(&word, &tail)
     } else {
         // Soundex never encodes the first letter, so the added one lets "sell" match "cel".
-        tail.starts_with(word) || soundex(&format!("a{word}"), &format!("a{tail}"))
+        distance <= 0.5 || soundex(&format!("a{word}"), &format!("a{tail}"))
     }
 }
+
+/// Words that sentences are built from. After the start of a name, one of these is the next word
+/// of the sentence: "get up" isn't GitHub.
+const FUNCTION_WORDS: &[&str] = &[
+    "a", "about", "after", "all", "am", "an", "and", "any", "are", "as", "at", "be", "been", "but",
+    "by", "can", "did", "do", "does", "down", "for", "from", "get", "go", "got", "had", "has",
+    "have", "he", "her", "here", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its",
+    "just", "let", "may", "me", "my", "no", "not", "now", "of", "off", "on", "or", "our", "out",
+    "over", "she", "so", "some", "than", "that", "the", "their", "them", "then", "there", "they",
+    "this", "to", "too", "up", "us", "was", "we", "were", "what", "when", "where", "who", "why",
+    "will", "with", "you", "your",
+];
+
+/// Where `'s` is short for "is", "has" or "us". The rest aren't names in the possessive.
+const CONTRACTIONS: &[&str] = &[
+    "he", "here", "how", "it", "let", "she", "that", "there", "what", "when", "where", "who", "why",
+];
 
 struct WordSpan {
     start: usize,
@@ -278,31 +306,32 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
                     &custom_word_match_keys,
                     threshold,
                 )?;
-                Some((parts, entry, score))
+                every_word_fits(&parts, entry, score, threshold).then_some((entry, score))
             };
             let whole = find(ngram_words[n - 1]);
             let (stem, s_ending) = split_s_ending(ngram_words[n - 1]);
-            let possessive = s_ending.len() > 1;
+            let possessive = s_ending.len() > 1
+                && !(n == 1 && CONTRACTIONS.contains(&build_match_key(stem).as_str()));
             // An s without an apostrophe is a plural only when the whole word matched too, because
             // "clouds" is a word of its own. The s of "is" and "bass" isn't a plural, and "codecs"
             // is Codex, not Codexs.
-            let try_stem =
-                possessive || (whole.is_some() && stem.len() > 1 && !stem.ends_with(['s', 'S']));
-            let stemmed = try_stem
-                .then(|| find(stem))
-                .flatten()
-                .filter(|(_, entry, _)| {
-                    possessive || !build_match_key(entry).ends_with(['s', 'x', 'z'])
-                });
+            let try_stem = possessive
+                || (s_ending.len() == 1
+                    && whole.is_some()
+                    && stem.len() > 1
+                    && !stem.ends_with(['s', 'S']));
+            let stemmed = try_stem.then(|| find(stem)).flatten().filter(|(entry, _)| {
+                possessive || !build_match_key(entry).ends_with(['s', 'x', 'z'])
+            });
             let (found, ending) = match (whole, stemmed) {
-                (Some(whole), Some(stemmed)) if whole.2 < stemmed.2 => (Some(whole), ""),
+                (Some(whole), Some(stemmed)) if whole.1 == 0. || whole.1 < stemmed.1 => {
+                    (Some(whole), "")
+                }
                 (_, Some(stemmed)) => (Some(stemmed), s_ending),
                 (whole, None) => (whole, ""),
             };
 
-            if let Some((parts, replacement, score)) = found
-                && every_word_fits(&parts, replacement, score, threshold)
-            {
+            if let Some((replacement, score)) = found {
                 let is_better = best_match
                     .as_ref()
                     .is_none_or(|(_, _, best_score, _)| score < *best_score);
@@ -1235,6 +1264,21 @@ mod tests {
             ("Anthropic", "ant tropic is up", "Anthropic is up"),
             ("iPhone 16", "my iPhone 15", "my iPhone 15"),
             ("iPhone 16", "my i phone 16 too", "my iPhone 16 too"),
+            (
+                "ChargeBee",
+                "you charge by default",
+                "you charge by default",
+            ),
+            ("GitHub", "I get up early", "I get up early"),
+            ("CloudKit", "the cloud it runs on", "the cloud it runs on"),
+            ("Linear", "draw a line a bit", "draw a line a bit"),
+            ("Linear", "line her up", "line her up"),
+            ("Datadog", "what data do we have", "what data do we have"),
+            ("Microsoft", "it is micro so we", "it is micro so we"),
+            ("Cloudflare", "was a loud flare", "was a Cloudflare"),
+            ("Andy Nguyen", "andy newen is", "Andy Nguyen is"),
+            ("Salesforce", "sales fours is", "Salesforce is"),
+            ("Perplexity", "perplex city is", "Perplexity is"),
         ]);
     }
 
@@ -1264,7 +1308,12 @@ mod tests {
             ("Codex", "ask codecs", "ask Codex"),
             ("Supabase", "in supa bass", "in Supabase"),
             ("ClickHouse", "in click hows", "in ClickHouse"),
+            ("IT", "it's working", "it's working"),
+            ("Watt", "what's up", "what's up"),
+            ("Leet", "let's go", "let's go"),
         ]);
+        let both = ["HTTP".to_string(), "HTTPS".to_string()];
+        assert_eq!(apply_custom_words("use https", &both, 0.18), "use HTTPS");
     }
 
     #[test]
