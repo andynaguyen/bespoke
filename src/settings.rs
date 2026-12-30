@@ -1647,6 +1647,13 @@ mod tests {
     }
 
     #[test]
+    fn nothing_presses_enter_until_the_user_turns_it_on() {
+        let settings = get_default_settings();
+        assert!(!settings.auto_submit);
+        assert!(!settings.voice_submit_enabled);
+    }
+
+    #[test]
     fn only_a_user_who_finished_onboarding_skips_the_tour() {
         for (completed, tour) in [(true, TourProgress::Done), (false, TourProgress::Dictate)] {
             let mut settings = get_default_settings();

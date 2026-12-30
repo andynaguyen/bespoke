@@ -630,6 +630,44 @@ mod tests {
     }
 
     #[test]
+    fn modifiers_follow_the_flags_and_keep_their_side() {
+        let groups = [
+            (
+                CGEventFlags::MaskControl,
+                Modifiers::CTRL_LEFT,
+                Modifiers::CTRL_RIGHT,
+            ),
+            (
+                CGEventFlags::MaskShift,
+                Modifiers::SHIFT_LEFT,
+                Modifiers::SHIFT_RIGHT,
+            ),
+            (
+                CGEventFlags::MaskCommand,
+                Modifiers::CMD_LEFT,
+                Modifiers::CMD_RIGHT,
+            ),
+            (
+                CGEventFlags::MaskAlternate,
+                Modifiers::OPT_LEFT,
+                Modifiers::OPT_RIGHT,
+            ),
+        ];
+        let reconciled = |mut current: Modifiers, flags| {
+            reconcile_modifiers(&mut current, flags);
+            current
+        };
+        for (flag, left, right) in groups {
+            assert_eq!(
+                reconciled(left | right, CGEventFlags::empty()),
+                Modifiers::empty()
+            );
+            assert_eq!(reconciled(Modifiers::empty(), flag), left);
+            assert_eq!(reconciled(right, flag), right);
+        }
+    }
+
+    #[test]
     fn tap_disabled_pseudo_event_reconciles_modifiers() {
         let Some(tap) = create_test_tap() else { return };
 

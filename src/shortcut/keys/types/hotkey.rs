@@ -218,6 +218,12 @@ mod tests {
     }
 
     #[test]
+    fn displays_modifiers_before_the_key() {
+        let hotkey = Hotkey::new(Modifiers::CMD | Modifiers::SHIFT, Key::K).unwrap();
+        assert_eq!(hotkey.to_string(), "Shift+Cmd+K");
+    }
+
+    #[test]
     fn hotkey_display_roundtrip_keypad() {
         let keypad_keys = [
             Key::KeypadPlus,

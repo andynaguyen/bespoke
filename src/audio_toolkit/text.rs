@@ -943,6 +943,7 @@ mod tests {
         assert_eq!(extract_punctuation("你好。"), ("", "。"));
         assert_eq!(extract_punctuation("「你好」"), ("「", "」"));
         assert_eq!(extract_punctuation("你好！"), ("", "！"));
+        assert_eq!(extract_punctuation("(hello"), ("(", ""));
         assert_eq!(extract_punctuation("GPT4,"), ("", ","));
     }
 

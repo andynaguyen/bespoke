@@ -2131,6 +2131,14 @@ mod tests {
     }
 
     #[test]
+    fn last_used_mode_keys_round_trip() {
+        for mode in SelectionMode::ALL {
+            assert_eq!(SelectionMode::from_key(mode.key()), Some(mode));
+        }
+        assert_eq!(SelectionMode::from_key("fullscreen"), None);
+    }
+
+    #[test]
     fn a_finished_capture_says_whether_it_was_saved_and_copied() {
         let now = Instant::now();
         for copied in [true, false] {
