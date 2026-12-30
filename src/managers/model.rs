@@ -1,6 +1,4 @@
-use super::model_capabilities::{
-    CapabilityProbe, CapabilityProber, Compatibility, GgufHeaderProber,
-};
+use super::model_capabilities::{CapabilityProbe, CapabilityProber, GgufHeaderProber};
 use crate::app_handle::AppHandle;
 use crate::settings::{self, get_settings};
 use anyhow::Result;
@@ -1594,7 +1592,7 @@ impl ModelManager {
 
                 let path = snapshot.join(&fname);
                 let probe = prober.probe_file(&path);
-                if probe.verdict != Compatibility::Compatible {
+                if !probe.has_known_arch() {
                     continue;
                 }
                 let caps = local_caps(&probe);
@@ -1702,7 +1700,7 @@ impl ModelManager {
         // attempt hadn't finished.
         // Start moderately parallel for normal-network throughput, then stay
         // sequential after the first failure. Eight simultaneous connections
-        // were all reset on an affected network in #1579, while one stream
+        // were all reset on an affected network in cjpais/Handy#1579, while one stream
         // succeeded; four is a less aggressive fast path, and every retry uses
         // the known-compatible request pattern.
         const ATTEMPT_STREAMS: [usize; 4] = [4, 1, 1, 1];
@@ -1783,6 +1781,7 @@ impl ModelManager {
                     // User cancelled. hf-hub leaves the partially downloaded
                     // `.sync.part` in the shared cache, so a later attempt resumes
                     // instead of restarting. The guard resets is_downloading and
+                    // removes the cancel flag.
                     info!("HF download cancelled for: {}", model_id);
                     return Ok(());
                 }
@@ -1916,8 +1915,8 @@ impl ModelManager {
                 model_id,
                 &mirror.url,
                 &partial_path,
-                Some(mirror.size_bytes),
-                Some(&mirror.sha256),
+                mirror.size_bytes,
+                &mirror.sha256,
                 &cancel_token,
             )
             .await?
@@ -1956,8 +1955,9 @@ impl ModelManager {
     }
 
     async fn install_system_model(&self, model_id: &str) -> Result<()> {
+        use crate::annotate::speech_model;
         use crate::apple_speech::Status;
-        let attempt = crate::apple_speech::install();
+        let attempt = speech_model::ensure();
         loop {
             match crate::apple_speech::status() {
                 Status::Installed => break,
@@ -1967,16 +1967,16 @@ impl ModelManager {
                         "This Mac has no Apple speech model for its language"
                     ));
                 }
-                Status::Failed if crate::apple_speech::attempts() >= attempt => {
+                Status::Failed if speech_model::current().attempts >= attempt => {
                     return Err(anyhow::anyhow!(
-                        crate::apple_speech::error().unwrap_or_else(|| {
+                        speech_model::current().error.unwrap_or_else(|| {
                             "macOS couldn't install Apple's speech model".to_string()
                         })
                     ));
                 }
                 Status::Failed | Status::Unchecked | Status::Downloading => {}
             }
-            let percentage = crate::apple_speech::progress() * 100.0;
+            let percentage = speech_model::current().progress * 100.0;
             let _ = self.app_handle.emit(
                 "model-download-progress",
                 &DownloadProgress {
@@ -2332,29 +2332,9 @@ mod tests {
         models.insert(
             "small".to_string(),
             ModelInfo {
-                id: "small".to_string(),
-                name: "Whisper Small".to_string(),
-                description: "Test".to_string(),
                 filename: "ggml-small.bin".to_string(),
-                source: ModelSource::Url {
-                    url: "https://example.com".to_string(),
-                    sha256: None,
-                },
-                size_mb: 100,
-                is_downloaded: false,
-                is_downloading: false,
-                partial_size: 0,
-                is_directory: false,
                 engine_type: EngineType::TranscribeCpp,
-                accuracy_score: 0.5,
-                speed_score: 0.5,
-                supports_translation: true,
-                is_recommended: false,
-                supported_languages: vec!["en".to_string()],
-                supports_language_selection: true,
-                is_custom: false,
-                supports_streaming: false,
-                supports_language_detection: true,
+                ..crate::apple_speech::model_info()
             },
         );
 
@@ -2384,6 +2364,7 @@ mod tests {
         assert!(gguf.is_custom);
         assert!(matches!(gguf.engine_type, EngineType::TranscribeCpp));
 
+        assert!(!models.contains_key("ggml-small"));
         assert!(!models.contains_key(".hidden-model"));
         assert!(!models.contains_key("readme"));
         assert!(!models.contains_key("download.bin"));

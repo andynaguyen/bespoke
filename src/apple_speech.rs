@@ -37,7 +37,7 @@ pub fn model_info() -> ModelInfo {
 }
 
 mod imp {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use crate::annotate::model::TranscriptData;
@@ -68,25 +68,6 @@ mod imp {
         }
     }
 
-    pub fn attempts() -> u32 {
-        crate::annotate::speech_model::current().attempts
-    }
-
-    /// Download progress from 0 to 1, while macOS downloads the model.
-    pub fn progress() -> f64 {
-        crate::annotate::speech_model::current().progress
-    }
-
-    pub fn error() -> Option<String> {
-        crate::annotate::speech_model::current().error
-    }
-
-    /// Starts an install, or the next try now when an earlier one failed. Returns the
-    /// `attempts` number of the try that answers this call.
-    pub fn install() -> u32 {
-        crate::annotate::speech_model::ensure()
-    }
-
     /// Refreshes the Models page's system models when the speech model's state changes.
     /// Download progress alone doesn't count.
     pub fn status_changed(status: &SpeechStatus) {
@@ -105,10 +86,6 @@ mod imp {
         }
     }
 
-    pub fn transcribe_file(wav: &Path, custom_words: &[String]) -> Result<TranscriptData> {
-        crate::annotate::helper::transcribe(wav, custom_words)
-    }
-
     /// Transcribes 16 kHz mono samples.
     pub fn transcribe(audio: &[f32], custom_words: &[String]) -> Result<TranscriptData> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -118,7 +95,7 @@ mod imp {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         crate::audio_toolkit::save_wav_file(&wav, audio)?;
-        let result = transcribe_file(&wav, custom_words);
+        let result = crate::annotate::helper::transcribe(&wav, custom_words);
         let _ = std::fs::remove_file(&wav);
         result
     }

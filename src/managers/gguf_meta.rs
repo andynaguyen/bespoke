@@ -1,5 +1,5 @@
 //! This is intentionally not a full GGUF library — it reads what Bespoke needs to
-//! display a model's capabilities before download. Format reference: GGUF v2/v3,
+//! show the capabilities of a model file on disk. Format reference: GGUF v2/v3,
 //! little-endian. v1 (32-bit lengths) is not supported; every transcribe-cpp
 //! model is v3.
 
@@ -28,19 +28,11 @@ const MAX_KV_COUNT: u64 = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GgufValue {
-    U8(u8),
-    I8(i8),
-    U16(u16),
-    I16(i16),
-    U32(u32),
-    I32(i32),
-    U64(u64),
-    I64(i64),
-    F32(f32),
-    F64(f64),
     Bool(bool),
     String(String),
     Array(Vec<GgufValue>),
+    /// A number Bespoke doesn't read.
+    Other,
 }
 
 impl GgufValue {
@@ -51,15 +43,9 @@ impl GgufValue {
         }
     }
 
-    /// Interpret the value as a bool. GGUF stores bools as a single byte; some
-    /// producers use a small integer type instead, so accept those too.
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             GgufValue::Bool(b) => Some(*b),
-            GgufValue::U8(v) => Some(*v != 0),
-            GgufValue::I8(v) => Some(*v != 0),
-            GgufValue::U32(v) => Some(*v != 0),
-            GgufValue::I32(v) => Some(*v != 0),
             _ => None,
         }
     }
@@ -180,33 +166,16 @@ impl<'a> ByteCursor<'a> {
 
 fn read_value(cur: &mut ByteCursor, value_type: u32) -> Result<GgufValue, GgufError> {
     Ok(match value_type {
-        T_UINT8 => GgufValue::U8(cur.take(1)?[0]),
-        T_INT8 => GgufValue::I8(cur.take(1)?[0] as i8),
-        T_UINT16 => {
-            let b = cur.take(2)?;
-            GgufValue::U16(u16::from_le_bytes([b[0], b[1]]))
-        }
-        T_INT16 => {
-            let b = cur.take(2)?;
-            GgufValue::I16(i16::from_le_bytes([b[0], b[1]]))
-        }
-        T_UINT32 => GgufValue::U32(cur.u32()?),
-        T_INT32 => GgufValue::I32(cur.u32()? as i32),
-        T_FLOAT32 => GgufValue::F32(f32::from_bits(cur.u32()?)),
-        T_BOOL => GgufValue::Bool(cur.take(1)?[0] != 0),
+        // GGUF stores bools as a single byte; some producers use a small integer type instead.
+        T_BOOL | T_UINT8 | T_INT8 => GgufValue::Bool(cur.take(1)?[0] != 0),
+        T_UINT32 | T_INT32 => GgufValue::Bool(cur.u32()? != 0),
         T_STRING => GgufValue::String(cur.string()?),
-        T_UINT64 => GgufValue::U64(cur.u64()?),
-        T_INT64 => GgufValue::I64(cur.u64()? as i64),
-        T_FLOAT64 => GgufValue::F64(f64::from_bits(cur.u64()?)),
         T_ARRAY => {
             let elem_type = cur.u32()?;
             if elem_type == T_ARRAY {
                 return Err(GgufError::Malformed("nested arrays are not allowed"));
             }
             let len = cur.u64()?;
-            if len > MAX_ARRAY_LEN {
-                return Err(GgufError::Malformed("array length too large"));
-            }
             if len > MAX_STORED_ARRAY_LEN {
                 return Err(GgufError::Malformed("stored array length too large"));
             }
@@ -216,7 +185,10 @@ fn read_value(cur: &mut ByteCursor, value_type: u32) -> Result<GgufValue, GgufEr
             }
             GgufValue::Array(items)
         }
-        _ => return Err(GgufError::Malformed("unknown value type")),
+        _ => {
+            skip_value(cur, value_type)?;
+            GgufValue::Other
+        }
     })
 }
 
@@ -321,10 +293,6 @@ pub(crate) mod test_support {
                 out.extend_from_slice(&T_STRING.to_le_bytes());
                 push_str(out, s);
             }
-            GgufValue::U32(n) => {
-                out.extend_from_slice(&T_UINT32.to_le_bytes());
-                out.extend_from_slice(&n.to_le_bytes());
-            }
             GgufValue::Array(items) => {
                 out.extend_from_slice(&T_ARRAY.to_le_bytes());
                 out.extend_from_slice(&T_STRING.to_le_bytes());
@@ -335,7 +303,7 @@ pub(crate) mod test_support {
                     }
                 }
             }
-            _ => unimplemented!("test builder only supports a few types"),
+            GgufValue::Other => unimplemented!("the test builder writes no numbers"),
         }
     }
 
@@ -387,6 +355,28 @@ mod tests {
             Some(vec!["en".to_string(), "de".to_string()])
         );
         assert_eq!(meta.get_str("missing.key"), None);
+    }
+
+    #[test]
+    fn reads_bools_stored_as_small_integers() {
+        let keys = ["byte", "word", "float"];
+        let mut data = build_gguf(&[]);
+        data[16..24].copy_from_slice(&3u64.to_le_bytes());
+        push_str(&mut data, "byte");
+        data.extend_from_slice(&T_UINT8.to_le_bytes());
+        data.push(0);
+        push_str(&mut data, "word");
+        data.extend_from_slice(&T_UINT32.to_le_bytes());
+        data.extend_from_slice(&256u32.to_le_bytes());
+        push_str(&mut data, "float");
+        data.extend_from_slice(&T_FLOAT32.to_le_bytes());
+        data.extend_from_slice(&1f32.to_le_bytes());
+
+        let meta = parse_header(&data, &keys).unwrap();
+        assert_eq!(
+            keys.map(|key| meta.get_bool(key)),
+            [Some(false), Some(true), None]
+        );
     }
 
     #[test]

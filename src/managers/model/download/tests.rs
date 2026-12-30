@@ -1,39 +1,18 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::fs::File;
-use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-fn write_temp_file(data: &[u8]) -> (TempDir, std::path::PathBuf) {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("model.partial");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(data).unwrap();
-    (dir, path)
-}
-
-#[test]
-fn test_verify_sha256_skipped_when_none() {
-    let (_dir, path) = write_temp_file(b"anything");
-    assert!(ModelManager::verify_sha256(&path, None, "custom").is_ok());
-    assert!(
-        path.exists(),
-        "file must be untouched when verification is skipped"
-    );
-}
-
 #[test]
 fn test_verify_sha256_fails_when_file_missing() {
     let dir = TempDir::new().unwrap();
     let missing_path = dir.path().join("gone.partial");
 
-    let result =
-        ModelManager::verify_sha256(&missing_path, Some("anyexpectedhash"), "missing_model");
+    let result = ModelManager::verify_sha256(&missing_path, "anyexpectedhash", "missing_model");
 
     assert!(result.is_err(), "missing file must return an error");
 }
@@ -82,16 +61,15 @@ async fn serve_once(response: Vec<u8>) -> (String, tokio::task::JoinHandle<Strin
 async fn run_download(
     url: &str,
     partial: &Path,
-    expected_size: Option<u64>,
-    expected_sha256: Option<&str>,
+    expected: &[u8],
     cancel: &CancellationToken,
 ) -> Result<HttpDownloadOutcome> {
     ModelManager::download_http_resumable_with_events(
         "test/model",
         url,
         partial,
-        expected_size,
-        expected_sha256,
+        expected.len() as u64,
+        &sha_hex(expected),
         cancel,
         &|_| {},
     )
@@ -110,15 +88,9 @@ async fn http_fresh_download_completes_and_verifies() {
     let dir = TempDir::new().unwrap();
     let partial = dir.path().join("m.partial");
 
-    let out = run_download(
-        &url,
-        &partial,
-        Some(body.len() as u64),
-        Some(&sha_hex(body)),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let out = run_download(&url, &partial, body, &CancellationToken::new())
+        .await
+        .unwrap();
 
     assert!(matches!(out, HttpDownloadOutcome::Completed));
     assert_eq!(fs::read(&partial).unwrap(), body);
@@ -145,15 +117,9 @@ async fn http_resume_appends_with_valid_content_range() {
     let partial = dir.path().join("m.partial");
     fs::write(&partial, &full[..5]).unwrap();
 
-    let out = run_download(
-        &url,
-        &partial,
-        Some(10),
-        Some(&sha_hex(full)),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let out = run_download(&url, &partial, full, &CancellationToken::new())
+        .await
+        .unwrap();
 
     assert!(matches!(out, HttpDownloadOutcome::Completed));
     assert_eq!(fs::read(&partial).unwrap(), full);
@@ -177,15 +143,9 @@ async fn http_wrong_content_range_discards_partial() {
     let partial = dir.path().join("m.partial");
     fs::write(&partial, &full[..5]).unwrap();
 
-    let err = run_download(
-        &url,
-        &partial,
-        Some(10),
-        Some(&sha_hex(full)),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap_err();
+    let err = run_download(&url, &partial, full, &CancellationToken::new())
+        .await
+        .unwrap_err();
 
     assert!(err.to_string().contains("Content-Range"), "{err}");
     assert!(!partial.exists(), "corrupt-prone partial must be deleted");
@@ -204,90 +164,27 @@ async fn http_range_ignored_200_restarts_from_zero() {
     let partial = dir.path().join("m.partial");
     fs::write(&partial, b"XXXXX").unwrap();
 
-    let out = run_download(
-        &url,
-        &partial,
-        Some(body.len() as u64),
-        Some(&sha_hex(body)),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let out = run_download(&url, &partial, body, &CancellationToken::new())
+        .await
+        .unwrap();
 
     assert!(matches!(out, HttpDownloadOutcome::Completed));
     assert_eq!(fs::read(&partial).unwrap(), body);
 }
 
 #[tokio::test]
-async fn http_416_with_hash_finalizes_complete_partial() {
-    let body = b"the whole file";
+async fn http_416_clears_the_partial() {
     let (url, _server) = serve_once(http_response("416 Range Not Satisfiable", &[], b"")).await;
     let dir = TempDir::new().unwrap();
     let partial = dir.path().join("m.partial");
-    fs::write(&partial, body).unwrap();
+    fs::write(&partial, b"12345").unwrap();
 
-    let out = run_download(
-        &url,
-        &partial,
-        None,
-        Some(&sha_hex(body)),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap();
-
-    assert!(matches!(out, HttpDownloadOutcome::Completed));
-    assert_eq!(fs::read(&partial).unwrap(), body);
-}
-
-#[tokio::test]
-async fn http_416_with_wrong_hash_clears_partial() {
-    let (url, _server) = serve_once(http_response("416 Range Not Satisfiable", &[], b"")).await;
-    let dir = TempDir::new().unwrap();
-    let partial = dir.path().join("m.partial");
-    fs::write(&partial, b"corrupted bytes").unwrap();
-
-    let err = run_download(
-        &url,
-        &partial,
-        None,
-        Some(&sha_hex(b"the real file")),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap_err();
-
-    assert!(err.to_string().contains("corrupt"), "{err}");
-    assert!(
-        !partial.exists(),
-        "failed verification must delete the partial"
-    );
-}
-
-#[tokio::test]
-async fn http_416_clears_a_partial_it_cannot_verify() {
-    let sha = sha_hex(b"1234567890");
-    let short = (b"12345".as_slice(), Some(10), Some(sha.as_str()));
-    let nothing_to_check_against = (b"whatever".as_slice(), None, None);
-    for (on_disk, expected_size, expected_sha) in [short, nothing_to_check_against] {
-        let (url, _server) = serve_once(http_response("416 Range Not Satisfiable", &[], b"")).await;
-        let dir = TempDir::new().unwrap();
-        let partial = dir.path().join("m.partial");
-        fs::write(&partial, on_disk).unwrap();
-
-        let err = run_download(
-            &url,
-            &partial,
-            expected_size,
-            expected_sha,
-            &CancellationToken::new(),
-        )
+    let err = run_download(&url, &partial, b"1234567890", &CancellationToken::new())
         .await
         .unwrap_err();
 
-        assert!(err.to_string().contains("416"), "{err}");
-        assert!(!partial.exists());
-    }
+    assert!(err.to_string().contains("416"), "{err}");
+    assert!(!partial.exists());
 }
 
 #[tokio::test]
@@ -300,8 +197,7 @@ async fn http_full_size_partial_verified_without_network() {
     let out = run_download(
         "http://127.0.0.1:9/unreachable",
         &partial,
-        Some(body.len() as u64),
-        Some(&sha_hex(body)),
+        body,
         &CancellationToken::new(),
     )
     .await
@@ -324,15 +220,9 @@ async fn http_oversized_partial_restarts_clean() {
     let partial = dir.path().join("m.partial");
     fs::write(&partial, b"garbage-beyond-expected").unwrap();
 
-    let out = run_download(
-        &url,
-        &partial,
-        Some(body.len() as u64),
-        Some(&sha_hex(body)),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let out = run_download(&url, &partial, body, &CancellationToken::new())
+        .await
+        .unwrap();
 
     assert!(matches!(out, HttpDownloadOutcome::Completed));
     assert_eq!(fs::read(&partial).unwrap(), body);
@@ -354,15 +244,9 @@ async fn http_conflicting_content_length_rejected_before_writing() {
     let dir = TempDir::new().unwrap();
     let partial = dir.path().join("m.partial");
 
-    let err = run_download(
-        &url,
-        &partial,
-        Some(5),
-        Some(&sha_hex(b"01234")),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap_err();
+    let err = run_download(&url, &partial, b"01234", &CancellationToken::new())
+        .await
+        .unwrap_err();
 
     assert!(err.to_string().contains("advertises"), "{err}");
     assert!(
@@ -382,15 +266,9 @@ async fn http_body_exceeding_expected_size_aborts_and_clears() {
     let dir = TempDir::new().unwrap();
     let partial = dir.path().join("m.partial");
 
-    let err = run_download(
-        &url,
-        &partial,
-        Some(5),
-        Some(&sha_hex(b"abcde")),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap_err();
+    let err = run_download(&url, &partial, b"abcde", &CancellationToken::new())
+        .await
+        .unwrap_err();
 
     assert!(err.to_string().contains("more than"), "{err}");
     assert!(!partial.exists(), "tainted partial must be deleted");
@@ -408,15 +286,9 @@ async fn http_wrong_hash_after_download_clears_partial() {
     let dir = TempDir::new().unwrap();
     let partial = dir.path().join("m.partial");
 
-    let err = run_download(
-        &url,
-        &partial,
-        Some(body.len() as u64),
-        Some(&sha_hex(b"the expected bytes")),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap_err();
+    let err = run_download(&url, &partial, b"expected bytes", &CancellationToken::new())
+        .await
+        .unwrap_err();
 
     assert!(err.to_string().contains("corrupt"), "{err}");
     assert!(!partial.exists());
@@ -445,8 +317,7 @@ async fn http_cancel_while_awaiting_headers() {
     let out = run_download(
         &format!("http://{}/file", addr),
         &partial,
-        Some(10),
-        Some("00"),
+        &[0; 10],
         &cancel,
     )
     .await
@@ -488,8 +359,7 @@ async fn http_cancel_during_stalled_body_keeps_partial() {
     let out = run_download(
         &format!("http://{}/file", addr),
         &partial,
-        Some(100),
-        Some("00"),
+        &[0; 100],
         &cancel,
     )
     .await

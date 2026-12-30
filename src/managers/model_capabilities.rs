@@ -3,10 +3,8 @@ use std::path::Path;
 
 use super::gguf_meta::{self, GgufError, GgufMetadata};
 
-/// Architecture strings transcribe-cpp can load — the `.name` of each arch under
-/// its `src/arch/`, which is exactly the value stored in `general.architecture`.
-/// Keep this in sync with transcribe-cpp; an arch absent here still parses, it's
-/// just surfaced as [`Compatibility::MaybeIncompatible`] rather than promised.
+/// The `general.architecture` names transcribe-cpp loads, one for each arch under its `src/arch/`.
+/// Keep this in sync with transcribe-cpp: a cached model with any other arch stays hidden.
 pub const KNOWN_ARCHES: &[&str] = &[
     "whisper",
     "parakeet",
@@ -47,19 +45,8 @@ const PROBE_KEYS: &[&str] = &[
     KEY_CAP_LANG_DETECT,
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Compatibility {
-    Compatible,
-    MaybeIncompatible,
-    Unsupported,
-    #[default]
-    Unknown,
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CapabilityProbe {
-    pub verdict: Compatibility,
     pub display_name: Option<String>,
     pub architecture: Option<String>,
     pub languages: Option<Vec<String>>,
@@ -69,11 +56,10 @@ pub struct CapabilityProbe {
 }
 
 impl CapabilityProbe {
-    pub fn unsupported() -> Self {
-        CapabilityProbe {
-            verdict: Compatibility::Unsupported,
-            ..Default::default()
-        }
+    pub fn has_known_arch(&self) -> bool {
+        self.architecture
+            .as_deref()
+            .is_some_and(|arch| KNOWN_ARCHES.contains(&arch))
     }
 
     /// Streaming for the parakeet family is *inferred* by transcribe-cpp's
@@ -81,15 +67,9 @@ impl CapabilityProbe {
     /// explicit `stt.capability.streaming` key is absent we leave it `None`
     /// (unknown) and let post-load reconciliation settle it — we never guess.
     pub fn from_metadata(meta: &GgufMetadata) -> Self {
-        let architecture = meta.get_str(KEY_ARCH).map(str::to_string);
-        let verdict = match architecture.as_deref() {
-            Some(arch) if KNOWN_ARCHES.contains(&arch) => Compatibility::Compatible,
-            _ => Compatibility::MaybeIncompatible,
-        };
         CapabilityProbe {
-            verdict,
             display_name: meta.get_str(KEY_NAME).map(str::to_string),
-            architecture,
+            architecture: meta.get_str(KEY_ARCH).map(str::to_string),
             languages: meta.get_string_array(KEY_LANGUAGES),
             supports_streaming: meta.get_bool(KEY_CAP_STREAMING),
             supports_translation: meta.get_bool(KEY_CAP_TRANSLATE),
@@ -108,7 +88,7 @@ impl CapabilityProber for GgufHeaderProber {
     fn probe_file(&self, path: &Path) -> CapabilityProbe {
         match read_header_metadata(path) {
             Ok(meta) => CapabilityProbe::from_metadata(&meta),
-            Err(_) => CapabilityProbe::unsupported(),
+            Err(_) => CapabilityProbe::default(),
         }
     }
 }
@@ -124,18 +104,10 @@ fn read_header_metadata(path: &Path) -> Result<GgufMetadata, GgufError> {
 
     fn read_prefix(path: &Path, size: usize) -> std::io::Result<Vec<u8>> {
         use std::io::Read;
-        let mut file = std::fs::File::open(path)?;
-        let mut buf = vec![0u8; size];
-        let mut filled = 0;
-        while filled < buf.len() {
-            match file.read(&mut buf[filled..]) {
-                Ok(0) => break,
-                Ok(n) => filled += n,
-                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        buf.truncate(filled);
+        let mut buf = Vec::new();
+        std::fs::File::open(path)?
+            .take(size as u64)
+            .read_to_end(&mut buf)?;
         Ok(buf)
     }
 
@@ -175,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn known_arch_is_compatible_and_reads_caps() {
+    fn known_arch_is_recognized_and_reads_caps() {
         let meta = meta_with(vec![
             ("general.architecture", GgufValue::String("parakeet".into())),
             (
@@ -189,7 +161,7 @@ mod tests {
             ),
         ]);
         let probe = CapabilityProbe::from_metadata(&meta);
-        assert_eq!(probe.verdict, Compatibility::Compatible);
+        assert!(probe.has_known_arch());
         assert_eq!(
             probe.display_name.as_deref(),
             Some("Parakeet Unified EN 0.6B")

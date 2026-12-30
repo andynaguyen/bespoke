@@ -125,7 +125,7 @@ fn with_selected_model(app: &AppHandle, wav: &Path) -> Result<TranscriptData> {
 }
 
 fn apple_speech(wav: &Path, settings: &AppSettings) -> Result<TranscriptData> {
-    crate::apple_speech::transcribe_file(wav, &settings.custom_words)
+    crate::annotate::helper::transcribe(wav, &settings.custom_words)
         .map(|transcript| with_dictionary(transcript, settings))
 }
 

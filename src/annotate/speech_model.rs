@@ -93,6 +93,8 @@ fn lock_worker() -> std::sync::MutexGuard<'static, Worker> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Starts an install, or the next try now when an earlier one failed. Returns the
+/// `attempts` number of the try that answers this call.
 pub fn ensure() -> u32 {
     let status = current();
     if matches!(status.state, State::Ready | State::Unavailable) {
