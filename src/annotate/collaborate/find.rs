@@ -198,6 +198,16 @@ pub fn plain_role(role: &str) -> String {
     out
 }
 
+/// The element's role and id, like `button (#apply)`. Leaves out its text, which can be what
+/// the user typed or received.
+pub fn role_and_id(element: &Element) -> String {
+    let element = Element {
+        texts: Vec::new(),
+        ..element.clone()
+    };
+    describe(&element)
+}
+
 const MAX_LABEL: usize = 60;
 
 /// Names an element for the agent, like `button "Apply" (#apply)`.

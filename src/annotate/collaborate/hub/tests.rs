@@ -1,0 +1,328 @@
+use super::super::compose::Utterance;
+use super::*;
+
+fn live() -> (Hub, u64) {
+    let hub = Hub::new();
+    assert_eq!(
+        hub.invite("Discounts", "Claude", None, Vec::new()),
+        Ok(Some(1))
+    );
+    let session = hub.begin(Instant::now()).unwrap();
+    (hub, session)
+}
+
+fn say(hub: &Hub, session: u64, text: &str) {
+    let t0 = hub.lock().ms();
+    hub.hear(session, Heard::Began);
+    hub.hear(session, Heard::Ended);
+    hub.hear(
+        session,
+        Heard::Said(Utterance {
+            t0,
+            t1: t0,
+            text: text.into(),
+            words: Vec::new(),
+        }),
+    );
+}
+
+fn soon(ms: u64) -> Instant {
+    Instant::now() + Duration::from_millis(ms)
+}
+
+#[test]
+fn an_invitation_belongs_to_one_agent() {
+    let hub = Hub::new();
+    assert_eq!(
+        hub.invite("Discounts", "Claude", None, Vec::new()),
+        Ok(Some(1))
+    );
+    assert_eq!(
+        hub.invite("Discounts", "Claude", None, Vec::new()),
+        Ok(None)
+    );
+    assert!(hub.invite("Billing", "Codex", None, Vec::new()).is_err());
+    assert_eq!(hub.finish(Ending::Declined), Some(Phase::Invited));
+    assert_eq!(hub.finish(Ending::User), None);
+    assert!(hub.begin(Instant::now()).is_none());
+    assert_eq!(
+        hub.invite("Billing", "Codex", None, Vec::new()),
+        Ok(Some(2))
+    );
+}
+
+#[tokio::test]
+async fn words_reach_a_waiting_agent_with_the_caption_they_answer() {
+    let (hub, session) = live();
+    assert_eq!(
+        hub.caption(session, "The discount field", None, None),
+        Some(1)
+    );
+    let (messages, ()) = tokio::join!(
+        hub.next_messages(session, soon(5_000), soon(6_000)),
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            assert!(hub.snapshot().agent_listens);
+            say(&hub, session, "Why is it red?");
+        }
+    );
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].said.text, "Why is it red?");
+    assert_eq!(
+        messages[0].during,
+        Some((1, "The discount field".to_owned()))
+    );
+    assert!(!hub.snapshot().agent_listens);
+}
+
+#[tokio::test]
+async fn a_sentence_belongs_to_the_caption_that_was_up_when_it_began() {
+    let (hub, session) = live();
+    hub.caption(session, "First", None, None);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let t0 = hub.lock().ms();
+    hub.hear(session, Heard::Began);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    hub.caption(session, "Second", None, None);
+    hub.hear(
+        session,
+        Heard::Said(Utterance {
+            t0,
+            t1: t0 + 3,
+            text: "Wait, go back.".into(),
+            words: Vec::new(),
+        }),
+    );
+    let messages = hub.next_messages(session, soon(100), soon(100)).await;
+    assert_eq!(messages[0].during, Some((1, "First".to_owned())));
+}
+
+#[tokio::test]
+async fn an_agent_waits_out_a_sentence_past_its_deadline() {
+    let (hub, session) = live();
+    hub.hear(session, Heard::Began);
+    let (messages, ()) = tokio::join!(hub.next_messages(session, soon(10), soon(5_000)), async {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        say(&hub, session, "Make it blue.");
+        hub.hear(session, Heard::Nothing);
+    });
+    assert_eq!(messages.len(), 1);
+    let started = Instant::now();
+    assert!(
+        hub.next_messages(session, soon(30), soon(5_000))
+            .await
+            .is_empty(),
+        "a quiet user"
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test]
+async fn ending_wakes_the_agent_and_keeps_unread_messages() {
+    let (hub, session) = live();
+    say(&hub, session, "Ship it.");
+    hub.finish(Ending::User);
+    let messages = hub.next_messages(session, soon(5_000), soon(5_000)).await;
+    assert_eq!(messages.len(), 1);
+    assert_eq!(hub.lock().ending, Some(Ending::User));
+    say(&hub, session, "Too late.");
+    assert!(hub.lock().messages.is_empty());
+}
+
+#[test]
+fn an_older_caption_cannot_be_moved() {
+    let (hub, session) = live();
+    hub.caption(session, "First", None, None);
+    hub.caption(session, "Second", None, None);
+    assert!(!hub.place(session, 1, None));
+    assert!(hub.place(session, 2, Some([1.0, 2.0, 3.0, 4.0])));
+    let caption = hub.snapshot().caption.unwrap();
+    assert_eq!(caption.target, Some([1.0, 2.0, 3.0, 4.0]));
+    assert!(!hub.place(session + 1, 2, None));
+}
+
+#[tokio::test]
+async fn an_invitation_is_answered() {
+    let hub = Hub::new();
+    hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
+    assert_eq!(hub.answer(1, soon(10)).await, Phase::Invited);
+    let (phase, _) = tokio::join!(hub.answer(1, soon(5_000)), async {
+        hub.begin(Instant::now())
+    });
+    assert_eq!(phase, Phase::Live);
+}
+
+fn wanted(pid: i32, id: &str) -> Wanted {
+    Wanted {
+        pid,
+        name: format!("App {pid}"),
+        id: (!id.is_empty()).then(|| id.into()),
+    }
+}
+
+#[tokio::test]
+async fn an_app_needs_a_yes_each_session() {
+    let (hub, session) = live();
+    let (safari, notes) = (wanted(7, "com.apple.Safari"), wanted(8, "com.apple.Notes"));
+    let now = Instant::now;
+    assert_eq!(hub.permit(session, &safari, now()).await, Permit::Waiting);
+    let question = hub.snapshot().asking.unwrap();
+    assert_eq!((question.app.as_str(), question.can_save), ("App 7", true));
+    assert_eq!(hub.decide(7, Decision::Allow), None);
+    assert_eq!(hub.snapshot().asking, None);
+    assert_eq!(hub.permit(session, &safari, now()).await, Permit::Allowed);
+
+    assert_eq!(hub.permit(session, &notes, now()).await, Permit::Waiting);
+    let later = now() + Duration::from_secs(5);
+    let (answer, _) = tokio::join!(hub.permit(session, &notes, later), async {
+        hub.decide(8, Decision::DontAllow)
+    });
+    assert_eq!(answer, Permit::Refused);
+
+    hub.finish(Ending::User);
+    assert_eq!(hub.permit(session, &safari, now()).await, Permit::Over);
+    assert_eq!(hub.invite("Again", "Claude", None, Vec::new()), Ok(Some(2)));
+    let next = hub.begin(now()).unwrap();
+    assert_eq!(hub.permit(next, &safari, now()).await, Permit::Waiting);
+}
+
+#[tokio::test]
+async fn pressing_end_stops_a_call() {
+    let (hub, session) = live();
+    let wait = tokio::time::timeout(Duration::from_secs(5), hub.done(session));
+    let (stopped, ()) = tokio::join!(wait, async {
+        hub.finish(Ending::User);
+    });
+    assert!(stopped.is_ok());
+}
+
+#[tokio::test]
+async fn a_word_stops_queued_actions_until_the_agent_answers() {
+    let (hub, session) = live();
+    let act = || hub.interruption(session, Instant::now());
+    assert_eq!(act().await, Interruption::None);
+    say(&hub, session, "We're done with this");
+    assert!(matches!(act().await, Interruption::Said(said) if said.len() == 1));
+    assert_eq!(act().await, Interruption::Unanswered);
+    assert_eq!(act().await, Interruption::Unanswered);
+    hub.release(session);
+    assert_eq!(act().await, Interruption::None);
+}
+
+#[tokio::test]
+async fn words_delivered_by_a_caption_stop_queued_actions_too() {
+    let (hub, session) = live();
+    let safari = wanted(7, "com.apple.Safari");
+    hub.permit(session, &safari, Instant::now()).await;
+    hub.decide(7, Decision::Allow);
+    let objection = || hub.objection(session, &safari, true);
+    assert_eq!(objection(), None);
+
+    hub.caption(session, "I'll press Pay now", None, None);
+    hub.hear(session, Heard::Began);
+    assert_eq!(objection(), Some(Objection::Unanswered), "mid-sentence");
+    assert_eq!(
+        hub.objection(session, &safari, false),
+        None,
+        "reading is fine"
+    );
+    hub.hear(session, Heard::Nothing);
+    say(&hub, session, "No, stop.");
+    assert_eq!(objection(), Some(Objection::Unanswered), "unread");
+    assert_eq!(
+        hub.next_messages(session, soon(10), soon(10)).await.len(),
+        1
+    );
+    assert_eq!(
+        objection(),
+        Some(Objection::Unanswered),
+        "read, not answered"
+    );
+    hub.caption(session, "Okay, I won't.", None, None);
+    assert_eq!(objection(), None);
+
+    hub.revoke("com.apple.Safari");
+    assert_eq!(objection(), Some(Objection::NotAllowed));
+    hub.finish(Ending::User);
+    assert_eq!(objection(), Some(Objection::Over));
+}
+
+#[tokio::test]
+async fn a_mark_without_words_stops_an_action() {
+    let (hub, session) = live();
+    let now = hub.lock().ms();
+    let mark = SeenMark {
+        t0: now,
+        t1: now,
+        ..SeenMark::default()
+    };
+    hub.drew(session, vec![mark], None);
+    let act = hub.interruption(session, soon(10)).await;
+    assert_eq!(act, Interruption::Busy);
+    hub.finish(Ending::User);
+    let last = hub.next_messages(session, soon(10), soon(10)).await;
+    assert_eq!(last.len(), 1, "ending doesn't lose it");
+}
+
+#[tokio::test]
+async fn talking_past_the_deadline_still_stops_an_action() {
+    let (hub, session) = live();
+    hub.hear(session, Heard::Began);
+    let act = hub.interruption(session, soon(10)).await;
+    assert_eq!(act, Interruption::Busy);
+}
+
+#[tokio::test]
+async fn a_sentence_begun_before_the_end_still_arrives() {
+    let (hub, session) = live();
+    let t0 = hub.lock().ms();
+    hub.hear(session, Heard::Began);
+    hub.finish(Ending::User);
+    let (messages, ()) = tokio::join!(
+        hub.next_messages(session, Instant::now(), soon(5_000)),
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let text = "But make the button blue.".into();
+            let said = Utterance {
+                t0,
+                text,
+                ..Utterance::default()
+            };
+            hub.hear(session, Heard::Said(said));
+        }
+    );
+    assert_eq!(messages[0].said.text, "But make the button blue.");
+}
+
+#[tokio::test]
+async fn words_that_could_not_be_transcribed_are_not_silence() {
+    let (hub, session) = live();
+    hub.hear(session, Heard::Began);
+    let why = "no model".to_owned();
+    hub.hear(session, Heard::Lost { t0: 0, why });
+    let messages = hub.next_messages(session, soon(10), soon(10)).await;
+    assert_eq!(messages[0].lost.as_deref(), Some("no model"));
+}
+
+#[tokio::test]
+async fn an_old_call_cannot_touch_the_next_session() {
+    let (hub, old) = live();
+    hub.finish(Ending::User);
+    hub.invite("Again", "Claude", None, Vec::new()).unwrap();
+    let session = hub.begin(Instant::now()).unwrap();
+    say(&hub, session, "Hello.");
+    assert_eq!(hub.caption(old, "Stale", None, None), None);
+    assert!(hub.next_messages(old, soon(10), soon(10)).await.is_empty());
+    assert_eq!(hub.snapshot().unread, 1);
+}
+
+#[test]
+fn making_way_for_a_recording_never_ends_a_live_session() {
+    let hub = Hub::new();
+    hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
+    assert!(hub.withdraw());
+    assert_eq!(hub.lock().phase, Phase::Idle);
+    let (hub, session) = live();
+    assert!(!hub.withdraw());
+    assert!(hub.lock().is_live(session));
+}

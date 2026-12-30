@@ -2,16 +2,23 @@
 //! through: it shows the caption and the ring around the element it points at. The bar sits
 //! where Annotate's capsule does and holds the live transcript, Mute and End.
 
+#[cfg(debug_assertions)]
+mod preview;
+mod stage;
+
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Bounds, Context, Entity, FontWeight, Pixels,
-    SharedString, Subscription, Task, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowDecorations, WindowHandle, WindowKind, WindowOptions, canvas, div, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
+    WindowOptions, canvas, div, prelude::*, px, size,
 };
 
-use super::{Decision, Ending, HUB, Phase, Question, Snapshot, control};
+use self::stage::{Stage, open_stage};
+use super::hub::{Ending, Phase, Snapshot};
+use super::permissions::{Decision, Question};
+use super::{HUB, control};
 use crate::annotate::audio::MIC_LEVEL_EVENT;
 use crate::annotate::capsule::{EDGE_GAP, PAD_BOTTOM, PAD_TOP, PAD_X, capsule_origin};
 use crate::annotate::capture::{self, annotate_log};
@@ -23,9 +30,7 @@ use crate::settings::{OverlayPosition, get_settings};
 use crate::ui::capsule::{self, ChipKind, Colors};
 use crate::ui::components::icon;
 use crate::ui::event_bus::event_bus;
-use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
-use crate::ui::theme::Alpha;
 
 /// Wide enough for the longest question and its four buttons. The clear part lets clicks through.
 const BAR_W: f32 = 900.;
@@ -43,15 +48,8 @@ const AGENT_CHARS: usize = 18;
 const APP_CHARS: usize = 28;
 const POLL: Duration = Duration::from_millis(33);
 
-const CARD_W: f32 = 300.;
-const CARD_RADIUS: f32 = 16.;
-const RING_PAD: f32 = 6.;
-const RING_RADIUS: f32 = 10.;
-const GAP: f32 = 12.;
-const MOVE: Duration = Duration::from_millis(380);
-
-/// Opens the bar with the invitation, on the display under the pointer.
-pub fn open(cx: &mut App) {
+/// Opens the bar with the invitation to `session`, on the display under the pointer.
+pub fn open(session: u64, cx: &mut App) {
     let bar = cx.new(|cx| Bar::new(HUB.snapshot(), cx));
     let Some(handle) = open_window(bar.clone(), [BAR_W, BAR_H], cx) else {
         super::end(Ending::Timeout);
@@ -79,7 +77,7 @@ pub fn open(cx: &mut App) {
         let mut stage: Option<(Entity<Stage>, WindowHandle<Stage>)> = None;
         loop {
             let snapshot = HUB.snapshot();
-            if snapshot.phase == Phase::Idle {
+            if snapshot.session != session || snapshot.phase == Phase::Idle {
                 break;
             }
             let _ = cx.update(|cx| {
@@ -90,8 +88,10 @@ pub fn open(cx: &mut App) {
                         .and_then(|display| open_stage(display, cx));
                 }
                 #[cfg(debug_assertions)]
-                if snapshot.asking.is_some() && super::dev::scripted() {
-                    control::decide(Decision::AlwaysAllow);
+                if let Some(question) = &snapshot.asking
+                    && super::dev::scripted()
+                {
+                    control::decide(question.pid, Decision::Allow);
                 }
                 if let Some((stage, _)) = &stage {
                     stage.update(cx, |stage, cx| stage.apply(snapshot.clone(), cx));
@@ -241,7 +241,10 @@ impl Bar {
     fn close(&mut self, cx: &mut Context<Self>) {
         self.poll = None;
         self.ink = None;
-        capsule::spot(cx).update(cx, |spot, cx| spot.set_annotate_showing(false, cx));
+        // The next session's bar can be up already.
+        if HUB.lock().phase == Phase::Idle {
+            capsule::spot(cx).update(cx, |spot, cx| spot.set_annotate_showing(false, cx));
+        }
     }
 
     /// Takes clicks only while the pointer is on the bar, and drops old words from it.
@@ -347,9 +350,10 @@ impl Bar {
                 ("app", &shorten(&question.app, APP_CHARS)),
             ],
         );
+        let pid = question.pid;
         let answer = |id: &'static str, kind: ChipKind, label: &str, decision: Decision| {
             capsule::chip(id, kind, c)
-                .on_click(move |_, _, _| control::decide(decision))
+                .on_click(move |_, _, _| control::decide(pid, decision))
                 .child(t(label))
                 .into_any_element()
         };
@@ -539,454 +543,12 @@ impl Render for Bar {
     }
 }
 
-fn open_stage(display: Display, cx: &mut App) -> Option<(Entity<Stage>, WindowHandle<Stage>)> {
-    let [x, y, w, h] = display.frame;
-    let stage = cx.new(|_| Stage::new(display));
-    let handle = open_window(stage.clone(), [w as f32, h as f32], cx)?;
-    if let Some(window) = float(&handle, cx) {
-        window.set_frame([x, y], [w, h], cx);
-        window.set_visible(true, cx);
-        if let Some(telemetry) = capture::telemetry() {
-            telemetry
-                .passthrough_window_ids
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(window.number());
-        }
-    }
-    Some((stage, handle))
-}
-
-/// Where the ring and the caption are, in the stage's own points.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Layout {
-    ring: Option<[f32; 4]>,
-    card: [f32; 2],
-}
-
-struct Stage {
-    /// The display without the menu bar and the Dock, in the stage's own points.
-    area: [f32; 4],
-    origin: [f64; 2],
-    at_top: bool,
-    snapshot: Snapshot,
-    card_size: Option<[f32; 2]>,
-    from: Option<Layout>,
-    to: Layout,
-    moved: Option<Instant>,
-}
-
-impl Stage {
-    fn new(display: Display) -> Self {
-        let [x, y, ..] = display.frame;
-        let [vx, vy, vw, vh] = display.visible;
-        Self {
-            area: [(vx - x) as f32, (vy - y) as f32, vw as f32, vh as f32],
-            origin: [x, y],
-            at_top: AppHandle::try_global()
-                .is_some_and(|app| get_settings(app).overlay_position == OverlayPosition::Top),
-            snapshot: Snapshot::default(),
-            card_size: None,
-            from: None,
-            to: Layout::default(),
-            moved: None,
-        }
-    }
-
-    fn apply(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
-        let number = |s: &Snapshot| s.caption.as_ref().map(|caption| caption.number);
-        if number(&snapshot) != number(&self.snapshot) {
-            // The first caption fades in where it is. Later ones move there from the last.
-            self.from = number(&self.snapshot).map(|_| self.layout());
-            self.moved = Some(Instant::now());
-            self.card_size = None;
-        }
-        if snapshot.caption != self.snapshot.caption {
-            cx.notify();
-        }
-        self.snapshot = snapshot;
-    }
-
-    fn settle(&mut self) {
-        let Some(caption) = &self.snapshot.caption else {
-            return;
-        };
-        let ring = caption.target.map(|[x, y, w, h]| {
-            [
-                (x - self.origin[0]) as f32,
-                (y - self.origin[1]) as f32,
-                w as f32,
-                h as f32,
-            ]
-        });
-        let ring = ring.filter(|ring| touches(*ring, self.area));
-        let size = self.card_size.unwrap_or([CARD_W, 74.]);
-        self.to = Layout {
-            ring,
-            card: place(size, ring, self.area, self.at_top),
-        };
-    }
-
-    fn progress(&self) -> f32 {
-        if crate::ui::platform::reduce_motion() {
-            return 1.;
-        }
-        self.moved.map_or(1., |at| {
-            (at.elapsed().as_secs_f32() / MOVE.as_secs_f32()).min(1.)
-        })
-    }
-
-    fn layout(&self) -> Layout {
-        let Some(from) = self.from else {
-            return self.to;
-        };
-        let t = capsule::ease_morph(self.progress());
-        let mix = |a: f32, b: f32| a + (b - a) * t;
-        Layout {
-            ring: self.to.ring.map(|to| {
-                let from = from.ring.unwrap_or(to);
-                std::array::from_fn(|i| mix(from[i], to[i]))
-            }),
-            card: std::array::from_fn(|i| mix(from.card[i], self.to.card[i])),
-        }
-    }
-}
-
-fn touches(a: [f32; 4], b: [f32; 4]) -> bool {
-    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
-}
-
-/// Puts a caption of `size` beside `ring`: below it, above, right, then left, the first that
-/// fits in `area` and clears the bar. Without a ring or a side that fits, it goes next to the bar.
-fn place(size: [f32; 2], ring: Option<[f32; 4]>, area: [f32; 4], bar_at_top: bool) -> [f32; 2] {
-    let [ax, ay, aw, ah] = area;
-    let [w, h] = size;
-    let bar_h = capsule::HEIGHT + EDGE_GAP as f32;
-    let bar_w = 560.;
-    let bar = [
-        ax + (aw - bar_w) / 2.,
-        if bar_at_top { ay } else { ay + ah - bar_h },
-        bar_w,
-        bar_h,
-    ];
-    let docked = [
-        ax + (aw - w) / 2.,
-        if bar_at_top {
-            ay + bar_h + GAP
-        } else {
-            ay + ah - bar_h - GAP - h
-        },
-    ];
-    let Some([rx, ry, rw, rh]) = ring else {
-        return docked;
-    };
-    let along_x = rx.clamp(ax + GAP, (ax + aw - w - GAP).max(ax + GAP));
-    let along_y = ry.clamp(ay + GAP, (ay + ah - h - GAP).max(ay + GAP));
-    let away = RING_PAD + GAP;
-    [
-        [along_x, ry + rh + away],
-        [along_x, ry - away - h],
-        [rx + rw + away, along_y],
-        [rx - away - w, along_y],
-    ]
-    .into_iter()
-    .find(|&[x, y]| {
-        x >= ax + GAP
-            && y >= ay + GAP
-            && x + w <= ax + aw - GAP
-            && y + h <= ay + ah - GAP
-            && !touches([x, y, w, h], bar)
-    })
-    .unwrap_or(docked)
-}
-
-impl Render for Stage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.settle();
-        let Some(caption) = self.snapshot.caption.clone() else {
-            return div().size_full();
-        };
-        if self.progress() < 1. {
-            window.request_animation_frame();
-        }
-        let c = Colors::current(cx);
-        let layout = self.layout();
-        let header = match &caption.step {
-            Some(step) => format!("{} · {step}", self.snapshot.agent),
-            None => self.snapshot.agent.clone(),
-        };
-        let measured = cx.entity().downgrade();
-        let fade = |el: gpui::Div, id: &str| {
-            el.with_animation(
-                SharedString::from(format!("collaborate-{id}-{}", caption.number)),
-                Animation::new(Duration::from_millis(200)),
-                |el, t| el.opacity(t),
-            )
-        };
-        let card = div()
-            .absolute()
-            .left(px(layout.card[0]))
-            .top(px(layout.card[1]))
-            .max_w(px(CARD_W))
-            .rounded(px(CARD_RADIUS))
-            .overflow_hidden()
-            .border_1()
-            .border_color(c.rim)
-            .child(glass_with(
-                "collaborate-caption",
-                GlassSpec {
-                    style: GlassStyle::Regular,
-                    radius: px(CARD_RADIUS),
-                    // The page behind can be any color, and the words have to stay readable.
-                    tint: Some(c.tint.a(0.86)),
-                },
-            ))
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .px(px(14.))
-                    .pt(px(10.))
-                    .pb(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .line_height(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(c.secondary)
-                            .child(header),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .line_height(px(20.))
-                            .text_color(c.text)
-                            .child(caption.text.clone()),
-                    ),
-            )
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
-                        let _ = measured.update(cx, |this, cx| {
-                            if this.card_size != Some(size) {
-                                this.card_size = Some(size);
-                                cx.notify();
-                            }
-                        });
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            );
-        // A light line around the colored one, so the ring shows on any page. No shadow: GPUI
-        // fills it in under the element, which would tint what the ring points at.
-        let ring = layout.ring.map(|[x, y, w, h]| {
-            div()
-                .absolute()
-                .left(px(x - RING_PAD))
-                .top(px(y - RING_PAD))
-                .w(px(w + 2. * RING_PAD))
-                .h(px(h + 2. * RING_PAD))
-                .rounded(px(RING_RADIUS))
-                .border_1()
-                .border_color(gpui::white().a(0.7))
-                .child(
-                    div()
-                        .size_full()
-                        .rounded(px(RING_RADIUS - 1.))
-                        .border_2()
-                        .border_color(c.accent),
-                )
-        });
-        div()
-            .relative()
-            .size_full()
-            .children(ring.map(|ring| fade(ring, "ring")))
-            .child(fade(card, "card"))
-    }
-}
-
-#[cfg(debug_assertions)]
-mod preview {
-    use super::super::Caption;
-    use super::*;
-
-    #[derive(Default)]
-    struct Shown(Option<gpui::AnyWindowHandle>);
-
-    impl gpui::Global for Shown {}
-
-    /// The window the last `dev_preview` opened, for `ui::dev_snapshot`.
-    pub fn window_handle(cx: &App) -> Option<gpui::AnyWindowHandle> {
-        cx.try_global::<Shown>().and_then(|shown| shown.0)
-    }
-
-    /// Opens the bar or the stage with sample content: `invite`, `listening`, `speaking`,
-    /// `unread`, `working`, `muted`, `caption`, `caption-edge` or `caption-alone`.
-    pub fn dev_preview(form: &str, cx: &mut App) {
-        let live = Snapshot {
-            phase: Phase::Live,
-            agent: "Claude".into(),
-            title: "Discount codes at checkout".into(),
-            ready: true,
-            agent_listens: true,
-            ..Snapshot::default()
-        };
-        let caption = |target| {
-            Some(Caption {
-                number: 2,
-                step: Some("2 of 4".into()),
-                text: "Codes apply as you type. The total updates before you press anything."
-                    .into(),
-                target,
-                ..Caption::default()
-            })
-        };
-        let snapshot = match form {
-            "invite" => Snapshot {
-                phase: Phase::Invited,
-                ..live
-            },
-            "speaking" => Snapshot {
-                speaking: true,
-                words: "Can you collapse the discount field, and then move it down below the \
-                        order total"
-                    .into(),
-                ..live
-            },
-            "unread" => Snapshot {
-                unread: 2,
-                agent_listens: false,
-                ..live
-            },
-            "working" => Snapshot {
-                agent_listens: false,
-                ..live
-            },
-            "asking" => Snapshot {
-                asking: Some(Question {
-                    app: "Safari".into(),
-                    can_save: true,
-                }),
-                ..live
-            },
-            "asking-long" => Snapshot {
-                agent: "Claude Code on this Mac".into(),
-                asking: Some(Question {
-                    app: "Adobe Lightroom Classic Quarterly Edition".into(),
-                    can_save: true,
-                }),
-                ..live
-            },
-            "asking-sensitive" => Snapshot {
-                asking: Some(Question {
-                    app: "1Password".into(),
-                    can_save: false,
-                }),
-                ..live
-            },
-            "using" => Snapshot {
-                using: Some(("Ardia".into(), 1)),
-                ..live
-            },
-            "invite-always" => Snapshot {
-                phase: Phase::Invited,
-                always: vec!["Ardia".into(), "Slack".into(), "Safari".into()],
-                ..live
-            },
-            "muted" => Snapshot {
-                muted: true,
-                ..live
-            },
-            "caption" => Snapshot {
-                caption: caption(Some([420., 260., 360., 44.])),
-                ..live
-            },
-            "caption-edge" => Snapshot {
-                caption: caption(Some([20., 640., 200., 80.])),
-                ..live
-            },
-            "caption-alone" => Snapshot {
-                caption: caption(None),
-                ..live
-            },
-            _ => live,
-        };
-        let handle = if form.starts_with("caption") {
-            let frame = [0., 0., 1_200., 760.];
-            let stage = open_stage(
-                Display {
-                    frame,
-                    visible: [0., 30., 1_200., 730.],
-                },
-                cx,
-            );
-            stage.map(|(stage, handle)| {
-                stage.update(cx, |stage, cx| stage.apply(snapshot, cx));
-                handle.into()
-            })
-        } else {
-            let bar = cx.new(|cx| Bar::new(snapshot, cx));
-            open_window(bar.clone(), [BAR_W, BAR_H], cx).map(|handle| {
-                let window = float(&handle, cx);
-                bar.update(cx, |bar, cx| {
-                    bar.levels = [0.2, 0.8, 0.5, 0.9, 0.4];
-                    bar.window = window;
-                    if let Some(window) = &bar.window {
-                        window.set_visible(true, cx);
-                    }
-                });
-                handle.into()
-            })
-        };
-        if let Some(old) = std::mem::replace(&mut cx.default_global::<Shown>().0, handle) {
-            let _ = old.update(cx, |_, window, _| window.remove_window());
-        }
-    }
-}
-
 #[cfg(debug_assertions)]
 pub use preview::{dev_preview, window_handle};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const AREA: [f32; 4] = [0., 30., 1_200., 730.];
-    const CARD: [f32; 2] = [300., 80.];
-
-    #[test]
-    fn a_caption_goes_below_its_element() {
-        assert_eq!(
-            place(CARD, Some([400., 200., 100., 40.]), AREA, false),
-            [400., 258.]
-        );
-    }
-
-    #[test]
-    fn a_caption_moves_to_a_side_that_fits() {
-        let low = place(CARD, Some([400., 640., 100., 40.]), AREA, false);
-        assert_eq!(low, [400., 542.], "above, clear of the bar");
-        let tall = place(CARD, Some([100., 40., 300., 700.]), AREA, false);
-        assert_eq!(tall, [418., 42.], "to the right");
-        let right = place(CARD, Some([1_100., 200., 90., 40.]), AREA, false);
-        assert_eq!(right, [888., 258.], "pushed in from the edge");
-    }
-
-    #[test]
-    fn a_caption_without_an_element_sits_by_the_bar() {
-        assert_eq!(place(CARD, None, AREA, false), [450., 614.]);
-        assert_eq!(place(CARD, None, AREA, true), [450., 96.]);
-        assert_eq!(
-            place(CARD, Some([0., 30., 1_200., 730.]), AREA, false),
-            [450., 614.],
-            "an element as big as the screen"
-        );
-    }
 
     #[test]
     fn a_long_sentence_shows_its_end() {

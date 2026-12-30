@@ -22,7 +22,7 @@ How to run a Collaborate session:
 2. Call `start_collaboration`, which waits for them to press Start.
 3. Call `show` for each caption. Point at the element with `target`, by DOM `id` when it has one. Set `wait` to give them time to read, about 1 second for every 3 words.
 4. To show another state, change the page yourself with whatever browser tools you have, or ask them to click, then `show` again.
-5. When they speak, answer in the next caption, right away. Keep it to a sentence or two. If they ask for a change, say so in a caption, make it, reload, and show the result.
+5. When they speak, answer in the next caption, right away. Keep it to a sentence or two. Until you do, `click` and the other input tools do nothing. If they ask for a change, say so in a caption, make it, reload, and show the result.
 6. After a question of yours, call `wait_for_user`. When they stay quiet after a caption that asks nothing, go on.
 7. With `read_app`, `click` and `type_text` in your tools, you can use the app yourself. Call `read_app` first, then again after each change to see whether it worked. The user allows each app on the bar. Tell them in a caption what you're about to do, and ask before anything that sends, buys or deletes.
 8. Call `end_collaboration` when you're done, then write what they asked for in your reply.

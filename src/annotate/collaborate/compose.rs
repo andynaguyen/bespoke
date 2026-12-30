@@ -62,6 +62,11 @@ impl Composer {
         self.marks.push(mark);
     }
 
+    /// Whether marks wait for words, or to go to the agent alone.
+    pub fn has_marks(&self) -> bool {
+        !self.marks.is_empty()
+    }
+
     /// Takes the messages that are complete at `now`.
     pub fn take(&mut self, now: Now) -> Vec<Said> {
         let mut out = Vec::new();

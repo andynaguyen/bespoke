@@ -11,9 +11,10 @@ use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFGetTypeID, CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::string::{CFString, CFStringRef};
-use objc2_app_kit::NSWorkspace;
+use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
 
 use super::find::{self, Budget, Element, Query, Search, Tree, WEB_AREA, moved};
+use super::permissions::Wanted;
 use crate::annotate::capture::frontmost_external_pid;
 use crate::annotate::screens::Rect;
 
@@ -169,9 +170,10 @@ struct Page {
 }
 
 impl Page {
-    /// The outermost page around `node`, or `node` itself when it's one.
-    fn around(node: &Node) -> Option<Self> {
-        let mut page = None;
+    /// The outermost page around `node`, or `node` itself when it's one, and the frame around
+    /// the innermost page when that's another one.
+    fn around(node: &Node) -> (Option<Self>, Option<Node>) {
+        let mut pages = Vec::new();
         let mut at = Some(node.clone());
         for _ in 0..MAX_DEPTH {
             let Some(area) = at else { break };
@@ -179,10 +181,11 @@ impl Page {
             if role(&area).as_deref() == Some(WEB_AREA)
                 && let Some(view) = at.clone()
             {
-                page = Some(Self { area, view });
+                pages.push(Self { area, view });
             }
         }
-        page
+        let outermost = pages.pop();
+        (outermost, pages.into_iter().next().map(|page| page.view))
     }
 
     /// How far to move the positions the page reports to where they show.
@@ -219,17 +222,7 @@ pub struct Followed {
 
 impl Followed {
     pub fn new(node: Node) -> Self {
-        let page = Page::around(&node);
-        let mut embed = None;
-        let mut above = Some(node.clone());
-        for _ in 0..MAX_DEPTH {
-            let Some(at) = above else { break };
-            above = at.element_attribute("AXParent");
-            if role(&at).as_deref() == Some(WEB_AREA) {
-                embed = above.filter(|_| page.as_ref().is_some_and(|page| page.area.0 != at.0));
-                break;
-            }
-        }
+        let (page, embed) = Page::around(&node);
         Self {
             window: node.element_attribute("AXWindow"),
             node,
@@ -356,9 +349,46 @@ pub struct Found {
     pub element: Element,
 }
 
-/// Finds an element in the front window of the app named `app`, or of the app in front, and
-/// scrolls it into view with `scroll`. The error says what to try instead.
-pub fn find(app: Option<&str>, query: &Query, scroll: bool) -> Result<Found, String> {
+/// Finds an element in `app`'s front window and scrolls it into view. Looks again while the page
+/// may still be loading. The error says what to try instead.
+pub fn find(app: &Wanted, query: &Query) -> Result<Found, String> {
+    let until = Instant::now() + SEARCH_TIME;
+    loop {
+        let search = search(app, query, until)?;
+        if let Some((node, element)) = search.best {
+            node.limit_waiting();
+            node.scroll_to_visible();
+            return Ok(Found { node, element });
+        }
+        if search.cut_short || Instant::now() + RETRY_AFTER >= until {
+            let why = if search.cut_short {
+                " before the search ran out of time"
+            } else if search.saw_page {
+                ""
+            } else {
+                ". Its window showed no web page content"
+            };
+            return Err(format!(
+                "Found nothing with {} in {}{why}. Check that the right page is in front, or \
+                 pass `rect`.",
+                query.describe(),
+                app.name
+            ));
+        }
+        std::thread::sleep(RETRY_AFTER);
+    }
+}
+
+/// As `find`, with one look and no scrolling, for an element that was there before.
+pub fn find_again(app: &Wanted, query: &Query) -> Option<Found> {
+    let (node, element) = search(app, query, Instant::now() + SEARCH_TIME)
+        .ok()?
+        .best?;
+    node.limit_waiting();
+    Some(Found { node, element })
+}
+
+fn search(app: &Wanted, query: &Query, until: Instant) -> Result<Search<Node>, String> {
     if !crate::ui::platform::accessibility_granted() {
         return Err(
             "Bespoke doesn't have the Accessibility permission, so it can't look up \
@@ -366,48 +396,18 @@ pub fn find(app: Option<&str>, query: &Query, scroll: bool) -> Result<Found, Str
                 .into(),
         );
     }
-    let (pid, name) = running_app(app)?;
-    let root = Node::app(pid).ok_or_else(|| format!("{name} has no accessibility tree"))?;
+    let name = &app.name;
+    let root = Node::app(app.pid).ok_or_else(|| format!("{name} has no accessibility tree"))?;
     // Chrome starts building its tree when an app reads this.
     let _ = role(&root);
-    expose(pid, &root);
+    expose(app.pid, &root);
     let window =
         front_window(&root).ok_or_else(|| format!("{name} has no window open on this screen"))?;
-    let until = Instant::now() + SEARCH_TIME;
     let budget = Budget {
         nodes: SEARCH_NODES,
         until,
     };
-    let tree = App::new();
-    loop {
-        let Search {
-            best,
-            saw_page,
-            cut_short,
-        } = find::find(&tree, window.clone(), query, budget);
-        if let Some((node, element)) = best {
-            node.limit_waiting();
-            if scroll {
-                node.scroll_to_visible();
-            }
-            return Ok(Found { node, element });
-        }
-        if cut_short || Instant::now() + RETRY_AFTER >= until {
-            let why = if cut_short {
-                " before the search ran out of time"
-            } else if saw_page {
-                ""
-            } else {
-                ". Its window showed no web page content"
-            };
-            return Err(format!(
-                "Found nothing with {} in {name}{why}. Check that the right page is in front, \
-                 or pass `rect`.",
-                query.describe()
-            ));
-        }
-        std::thread::sleep(RETRY_AFTER);
-    }
+    Ok(find::find(&App::new(), window, query, budget))
 }
 
 /// The window an app would type into, or its largest one when that is a small floating panel. An
@@ -467,29 +467,44 @@ fn nodes(array: &CFType) -> Vec<Node> {
     array.iter().filter_map(|node| as_node(&node)).collect()
 }
 
-pub fn running_app(wanted: Option<&str>) -> Result<(i32, String), String> {
-    let apps = NSWorkspace::sharedWorkspace().runningApplications();
-    let named = |pid: i32| {
-        apps.iter()
-            .find(|app| app.processIdentifier() == pid)
-            .and_then(|app| app.localizedName())
-            .map_or_else(|| "the app in front".to_owned(), |name| name.to_string())
+/// The running app named `wanted`, or the one in front. An app with a Dock icon comes before
+/// its helpers, which can share its name.
+pub fn running_app(wanted: Option<&str>) -> Result<Wanted, String> {
+    let front = match wanted {
+        Some(_) => None,
+        None => Some(frontmost_external_pid().ok_or("No app is in front")?),
     };
-    let Some(wanted) = wanted else {
-        let pid = frontmost_external_pid().ok_or("No app is in front")?;
-        return Ok((pid, named(pid)));
-    };
-    let lower = wanted.to_lowercase();
-    let names = || {
-        apps.iter().filter_map(|app| {
-            let name = app.localizedName()?.to_string();
-            Some((app.processIdentifier(), name))
+    let named = |name: &str, whole: bool| {
+        wanted.is_some_and(|wanted| {
+            let (name, wanted) = (name.to_lowercase(), wanted.to_lowercase());
+            name == wanted || (!whole && name.contains(&wanted))
         })
     };
-    names()
-        .find(|(_, name)| name.to_lowercase() == lower)
-        .or_else(|| names().find(|(_, name)| name.to_lowercase().contains(&lower)))
-        .ok_or_else(|| format!("No running app is named {wanted}"))
+    NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .iter()
+        .filter_map(|app| {
+            let pid = app.processIdentifier();
+            let name = app.localizedName().map(|name| name.to_string());
+            let helper = app.activationPolicy() != NSApplicationActivationPolicy::Regular;
+            let rank = match (front, &name) {
+                (Some(front), _) if pid == front => (false, false),
+                (None, Some(name)) if named(name, false) => (helper, !named(name, true)),
+                _ => return None,
+            };
+            let app = Wanted {
+                pid,
+                name: name.unwrap_or_else(|| "the app in front".into()),
+                id: app.bundleIdentifier().map(|id| id.to_string()),
+            };
+            Some((rank, app))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, app)| app)
+        .ok_or_else(|| match wanted {
+            Some(wanted) => format!("No running app is named {wanted}"),
+            None => "No app is in front".into(),
+        })
 }
 
 /// Turns on `AXManualAccessibility` when it's off, which Electron apps need before they build a
@@ -555,7 +570,7 @@ fn node_at([x, y]: [f64; 2]) -> Option<Node> {
 /// points there. Both get their page searched.
 fn shown_at(tree: &App, point: [f64; 2]) -> Option<(Node, [f64; 2])> {
     let node = node_at(point)?;
-    let Some(page) = Page::around(&node) else {
+    let (Some(page), _) = Page::around(&node) else {
         return Some((node, [0.0; 2]));
     };
     let shift = page.shift();
@@ -687,9 +702,12 @@ mod tests {
         if crate::ui::platform::accessibility_granted() {
             return;
         }
-        let error = find(None, &Query::default(), true)
-            .err()
-            .unwrap_or_default();
+        let app = Wanted {
+            pid: 1,
+            name: "App".into(),
+            id: None,
+        };
+        let error = find(&app, &Query::default()).err().unwrap_or_default();
         assert!(error.contains("Pass `rect`"), "{error}");
         assert!(describe_at([10.0, 10.0]).is_none());
     }

@@ -3,7 +3,7 @@
 //! session, through the tools in `collaborate/control.rs`.
 //!
 //! `VERSION` is pinned, because a new release could change what the driver sends or allows. To
-//! update it, change the version and both checksums, then run the ignored tests in
+//! update it, change the version and both releases' hashes, then run the ignored tests in
 //! `cua/driver.rs` with `BESPOKE_TEST_CUA=<path to cua-driver>`.
 
 pub mod driver;
@@ -24,22 +24,35 @@ use crate::settings::{self, get_settings};
 
 const VERSION: &str = "0.88.2";
 #[cfg(target_arch = "aarch64")]
-const ARCHIVE: (&str, &str) = (
-    "darwin-arm64",
-    "b2e87d3e1b4a32b979f76921d0b0be7e481e11c4e4c5b5896c424345d90698d8",
-);
+const RELEASE: Release = Release {
+    platform: "darwin-arm64",
+    archive: "b2e87d3e1b4a32b979f76921d0b0be7e481e11c4e4c5b5896c424345d90698d8",
+    cdhash: "45096709ec253e6db25068975849779c22080498",
+};
 #[cfg(not(target_arch = "aarch64"))]
-const ARCHIVE: (&str, &str) = (
-    "darwin-x86_64",
-    "e941f47420143ead96a05ba0645806d6b791ceb13b650209b53534af46c08814",
-);
-/// Cua AI, Inc.'s Developer ID. The driver runs with Bespoke's permissions from a folder other
-/// programs can write to, so each launch checks who signed it.
-const SIGNED_BY_CUA: &str = "-R=anchor apple generic and identifier \"cua-driver\" and \
+const RELEASE: Release = Release {
+    platform: "darwin-x86_64",
+    archive: "e941f47420143ead96a05ba0645806d6b791ceb13b650209b53534af46c08814",
+    cdhash: "f1d933831a554cb32845f8a508dd0ef5f846f33b",
+};
+/// Cua AI, Inc.'s Developer ID.
+const SIGNED_BY_CUA: &str = "anchor apple generic and identifier \"cua-driver\" and \
      certificate leaf[subject.OU] = \"YCK386LBJ7\"";
 const BINARY: &str = "cua-driver";
 const MAX_ARCHIVE: usize = 64 << 20;
 const STALLED: Duration = Duration::from_secs(60);
+
+struct Release {
+    platform: &'static str,
+    /// The archive's SHA-256.
+    archive: &'static str,
+    /// The driver's CDHash, from `codesign -dvvv cua-driver`.
+    cdhash: &'static str,
+}
+
+/// Held while the driver's files are written or deleted. Turning Control Apps off can't stop an
+/// unpacking that has begun, so it waits for it.
+static FILES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -78,8 +91,12 @@ pub fn sync(app: &AppHandle) {
         };
         if !get_settings(&app).annotate_control_apps {
             *STATUS.lock() = Status::Off;
-            crate::annotate::collaborate::control::stop();
-            if let Err(error) = std::fs::remove_dir_all(&folder)
+            crate::annotate::collaborate::control::stop().await;
+            let removed = crate::runtime::spawn_blocking(move || {
+                let _files = FILES.lock();
+                std::fs::remove_dir_all(&folder)
+            });
+            if let Ok(Err(error)) = removed.await
                 && error.kind() != std::io::ErrorKind::NotFound
             {
                 log::warn!("Couldn't delete Cua Driver: {error}");
@@ -124,13 +141,13 @@ fn binary_in(folder: &Path) -> PathBuf {
 }
 
 async fn install(folder: PathBuf) -> Result<()> {
-    let (platform, sha256) = ARCHIVE;
+    let platform = RELEASE.platform;
     let url = format!(
         "https://github.com/trycua/cua/releases/download/cua-driver-rs-v{VERSION}/\
          cua-driver-rs-{VERSION}-{platform}-binary.tar.gz"
     );
     let archive = download(&url).await?;
-    crate::runtime::spawn_blocking(move || unpack(&archive, sha256, &folder)).await?
+    crate::runtime::spawn_blocking(move || unpack(&archive, RELEASE.archive, &folder)).await?
 }
 
 async fn download(url: &str) -> Result<Vec<u8>> {
@@ -165,6 +182,7 @@ fn unpack(archive: &[u8], sha256: &str, folder: &Path) -> Result<()> {
         format!("{:x}", Sha256::digest(archive)) == sha256,
         "The download doesn't match its checksum"
     );
+    let _files = FILES.lock();
     let staging = folder.join(".new");
     if staging.exists() {
         std::fs::remove_dir_all(&staging)?;
@@ -195,17 +213,20 @@ fn unpack(archive: &[u8], sha256: &str, folder: &Path) -> Result<()> {
     std::fs::rename(&staging, folder.join(VERSION)).context("Couldn't save Cua Driver")
 }
 
-/// Refuses a driver that Cua didn't sign, or that changed since.
+/// Refuses a driver that isn't the pinned release, signed by Cua. It runs with Bespoke's
+/// permissions from a folder other programs can write to, so each launch checks it.
 pub fn check_signature(binary: &Path) -> Result<()> {
+    let pinned = format!("-R={SIGNED_BY_CUA} and cdhash H\"{}\"", RELEASE.cdhash);
     let out = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict", SIGNED_BY_CUA])
+        .args(["--verify", "--strict", &pinned])
         .arg(binary)
         .stdin(Stdio::null())
         .output()
         .context("Couldn't check Cua Driver's signature")?;
     if !out.status.success() {
         bail!(
-            "Cua Driver's signature isn't valid: {}",
+            "This isn't the Cua Driver that Bespoke downloaded. Turn Control Apps off and on to \
+             download it again. {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
@@ -232,7 +253,7 @@ mod tests {
     #[test]
     fn a_download_that_changed_is_refused() {
         let folder = tempfile::tempdir().unwrap();
-        let error = unpack(b"not it", ARCHIVE.1, folder.path()).unwrap_err();
+        let error = unpack(b"not it", RELEASE.archive, folder.path()).unwrap_err();
         assert!(error.to_string().contains("checksum"), "{error}");
         assert!(!binary_in(folder.path()).exists());
     }
@@ -244,7 +265,10 @@ mod tests {
         let sha256 = format!("{:x}", Sha256::digest(&archive));
         let folder = tempfile::tempdir().unwrap();
         let error = unpack(&archive, &sha256, folder.path()).unwrap_err();
-        assert!(error.to_string().contains("signature"), "{error}");
+        assert!(
+            error.to_string().contains("isn't the Cua Driver"),
+            "{error}"
+        );
         assert!(!binary_in(folder.path()).exists());
     }
 

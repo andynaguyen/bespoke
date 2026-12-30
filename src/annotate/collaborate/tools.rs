@@ -7,7 +7,9 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::find::{self, Query};
-use super::{Ending, HUB, Message, Phase, ax};
+use super::hub::{Ending, Message, Phase};
+use super::permissions::Wanted;
+use super::{HUB, ax, control};
 use crate::annotate::screens::Rect;
 
 /// MCP clients give up on a call after about a minute.
@@ -97,7 +99,7 @@ pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<V
         "start_collaboration" => start(arguments, local).await,
         "show" => show(arguments).await,
         "wait_for_user" => wait_for_user(arguments).await,
-        "end_collaboration" => end(),
+        "end_collaboration" => end().await,
         _ => return None,
     })
 }
@@ -105,8 +107,9 @@ pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<V
 async fn start(arguments: &Value, local: bool) -> Result<Vec<Value>> {
     let title = string(arguments, "title").ok_or_else(|| anyhow!("Pass a `title`."))?;
     let agent = string(arguments, "agent").unwrap_or_else(|| "Your agent".into());
-    super::invite(&title, &agent, string(arguments, "app"), local).map_err(|why| anyhow!(why))?;
-    match HUB.answer(Instant::now() + LONGEST).await {
+    let session = super::invite(&title, &agent, string(arguments, "app"), local)
+        .map_err(|why| anyhow!(why))?;
+    match HUB.answer(session, Instant::now() + LONGEST).await {
         Phase::Live => Ok(vec![text(started())]),
         Phase::Invited => Ok(vec![text(
             "They haven't answered yet. The invitation is still up. Call start_collaboration \
@@ -149,7 +152,6 @@ fn started() -> String {
 async fn show(arguments: &Value) -> Result<Vec<Value>> {
     let caption =
         string(arguments, "text").ok_or_else(|| anyhow!("Pass the caption as `text`."))?;
-    HUB.release();
     let step = string(arguments, "step");
     let target = arguments.get("target").unwrap_or(&Value::Null);
     let rect = rect(target)?;
@@ -161,31 +163,30 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
     if query.is_empty() && query.role.is_some() {
         bail!("`role` narrows `text`. Pass `text` or `id` with it.");
     }
-    let (session, app) = {
+    let live = {
         let state = HUB.lock();
-        if state.phase != Phase::Live {
-            drop(state);
-            return over();
-        }
-        (state.session, state.app.clone())
+        (state.phase == Phase::Live).then(|| (state.session, state.app.clone()))
+    };
+    let Some((session, app)) = live else {
+        return over().await;
     };
     let found = if query.is_empty() {
         None
     } else {
-        let (app, query) = (app.clone(), query.clone());
-        let search =
-            crate::runtime::spawn_blocking(move || ax::find(app.as_deref(), &query, true)).await?;
-        Some(search)
+        let query = query.clone();
+        Some(crate::runtime::spawn_blocking(move || look_up(app.as_deref(), &query)).await?)
     };
-    let number = HUB.caption(&caption, step, rect);
-    let Some(number) = number else {
-        return over();
+    let ring = match &found {
+        Some(Ok(found)) => found.frame.or(rect),
+        _ => rect,
+    };
+    let Some(number) = HUB.caption(session, &caption, step, ring) else {
+        return over().await;
     };
     let report = match (found, rect) {
         (Some(Ok(found)), _) => {
-            let name = find::describe(&found.element);
-            super::follow(session, number, found.node, app, query);
-            format!("Caption {number} is up, beside {name}.")
+            super::follow(session, number, found.followed, found.app, query);
+            format!("Caption {number} is up, beside the {}.", found.name)
         }
         (Some(Err(why)), Some(_)) => {
             format!("Caption {number} is up, beside the rect you gave. {why}")
@@ -198,19 +199,47 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
     };
     let wait = seconds(arguments, "wait").unwrap_or(Duration::ZERO);
     let mut content = vec![text(report)];
-    content.extend(answer(wait).await);
+    content.extend(answer(session, wait).await);
     Ok(content)
 }
 
+/// The element a caption points at.
+struct Target {
+    app: Wanted,
+    followed: ax::Followed,
+    frame: Option<Rect>,
+    name: String,
+}
+
+/// Finds a caption's element, in any app but one the user never lets agents use.
+fn look_up(app: Option<&str>, query: &Query) -> Result<Target, String> {
+    let app = ax::running_app(app)?;
+    if control::is_blocked(&app) {
+        return Err(control::blocked(&app.name));
+    }
+    let found = ax::find(&app, query)?;
+    let followed = ax::Followed::new(found.node);
+    Ok(Target {
+        app,
+        frame: followed.visible_frame().ok().flatten(),
+        followed,
+        name: find::role_and_id(&found.element),
+    })
+}
+
 async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
-    HUB.release();
+    let live = {
+        let state = HUB.lock();
+        (state.phase == Phase::Live).then_some(state.session)
+    };
+    let Some(session) = live else {
+        return over().await;
+    };
+    HUB.release(session);
     let wait = seconds(arguments, "seconds").unwrap_or(Duration::from_secs(DEFAULT_WAIT));
-    let content = answer(wait).await;
+    let content = answer(session, wait).await;
     if !content.is_empty() {
         return Ok(content);
-    }
-    if HUB.lock().phase != Phase::Live {
-        return over();
     }
     Ok(vec![text(format!(
         "They stayed quiet for {} s.",
@@ -218,28 +247,34 @@ async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
     ))])
 }
 
-fn end() -> Result<Vec<Value>> {
+async fn end() -> Result<Vec<Value>> {
     if HUB.lock().phase == Phase::Idle {
-        return over();
+        return over().await;
     }
     super::end(Ending::Agent);
     let mut content = vec![text(
         "The Collaborate session is over and the microphone is closed.".into(),
     )];
-    let unread: Vec<Message> = HUB.lock().messages.drain(..).collect();
-    content.extend(unread.iter().flat_map(report));
+    content.extend(last_words().await.iter().flat_map(report));
     Ok(content)
 }
 
+/// What the user said that the agent hasn't read, once the session is over.
+async fn last_words() -> Vec<Message> {
+    let session = HUB.lock().session;
+    let now = Instant::now();
+    HUB.next_messages(session, now, now + LONGEST).await
+}
+
 /// What the user says within `wait`, with a note when they ended the session.
-async fn answer(wait: Duration) -> Vec<Value> {
+async fn answer(session: u64, wait: Duration) -> Vec<Value> {
     let now = Instant::now();
     // Someone in the middle of a sentence gets to finish it, unless the caller didn't wait.
     let late = if wait.is_zero() { now } else { now + LONGEST };
-    let messages = HUB.next_messages(now + wait, late).await;
+    let messages = HUB.next_messages(session, now + wait, late).await;
     let mut content: Vec<Value> = messages.iter().flat_map(report).collect();
     let state = HUB.lock();
-    if state.phase != Phase::Live && !content.is_empty() {
+    if !state.is_live(session) {
         content.push(text(ending(state.ending).into()));
     } else if state.speaking {
         content.push(text(
@@ -251,17 +286,18 @@ async fn answer(wait: Duration) -> Vec<Value> {
 
 /// The answer to a call that needs a live session when there is none. Ending is the user's
 /// choice, so it isn't an error. Calling before starting is.
-pub(super) fn over() -> Result<Vec<Value>> {
-    let mut state = HUB.lock();
-    let Some(why) = state.ending else {
-        if state.phase == Phase::Invited {
+pub(super) async fn over() -> Result<Vec<Value>> {
+    let (phase, why) = {
+        let state = HUB.lock();
+        (state.phase, state.ending)
+    };
+    let Some(why) = why else {
+        if phase == Phase::Invited {
             bail!("They haven't pressed Start yet. Call start_collaboration again to wait for it.");
         }
         bail!("No Collaborate session is running. Call start_collaboration first.");
     };
-    let unread: Vec<Message> = state.messages.drain(..).collect();
-    drop(state);
-    let mut content: Vec<Value> = unread.iter().flat_map(report).collect();
+    let mut content: Vec<Value> = last_words().await.iter().flat_map(report).collect();
     content.push(text(ending(Some(why)).into()));
     Ok(content)
 }
@@ -282,13 +318,24 @@ fn ending(ending: Option<Ending>) -> &'static str {
 /// A message for the agent: the words with a number at each mark, then what each mark is, with
 /// its picture.
 pub(super) fn report(message: &Message) -> Vec<Value> {
-    let Message { said, during, at } = message;
+    let Message {
+        said,
+        during,
+        at,
+        lost,
+    } = message;
     let mut line = String::from("The user");
     if at.elapsed() >= STALE {
         line.push_str(&format!(", {} seconds ago", at.elapsed().as_secs()));
     }
     if let Some((number, caption)) = during {
         line.push_str(&format!(", on caption {number} (\"{caption}\")"));
+    }
+    if let Some(why) = lost {
+        line.push_str(&format!(
+            " said something Bespoke couldn't transcribe ({why}). Ask them to say it again."
+        ));
+        return vec![text(line)];
     }
     line.push_str(match said.text.as_str() {
         "" => " drew on the screen without a word.",
@@ -369,6 +416,7 @@ mod tests {
             },
             during: Some((2, "The discount field".into())),
             at: Instant::now(),
+            lost: None,
         }
     }
 
@@ -399,6 +447,16 @@ mod tests {
             "The user, on caption 2 (\"The discount field\") drew on the screen without a \
              word.\n[1] They circled the field."
         );
+    }
+
+    #[test]
+    fn words_without_a_transcript_are_reported() {
+        let mut lost = message("", &[]);
+        lost.lost = Some("no speech model".into());
+        let content = report(&lost);
+        let line = content[0]["text"].as_str().unwrap();
+        assert!(line.contains("say it again"), "{line}");
+        assert!(line.contains("no speech model"), "{line}");
     }
 
     #[test]

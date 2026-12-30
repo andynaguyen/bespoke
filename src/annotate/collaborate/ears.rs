@@ -42,11 +42,16 @@ pub enum Heard {
     Began,
     /// The sentence so far.
     Partial(String),
-    /// The sentence ended. `Said` or `Nothing` follows once it's transcribed.
+    /// The sentence ended. `Said`, `Nothing` or `Lost` follows.
     Ended,
     Said(Utterance),
     /// The sentence held no words.
     Nothing,
+    /// The sentence that began at `t0` couldn't be transcribed.
+    Lost {
+        t0: u64,
+        why: String,
+    },
     /// The microphone opened.
     Ready,
     Failed(String),
@@ -125,8 +130,18 @@ struct Listener {
 }
 
 impl Listener {
+    /// Listens until it's stopped, then ends the sentence someone was in.
     fn run(&self, source: Source) -> Result<()> {
         let mut segmenter = Segmenter::new(detector()?);
+        let result = self.listen(&mut segmenter, source);
+        if let Some(Cut::Ended(sentence)) = segmenter.cut_off() {
+            (self.hear)(Heard::Ended);
+            self.submit(sentence, true);
+        }
+        result
+    }
+
+    fn listen(&self, segmenter: &mut Segmenter, source: Source) -> Result<()> {
         let mut microphone: Option<OpenMicrophone> = None;
         let mut opened = Instant::now();
         let mut reopen_at = Instant::now();
@@ -187,11 +202,14 @@ impl Listener {
                 }
             }
             let Some(sentence) = segmenter.current() else {
-                if let Some(microphone) = &microphone
+                if let Some(open) = &microphone
                     && opened.elapsed() >= FORGET_AFTER
                 {
-                    microphone.forget()?;
                     opened = Instant::now();
+                    if let Err(error) = open.forget() {
+                        annotate_log(format!("Collaborate reopens the microphone: {error:#}"));
+                        microphone = None;
+                    }
                 }
                 continue;
             };
@@ -382,7 +400,8 @@ fn transcribe_all(
                     Err(error) => {
                         annotate_log(format!("Collaborate couldn't transcribe: {error:#}"));
                         if last {
-                            hear(Heard::Nothing);
+                            let why = format!("{error:#}");
+                            hear(Heard::Lost { t0, why });
                         }
                         continue;
                     }
@@ -397,11 +416,14 @@ fn transcribe_all(
             rough = Some((sentence.id, covers, transcript));
             continue;
         }
-        if let Some(missing) = &transcript.missing {
-            hear(Heard::Failed(missing.reason.clone()));
-        }
         if is_wordless(&text) {
-            hear(Heard::Nothing);
+            hear(match transcript.missing {
+                Some(missing) => Heard::Lost {
+                    t0,
+                    why: missing.reason,
+                },
+                None => Heard::Nothing,
+            });
             continue;
         }
         let t1 = t0 + (sentence.voiced_end / SAMPLES_PER_MS) as u64;

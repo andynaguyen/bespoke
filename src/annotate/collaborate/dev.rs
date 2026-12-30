@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::{HUB, Phase};
+use super::HUB;
+use super::hub::Phase;
 use crate::annotate::capture::{self, SharedCaptureTelemetry};
 use crate::annotate::model::{SCALE, Stroke};
 
@@ -50,18 +51,16 @@ pub fn scripted() -> bool {
     path().is_some()
 }
 
-/// The script's audio in real time, with silence between turns.
+/// The script's audio in real time, with silence between turns. A script that can't be read
+/// plays silence, so a typo never opens the real microphone.
 pub fn microphone() -> Option<mpsc::Receiver<Vec<f32>>> {
     let script = std::fs::read(path()?)
         .map_err(anyhow::Error::from)
         .and_then(|json| Ok(serde_json::from_slice::<Vec<Turn>>(&json)?));
-    let turns = match script {
-        Ok(turns) => turns,
-        Err(error) => {
-            log::error!("BESPOKE_DEV_COLLABORATE: {error:#}");
-            return None;
-        }
-    };
+    let turns = script.unwrap_or_else(|error| {
+        log::error!("BESPOKE_DEV_COLLABORATE: {error:#}");
+        Vec::new()
+    });
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || play(turns, &sender));
     Some(receiver)
@@ -76,7 +75,7 @@ fn play(turns: Vec<Turn>, sender: &mpsc::Sender<Vec<f32>>) {
         })
     };
     for turn in turns {
-        while HUB.lock().captions.len() < turn.caption {
+        while HUB.lock().captions() < turn.caption {
             if !rest(CHUNK_MS as u64) {
                 return;
             }

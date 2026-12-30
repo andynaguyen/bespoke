@@ -8,21 +8,25 @@
 //!   or an agent could press Allow.
 //! - Input waits for the user. Something they said or drew goes to the agent before it acts, and
 //!   it can't act again until it answers. It can't act in an app they're clicking or typing in.
+//!   `objection` checks all of this once more right before anything is sent.
 //! - Input goes only to a window that still shows what the agent last read there.
 //! - Only the arguments listed here reach the driver, so an agent can't pick another window or
 //!   use the driver's other tools.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow, bail, ensure};
-use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use objc2_app_kit::NSWorkspace;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
+use super::hub::{Interruption, Objection, Permit, Phase};
+use super::permissions::{Decision, Wanted};
 use super::tools::{over, report, string, text};
-use super::{Decision, HUB, Interruption, Permit, Phase, Wanted, ax};
+use super::{HUB, ax};
 use crate::annotate::cua::{self, driver::Answer, driver::Driver};
 use crate::app_handle::{APP_IDENTIFIER, AppHandle};
 use crate::settings::{self, AppAccess, AppRule, AppSettings, get_settings};
@@ -39,8 +43,6 @@ struct Running {
     driver: Driver,
     /// The window last read in each app, by pid. Input goes to that one.
     windows: HashMap<i32, Window>,
-    /// When the driver last sent input, which macOS can count as the user's.
-    acted: Option<Instant>,
 }
 
 fn running() -> &'static Mutex<Option<Running>> {
@@ -48,12 +50,9 @@ fn running() -> &'static Mutex<Option<Running>> {
     RUNNING.get_or_init(Mutex::default)
 }
 
-/// Stops the driver. A call in progress returns when the session ends, so this can wait for
-/// it.
-pub fn stop() {
-    crate::runtime::spawn(async {
-        running().lock().await.take();
-    });
+/// Stops the driver, once a call in progress returns. The end of the session cuts one short.
+pub async fn stop() {
+    running().lock().await.take();
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -249,24 +248,19 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     };
     let app = string(arguments, "app").ok_or_else(|| anyhow!("Pass the `app`."))?;
     let passed = pass(tool, arguments)?;
-    let session = {
+    let live = {
         let state = HUB.lock();
-        if state.phase != Phase::Live {
-            drop(state);
-            return over();
-        }
-        state.session
+        (state.phase == Phase::Live).then_some(state.session)
     };
-    let (pid, app) = crate::runtime::spawn_blocking(move || ax::running_app(Some(&app)))
+    let Some(session) = live else {
+        return over().await;
+    };
+    let wanted = crate::runtime::spawn_blocking(move || ax::running_app(Some(&app)))
         .await?
         .map_err(|why| anyhow!(why))?;
-    let wanted = Wanted {
-        pid,
-        name: app.clone(),
-        id: bundle_id(pid),
-    };
+    let app = &wanted.name;
     ensure!(!is_bespoke(&wanted), "Bespoke can't be controlled.");
-    ensure!(!is_blocked(&wanted), blocked(&app));
+    ensure!(!is_blocked(&wanted), blocked(app));
     match HUB.permit(session, &wanted, Instant::now() + LONGEST).await {
         Permit::Allowed => {}
         Permit::Refused => bail!(
@@ -280,69 +274,42 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
                 tool.name
             ))]);
         }
-        Permit::Over => return over(),
+        Permit::Over => return over().await,
     }
 
+    let turn = Turn {
+        tool,
+        session,
+        wanted: &wanted,
+    };
     let mut running = tokio::select! {
+        biased;
+        () = HUB.done(session) => return over().await,
         running = running().lock() => running,
-        () = HUB.done(session) => return over(),
     };
-    let acting = tool.name != READ;
-    if acting && let Some(said) = heard_first(tool).await {
-        return Ok(said);
-    }
-    if running.as_ref().is_none_or(|it| it.session != session) {
-        *running = Some(Running {
-            session,
-            driver: Driver::start(&binary, &state).await?,
-            windows: HashMap::new(),
-            acted: None,
-        });
-    }
-    let Some(it) = running.as_mut() else {
-        return over();
-    };
-    if acting && !quiet(pid, it.acted).await {
-        bail!(
-            "They're using {app} right now, so nothing was sent. Wait for them, then call \
-             read_app again, because it may have changed."
-        );
-    }
-    // They can block it while the agent waits for an answer or for quiet.
-    ensure!(!is_blocked(&wanted), blocked(&app));
-    HUB.using(session, &app);
     let outcome = tokio::select! {
-        outcome = it.send(tool, pid, &app, passed) => Some(outcome),
+        biased;
         () = HUB.done(session) => None,
+        outcome = turn.take(&mut running, (&binary, &state), passed) => Some(outcome),
     };
-    let answer = match outcome {
-        Some(Ok(answer)) => answer,
-        // A driver that failed or was cut off mid-answer can't be asked again.
-        Some(Err(error)) => {
-            *running = None;
-            return Err(error);
-        }
-        None => {
-            *running = None;
-            drop(running);
-            return over();
-        }
-    };
+    // A driver that failed or was cut off mid-answer can't be asked again.
+    if !matches!(outcome, Some(Ok(_))) {
+        *running = None;
+    }
     drop(running);
-    let words: Vec<&str> = answer
-        .content
-        .iter()
-        .filter_map(|part| part["text"].as_str())
-        .collect();
+    let Some(answer) = outcome else {
+        return over().await;
+    };
+    let answer = answer?;
     if answer.failed {
+        let words: Vec<&str> = answer
+            .content
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect();
         bail!("{}", words.join("\n"));
     }
     Ok(answer.content)
-}
-
-fn bundle_id(pid: i32) -> Option<String> {
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
-    Some(app.bundleIdentifier()?.to_string())
 }
 
 /// Whether an app is Bespoke, this copy or another.
@@ -350,7 +317,8 @@ fn is_bespoke(app: &Wanted) -> bool {
     app.pid == std::process::id() as i32 || app.id.as_deref() == Some(APP_IDENTIFIER)
 }
 
-fn is_blocked(wanted: &Wanted) -> bool {
+/// Whether the user never lets agents use the app.
+pub fn is_blocked(wanted: &Wanted) -> bool {
     AppHandle::try_global().is_some_and(|app| never(&rules(&get_settings(app)), wanted))
 }
 
@@ -360,7 +328,7 @@ fn never(rules: &[AppRule], wanted: &Wanted) -> bool {
         .any(|rule| rule.access == AppAccess::Never && Some(&rule.id) == wanted.id.as_ref())
 }
 
-fn blocked(app: &str) -> String {
+pub fn blocked(app: &str) -> String {
     format!(
         "They never let agents use {app}. Don't ask them to change that. Ask them to do this step, \
          or go on without it."
@@ -368,8 +336,9 @@ fn blocked(app: &str) -> String {
 }
 
 /// The starts of bundle IDs the bar asks about every time: System Settings, password managers,
-/// and terminals and script editors, which can run anything.
-const ASK_EVERY_TIME: [&str; 22] = [
+/// and terminals and script editors, which can run anything. macOS doesn't say which apps are
+/// those, so one that isn't here can be always allowed.
+const ASK_EVERY_TIME: [&str; 36] = [
     "com.apple.systempreferences",
     "com.apple.passwords",
     "com.apple.keychainaccess",
@@ -378,7 +347,15 @@ const ASK_EVERY_TIME: [&str; 22] = [
     "com.bitwarden.",
     "com.dashlane.",
     "com.lastpass.",
-    "org.keepassxc.",
+    "org.keepass",
+    "com.hicknhacksoftware.macpass",
+    "com.markmcguill.strongbox",
+    "com.keepersecurity.",
+    "com.callpod.",
+    "com.nordsec.nordpass",
+    "com.sibersystems.",
+    "in.sinew.enpass",
+    "pw.buttercup.",
     "me.proton.pass",
     "com.apple.terminal",
     "com.apple.scripteditor",
@@ -392,6 +369,12 @@ const ASK_EVERY_TIME: [&str; 22] = [
     "com.github.wez.wezterm",
     "dev.warp.",
     "co.zeit.hyper",
+    "org.tabby",
+    "com.raphaelamorim.rio",
+    "dev.commandline.waveterm",
+    "com.termius",
+    "com.emtec.zoc",
+    "org.electerm.",
 ];
 
 /// Whether the user can always allow the app `id`.
@@ -442,9 +425,9 @@ pub fn set_rule(app: &AppHandle, rule: AppRule) {
     }
 }
 
-/// Takes the user's answer on the bar, and saves the app when they always allow it.
-pub fn decide(decision: Decision) {
-    let (Some(saved), Some(app)) = (HUB.decide(decision), AppHandle::try_global()) else {
+/// Takes the user's answer about the app `pid`, and saves the app when they always allow it.
+pub fn decide(pid: i32, decision: Decision) {
+    let (Some(saved), Some(app)) = (HUB.decide(pid, decision), AppHandle::try_global()) else {
         return;
     };
     set_rule(app, saved);
@@ -480,90 +463,186 @@ fn pass(tool: &Tool, arguments: &Value) -> Result<Map<String, Value>> {
     Ok(passed)
 }
 
-/// What the user said or drew that the agent hasn't heard. Lets them finish a sentence.
-async fn heard_first(tool: &Tool) -> Option<Vec<Value>> {
-    let now = Instant::now();
-    let messages = match HUB.interruption(now + LONGEST).await {
-        Interruption::None => return None,
-        Interruption::Said(messages) => messages,
-        Interruption::Unanswered => {
-            return Some(vec![text(format!(
-                "{} did nothing. They said something, and you haven't answered. Answer with \
-                 `show`, or call `wait_for_user`, before you go on.",
-                tool.name
-            ))]);
-        }
-    };
-    let mut content = vec![text(format!(
-        "{} did nothing, because they said something first. Answer with \
-         `show` before you go on.",
-        tool.name
-    ))];
-    content.extend(messages.iter().flat_map(report));
-    Some(content)
+/// One call of a tool, for an app the user allows.
+struct Turn<'a> {
+    tool: &'a Tool,
+    session: u64,
+    wanted: &'a Wanted,
 }
 
-impl Running {
+impl Turn<'_> {
+    fn acts(&self) -> bool {
+        self.tool.name != READ
+    }
+
+    /// Waits for the user, then runs the tool. `Err` when the driver failed.
+    async fn take(
+        &self,
+        running: &mut Option<Running>,
+        (binary, state): (&Path, &Path),
+        arguments: Map<String, Value>,
+    ) -> Result<Answer> {
+        if self.acts()
+            && let Some(said) = self.heard_first().await
+        {
+            return Ok(said);
+        }
+        if running.as_ref().is_none_or(|it| it.session != self.session) {
+            *running = None;
+        }
+        let running = match running {
+            Some(running) => running,
+            None => running.insert(Running {
+                session: self.session,
+                driver: Driver::start(binary, state).await?,
+                windows: HashMap::new(),
+            }),
+        };
+        if self.acts() {
+            quiet(self.wanted.pid).await;
+        }
+        self.send(running, arguments).await
+    }
+
+    /// What the user said or drew that the agent hasn't heard. Lets them finish a sentence.
+    async fn heard_first(&self) -> Option<Answer> {
+        let late = Instant::now() + LONGEST;
+        let why = match HUB.interruption(self.session, late).await {
+            Interruption::None => return None,
+            Interruption::Busy | Interruption::Unanswered => {
+                return Some(self.refuse(Objection::Unanswered));
+            }
+            Interruption::Said(messages) => messages,
+        };
+        let mut content = vec![text(format!(
+            "{} did nothing, because they said something first. Answer with `show` before you go \
+             on.",
+            self.tool.name
+        ))];
+        content.extend(why.iter().flat_map(report));
+        Some(Answer {
+            content,
+            ..Answer::default()
+        })
+    }
+
+    /// Why nothing may be sent this moment, if anything stands in the way.
+    fn objection(&self) -> Option<Answer> {
+        let app = &self.wanted.name;
+        if cua::ready().is_none() {
+            return Some(refuse("They turned Control Apps off.".into()));
+        }
+        if is_blocked(self.wanted) {
+            return Some(refuse(blocked(app)));
+        }
+        if let Some(objection) = HUB.objection(self.session, self.wanted, self.acts()) {
+            return Some(self.refuse(objection));
+        }
+        (self.acts() && !hands_off(self.wanted.pid)).then(|| {
+            refuse(format!(
+                "They're using {app} right now, so nothing was sent. Wait for them, then call \
+                 read_app again, because it may have changed."
+            ))
+        })
+    }
+
+    fn refuse(&self, objection: Objection) -> Answer {
+        let (tool, app) = (self.tool.name, &self.wanted.name);
+        refuse(match objection {
+            Objection::Over => format!("{tool} did nothing, because the session is over."),
+            Objection::NotAllowed => format!(
+                "{tool} did nothing, because they took back your permission to use {app}. Call it \
+                 again to ask."
+            ),
+            Objection::Unanswered => format!(
+                "{tool} did nothing. They said or drew something, and you haven't answered. Call \
+                 `wait_for_user` to hear them, or answer with `show`, before you go on."
+            ),
+        })
+    }
+
     async fn send(
-        &mut self,
-        tool: &Tool,
-        pid: i32,
-        app: &str,
+        &self,
+        running: &mut Running,
         mut arguments: Map<String, Value>,
     ) -> Result<Answer> {
-        let window = if tool.name == READ {
-            let window = self.front_window(pid, app).await?;
-            self.windows.insert(pid, window.clone());
-            window
-        } else {
-            let shown = self.front_window(pid, app).await?;
-            match self.windows.get(&pid) {
-                Some(window) if *window == shown => shown,
-                Some(_) => {
-                    return Ok(refuse(format!(
-                        "{app} shows something else now, so nothing was sent. Call read_app \
-                         again."
-                    )));
-                }
-                None => {
-                    return Ok(refuse(format!(
-                        "Call read_app on {app} first, to see what's there."
-                    )));
-                }
-            }
+        let Wanted { pid, name: app, .. } = self.wanted;
+        let shown = running.front_window(*pid, app).await?;
+        let Some(shown) = shown else {
+            return Ok(refuse(format!("{app} has no window open on this screen.")));
         };
-        arguments.insert("pid".into(), pid.into());
-        arguments.insert("window_id".into(), window.id.into());
+        // A read that fails leaves nothing to act on.
+        let read = if self.acts() {
+            running.windows.get(pid).cloned()
+        } else {
+            running.windows.remove(pid);
+            Some(shown.clone())
+        };
+        match read {
+            Some(read) if read == shown => {}
+            Some(_) => {
+                return Ok(refuse(format!(
+                    "{app} shows something else now, so nothing was sent. Call read_app again."
+                )));
+            }
+            None => {
+                return Ok(refuse(format!(
+                    "Call read_app on {app} first, to see what's there."
+                )));
+            }
+        }
+        if let Some(objection) = self.objection() {
+            return Ok(objection);
+        }
+        HUB.using(self.session, app);
+        let retry = front_retry(self.tool, &arguments);
+        arguments.insert("pid".into(), (*pid).into());
+        arguments.insert("window_id".into(), shown.id.into());
         arguments.insert("session".into(), "collaborate".into());
-        let mut answer = self
+        let mut answer = running
             .driver
-            .call(tool.driver, Value::Object(arguments.clone()))
+            .call(self.tool.driver, Value::Object(arguments.clone()))
             .await?;
-        // Browsers drop background scrolling. In an app that's in front already, input the usual
-        // way takes no focus from anyone.
-        if answer.refusal() == Some("background_unavailable")
-            && tool.driver != "set_value"
-            && front_pid() == Some(pid)
+        if retry && answer.refusal() == Some("background_unavailable") && front_pid() == Some(*pid)
         {
+            if let Some(objection) = self.objection() {
+                return Ok(objection);
+            }
             arguments.insert("delivery_mode".into(), "foreground".into());
-            answer = self
+            answer = running
                 .driver
-                .call(tool.driver, Value::Object(arguments))
+                .call(self.tool.driver, Value::Object(arguments))
                 .await?;
         }
-        if tool.name != READ {
-            self.acted = Some(Instant::now());
+        if !self.acts() && !answer.failed {
+            running.windows.insert(*pid, shown);
         }
         Ok(answer)
     }
+}
 
-    async fn front_window(&mut self, pid: i32, app: &str) -> Result<Window> {
+/// Whether to send input the usual way when the driver can't send it in the background, for an
+/// app that's in front already. Browsers and Electron apps drop background scrolling and keys.
+/// A click would go to whatever is on top at that point, which can be Bespoke's bar, and a
+/// shortcut to macOS or another app that listens for it.
+fn front_retry(tool: &Tool, arguments: &Map<String, Value>) -> bool {
+    match tool.name {
+        "scroll" | "type_text" => true,
+        "press_key" => arguments["key"]
+            .as_str()
+            .is_some_and(|key| key.chars().count() == 1 || !key.contains('+')),
+        _ => false,
+    }
+}
+
+impl Running {
+    async fn front_window(&mut self, pid: i32, app: &str) -> Result<Option<Window>> {
         let listed = self
             .driver
             .call("list_windows", json!({"pid": pid, "on_screen_only": true}))
-            .await?;
-        front_window(&listed.structured["windows"])
-            .ok_or_else(|| anyhow!("{app} has no window open on this screen"))
+            .await
+            .with_context(|| format!("Couldn't list {app}'s windows"))?;
+        Ok(front_window(&listed.structured["windows"]))
     }
 }
 
@@ -599,26 +678,18 @@ fn front_pid() -> Option<i32> {
         .map(|app| app.processIdentifier())
 }
 
-/// Waits until the user's hands are off the app `pid`. `false` when they keep using it. An app
-/// that isn't in front has nobody typing in it.
-async fn quiet(pid: i32, acted: Option<Instant>) -> bool {
+/// Waits a while for the user's hands to be off the app `pid`.
+async fn quiet(pid: i32) {
     let until = Instant::now() + WAIT_FOR_QUIET;
-    loop {
-        let since_ours = acted.map(|at| at.elapsed());
-        if front_pid() != Some(pid) || hands_off(last_input(), since_ours) {
-            return true;
-        }
-        if Instant::now() >= until {
-            return false;
-        }
+    while !hands_off(pid) && Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
-/// Whether the last input was long enough ago, or was the driver's own.
-fn hands_off(since_input: Duration, since_ours: Option<Duration>) -> bool {
-    const SLACK: Duration = Duration::from_millis(50);
-    since_input >= QUIET || since_ours.is_some_and(|ours| since_input + SLACK >= ours)
+/// Whether the user isn't clicking or typing in the app `pid`. One that isn't in front has
+/// nobody typing in it. Input the driver sent can count too, which only makes the next wait.
+fn hands_off(pid: i32) -> bool {
+    front_pid() != Some(pid) || last_input() >= QUIET
 }
 
 /// How long ago someone last clicked, typed or scrolled. Moving the pointer and holding ⇧ don't
@@ -687,13 +758,17 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_waits_for_hands_but_not_for_itself() {
-        let ms = Duration::from_millis;
-        assert!(!hands_off(ms(200), None));
-        assert!(hands_off(ms(1_600), None));
-        // The driver's own click, then a key the user pressed after it.
-        assert!(hands_off(ms(300), Some(ms(310))));
-        assert!(!hands_off(ms(100), Some(ms(900))));
+    fn only_harmless_input_is_sent_again_in_front() {
+        let retry = |name: &str, arguments: Value| {
+            let tool = tool(name);
+            front_retry(tool, &pass(tool, &arguments).unwrap())
+        };
+        assert!(retry("scroll", json!({"direction": "down"})));
+        assert!(retry("type_text", json!({"text": "hi"})));
+        assert!(retry("press_key", json!({"key": "return"})));
+        assert!(retry("press_key", json!({"key": "+"})));
+        assert!(!retry("press_key", json!({"key": "cmd+space"})));
+        assert!(!retry("click", json!({"x": 1, "y": 2})));
     }
 
     #[tokio::test]
@@ -713,6 +788,10 @@ mod tests {
             "com.1password.1password",
             "com.apple.Terminal",
             "com.mitchellh.ghostty",
+            "org.tabby",
+            "com.hicknhacksoftware.MacPass",
+            "org.keepassxc.keepassxc",
+            "in.sinew.Enpass-Desktop",
         ] {
             assert!(!can_save(id), "{id}");
         }
