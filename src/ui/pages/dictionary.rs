@@ -271,9 +271,10 @@ fn unspaced_runs(items: Vec<TakeItem>) -> Vec<Div> {
 
 fn word_catches(heard: &str, word: &str, threshold: f64) -> bool {
     build_match_key(heard) == build_match_key(word)
-        || !apply_custom_words_with_fixes(heard, &[word.to_string()], threshold)
+        || apply_custom_words_with_fixes(heard, &[word.to_string()], threshold)
             .1
-            .is_empty()
+            .iter()
+            .any(|fix| build_match_key(&fix.heard) == build_match_key(heard))
 }
 
 struct TakeWord {
@@ -1496,5 +1497,6 @@ mod tests {
         assert!(word_catches("intra fi", "IntraFi", 0.18));
         assert!(word_catches("linear", "Linear", 0.18));
         assert!(!word_catches("lino", "Linear", 0.18));
+        assert!(!word_catches("cloud a", "Claude", 0.18));
     }
 }

@@ -4,14 +4,6 @@ use natural::phonetics::soundex;
 use regex::Regex;
 use strsim::levenshtein;
 
-fn build_ngram(words: &[&str]) -> String {
-    words
-        .iter()
-        .map(|w| build_match_key(w))
-        .collect::<Vec<_>>()
-        .concat()
-}
-
 /// Letters and digits, lowercased: how the dictionary compares spellings.
 pub fn build_match_key(word: &str) -> String {
     word.chars()
@@ -175,6 +167,64 @@ pub fn apply_custom_words_to_timed(
         .collect()
 }
 
+/// Whether every word of a joined span spells part of `entry`. Without this check, "cloud a task"
+/// becomes "Claude task" and drops a word the user said.
+fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64) -> bool {
+    let Some((last, head)) = parts.split_last().filter(|(_, head)| !head.is_empty()) else {
+        return true;
+    };
+    let keys = build_custom_word_match_keys(entry, 0);
+    let score_of = |key: &str| {
+        find_best_match(key, std::slice::from_ref(entry), &keys, threshold).map(|m| m.1)
+    };
+
+    // "a Karat" is close enough to match, but "Karat" is closer.
+    let closer_without_a_word = (0..head.len()).any(|skip| {
+        let rest = [&parts[..skip], &parts[skip + 1..]].concat().concat();
+        score_of(&rest).is_some_and(|rest| rest < score)
+    });
+    if closer_without_a_word {
+        return false;
+    }
+
+    let head = head.concat();
+    let head_matches_alone = score_of(&head).is_some();
+    keys.iter().any(|entry| {
+        (0..=entry.key.len())
+            .rev()
+            .map(|at| entry.key.split_at(at))
+            .min_by_key(|(start, tail)| levenshtein(&head, start) + levenshtein(last, tail))
+            .is_some_and(|(_, tail)| spells_tail(last, tail, head_matches_alone, threshold))
+    })
+}
+
+/// Whether the last word of a span stands for `tail`, the letters the words before it leave over.
+/// When those words match the entry on their own, this one is probably the next word of the
+/// sentence, so it must start with the same letter too.
+fn spells_tail(word: &str, tail: &str, head_matches_alone: bool, threshold: f64) -> bool {
+    if word.is_empty() || tail.is_empty() {
+        return false;
+    }
+    // The second half accepts letter names, like "el" and "ex".
+    if word == tail || word.strip_prefix('e') == Some(tail) {
+        return true;
+    }
+    // Any short word is close to one leftover letter: "Kara to" isn't Karat.
+    if tail.len() == 1 || !supports_soundex(word) || !supports_soundex(tail) {
+        return false;
+    }
+    let distance = levenshtein(word, tail) as f64 / word.len().max(tail.len()) as f64;
+    if distance < threshold {
+        return true;
+    }
+    if head_matches_alone {
+        !matches!(word, "a" | "i") && soundex(&word.replace("ph", "f"), &tail.replace("ph", "f"))
+    } else {
+        // Soundex never encodes the first letter, so the added one lets "sell" match "cel".
+        tail.starts_with(word) || soundex(&format!("a{word}"), &format!("a{tail}"))
+    }
+}
+
 struct WordSpan {
     start: usize,
     len: usize,
@@ -206,10 +256,14 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
             {
                 continue;
             }
-            let ngram = build_ngram(ngram_words);
+            let parts: Vec<String> = ngram_words.iter().map(|w| build_match_key(w)).collect();
 
-            if let Some((replacement, score)) =
-                find_best_match(&ngram, custom_words, &custom_word_match_keys, threshold)
+            if let Some((replacement, score)) = find_best_match(
+                &parts.concat(),
+                custom_words,
+                &custom_word_match_keys,
+                threshold,
+            ) && every_word_fits(&parts, replacement, score, threshold)
             {
                 let is_better = best_match
                     .as_ref()
@@ -1085,19 +1139,60 @@ mod tests {
         let heard = vec![
             word(0, 200, "ask"),
             word(250, 400, "Charge"),
-            word(400, 600, "B,"),
-            word(700, 900, "today"),
+            word(400, 600, "B"),
+            word(700, 900, "a"),
         ];
         let custom_words = vec!["ChargeBee".to_string()];
         assert_eq!(
             apply_custom_words_to_timed(&heard, &custom_words, 0.5),
             vec![
                 word(0, 200, "ask"),
-                word(250, 600, "ChargeBee,"),
-                word(700, 900, "today"),
+                word(250, 600, "ChargeBee"),
+                word(700, 900, "a"),
             ]
         );
         assert_eq!(apply_custom_words_to_timed(&heard, &[], 0.5), heard);
+    }
+
+    /// `(dictionary word, heard, written)`, corrected at the default threshold.
+    fn assert_corrections(cases: &[(&str, &str, &str)]) {
+        let threshold = crate::settings::get_default_settings().word_correction_threshold;
+        let wrong: Vec<_> = cases
+            .iter()
+            .map(|(word, heard, written)| {
+                let result = apply_custom_words(heard, &[word.to_string()], threshold);
+                (word, heard, written, result)
+            })
+            .filter(|(_, _, written, result)| result != **written)
+            .collect();
+        assert!(wrong.is_empty(), "(word, heard, want, got): {wrong:#?}");
+    }
+
+    #[test]
+    fn joining_a_split_name_keeps_the_words_around_it() {
+        assert_corrections(&[
+            ("Claude", "I gave cloud a task", "I gave Claude a task"),
+            ("Claude", "ask a Claude agent", "ask a Claude agent"),
+            ("ChargeBee", "Charge B is great", "ChargeBee is great"),
+            ("ChargeBee", "Charge B he said", "ChargeBee he said"),
+            ("ChargeBee", "a charge bee a day", "a ChargeBee a day"),
+            ("ChargeBee", "I charge a B rate", "I charge a B rate"),
+            ("IntraFi", "intra fi for us", "IntraFi for us"),
+            ("IntraFi", "intra for us", "IntraFi for us"),
+            ("IntraFi", "the intra fee team", "the IntraFi team"),
+            ("IntraFi", "the intra phi team", "the IntraFi team"),
+            ("Karat", "send Kara to me", "send Kara to me"),
+            ("OpenAI", "open a ticket", "OpenAI a ticket"),
+            ("OpenAI", "ask Open A I to", "ask OpenAI to"),
+            ("ChatGPT", "Chat GP T for this", "ChatGPT for this"),
+            ("Cloudflare", "the cloud for us", "the cloud for us"),
+            ("Cloudflare", "the cloud flair site", "the Cloudflare site"),
+            ("Vercel", "ver sell is up", "Vercel is up"),
+            ("Codex", "code ex is up", "Codex is up"),
+            ("Anthropic", "ant tropic is up", "Anthropic is up"),
+            ("iPhone 16", "my iPhone 15", "my iPhone 15"),
+            ("iPhone 16", "my i phone 16 too", "my iPhone 16 too"),
+        ]);
     }
 
     #[test]
