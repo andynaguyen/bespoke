@@ -221,11 +221,7 @@ fn look_up(app: Option<&str>, query: &Query) -> Result<Target, String> {
 }
 
 async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
-    let live = {
-        let state = HUB.lock();
-        (state.phase == Phase::Live).then_some(state.session)
-    };
-    let Some(session) = live else {
+    let Some(session) = HUB.live_session() else {
         return over().await;
     };
     HUB.release(session);

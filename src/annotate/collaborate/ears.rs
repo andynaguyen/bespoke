@@ -344,16 +344,11 @@ fn transcribe_all(
     let mut waiting = std::collections::VecDeque::new();
     let mut rough: Option<(u64, usize, TranscriptData)> = None;
     loop {
-        if waiting.is_empty() {
-            match jobs.recv() {
-                Ok(job) => waiting.push_back(job),
-                Err(_) => return,
-            }
-        }
-        waiting.extend(jobs.try_iter());
-        let Some(Job { t0, sentence, last }) = waiting.pop_front() else {
-            continue;
+        let next = waiting.pop_front().map_or_else(|| jobs.recv(), Ok);
+        let Ok(Job { t0, sentence, last }) = next else {
+            return;
         };
+        waiting.extend(jobs.try_iter());
         if !last && !waiting.is_empty() {
             continue;
         }

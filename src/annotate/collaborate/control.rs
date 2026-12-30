@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use objc2_app_kit::NSWorkspace;
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
-use super::hub::{Interruption, Objection, Permit, Phase, Use};
+use super::hub::{Interruption, Objection, Permit, Use};
 use super::permissions::{Decision, Wanted};
 use super::tools::{CALL_LIMIT, over, report, string, text};
 use super::{HUB, ax};
@@ -26,13 +26,10 @@ struct Running {
     windows: HashMap<i32, Window>,
 }
 
-fn running() -> &'static Mutex<Option<Running>> {
-    static RUNNING: OnceLock<Mutex<Option<Running>>> = OnceLock::new();
-    RUNNING.get_or_init(Mutex::default)
-}
+static RUNNING: Mutex<Option<Running>> = Mutex::const_new(None);
 
 pub async fn stop() {
-    running().lock().await.take();
+    RUNNING.lock().await.take();
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,11 +249,7 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     };
     let app = string(arguments, "app").ok_or_else(|| anyhow!("Pass the `app`."))?;
     let passed = driver_arguments(tool, arguments)?;
-    let live = {
-        let state = HUB.lock();
-        (state.phase == Phase::Live).then_some(state.session)
-    };
-    let Some(session) = live else {
+    let Some(session) = HUB.live_session() else {
         return over().await;
     };
     let wanted = crate::runtime::spawn_blocking(move || ax::running_app(Some(&app)))
@@ -292,7 +285,7 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     let mut running = tokio::select! {
         biased;
         () = HUB.done(session) => return over().await,
-        running = running().lock() => running,
+        running = RUNNING.lock() => running,
     };
     let outcome = tokio::select! {
         biased;
@@ -672,22 +665,19 @@ fn hands_off(pid: i32) -> bool {
 }
 
 fn since_click_key_or_scroll() -> Duration {
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
-    }
-    const HARDWARE: i32 = 1;
-    const LEFT_DOWN: u32 = 1;
-    const RIGHT_DOWN: u32 = 3;
-    const KEY_DOWN: u32 = 10;
-    const SCROLL: u32 = 22;
-    [LEFT_DOWN, RIGHT_DOWN, KEY_DOWN, SCROLL]
-        .into_iter()
-        // SAFETY: takes two plain numbers and returns one.
-        .map(|event| unsafe { CGEventSourceSecondsSinceLastEventType(HARDWARE, event) })
-        .filter_map(|seconds| Duration::try_from_secs_f64(seconds).ok())
-        .min()
-        .unwrap_or(Duration::MAX)
+    [
+        CGEventType::LeftMouseDown,
+        CGEventType::RightMouseDown,
+        CGEventType::KeyDown,
+        CGEventType::ScrollWheel,
+    ]
+    .into_iter()
+    .map(|event| {
+        CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::HIDSystemState, event)
+    })
+    .filter_map(|seconds| Duration::try_from_secs_f64(seconds).ok())
+    .min()
+    .unwrap_or(Duration::MAX)
 }
 
 #[cfg(test)]

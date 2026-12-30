@@ -115,10 +115,10 @@ impl Permissions {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn wanted(pid: i32, id: &str) -> Wanted {
+    pub fn wanted(pid: i32, id: &str) -> Wanted {
         Wanted {
             pid,
             name: format!("App {pid}"),

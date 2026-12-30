@@ -2,7 +2,9 @@ use std::sync::PoisonError;
 
 use super::ax;
 use super::compose::SeenMark;
+use crate::annotate::autocrop::cut;
 use crate::annotate::capture::{SharedCaptureTelemetry, is_real_ink, screenshot};
+use crate::annotate::export::pixels;
 use crate::annotate::model::{Mark, RgbaFrame, Shape, Stroke, TargetInfo};
 use crate::annotate::render::{draw_ink, encode_png};
 use crate::annotate::screens::Rect;
@@ -102,32 +104,19 @@ fn describe(
             |name| format!("{name} at x {:.0}, y {:.0}", point[0], point[1]),
         )
     };
-    let ends = || {
-        let point = |p: Option<[f32; 2]>, or: [f64; 2]| {
-            p.map_or(or, |[px, py]| {
-                [
-                    screen[0] + f64::from(px) * screen[2],
-                    screen[1] + f64::from(py) * screen[3],
-                ]
-            })
-        };
-        (
-            spot(point(mark.from, [x, y])),
-            spot(point(mark.to, [x + w, y + h])),
-        )
+    let end = |point: Option<[f32; 2]>| {
+        let [x, y] = point.unwrap_or_default();
+        spot([
+            screen[0] + f64::from(x) * screen[2],
+            screen[1] + f64::from(y) * screen[3],
+        ])
     };
     match mark.shape {
         Shape::Circle => format!("circled {}", inside(region).unwrap_or_else(area)),
         Shape::Mark => format!("scribbled on {}", inside(region).unwrap_or_else(area)),
         Shape::Underline => format!("underlined {}", spot([center[0], y - 8.0])),
-        Shape::Arrow => {
-            let (from, to) = ends();
-            format!("drew an arrow from {from} to {to}")
-        }
-        Shape::Line => {
-            let (from, to) = ends();
-            format!("drew a line from {from} to {to}")
-        }
+        Shape::Arrow => format!("drew an arrow from {} to {}", end(mark.from), end(mark.to)),
+        Shape::Line => format!("drew a line from {} to {}", end(mark.from), end(mark.to)),
         Shape::Tap | Shape::Pin => format!("pointed at {}", spot(center)),
     }
 }
@@ -170,12 +159,7 @@ fn picture(
 fn draw(frame: &mut RgbaFrame, strokes: &[Stroke]) {
     let (w, h) = (frame.width as f32, frame.height as f32);
     for stroke in strokes {
-        let points: Vec<[f32; 2]> = stroke
-            .normalized_points()
-            .into_iter()
-            .map(|[x, y]| [x * w, y * h])
-            .collect();
-        draw_ink(frame, &points, stroke.pin, 1.0);
+        draw_ink(frame, &pixels(stroke, usize::MAX, w, h), stroke.pin, 1.0);
     }
 }
 
@@ -191,19 +175,6 @@ fn crop_box([x0, y0, x1, y1]: [f32; 4], size: [f64; 2], per_point: f64) -> [u32;
     let (x, w) = span(x0, x1, size[0], MIN_PICTURE[0]);
     let (y, h) = span(y0, y1, size[1], MIN_PICTURE[1]);
     [x, y, w, h]
-}
-
-fn cut(frame: &RgbaFrame, [x, y, w, h]: [u32; 4]) -> RgbaFrame {
-    let row = frame.width as usize * 4;
-    let rgba = frame
-        .rgba
-        .chunks_exact(row.max(4))
-        .skip(y as usize)
-        .take(h as usize)
-        .flat_map(|line| &line[x as usize * 4..(x + w) as usize * 4])
-        .copied()
-        .collect();
-    RgbaFrame::new(frame.t_ms, w, h, rgba)
 }
 
 #[cfg(test)]

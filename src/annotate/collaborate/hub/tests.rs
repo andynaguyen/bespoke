@@ -1,4 +1,5 @@
 use super::super::compose::Utterance;
+use super::super::permissions::tests::wanted;
 use super::*;
 
 fn live() -> (Hub, u64) {
@@ -150,14 +151,6 @@ async fn an_invitation_is_answered() {
         hub.begin(Instant::now())
     });
     assert_eq!(phase, Phase::Live);
-}
-
-fn wanted(pid: i32, id: &str) -> Wanted {
-    Wanted {
-        pid,
-        name: format!("App {pid}"),
-        id: (!id.is_empty()).then(|| id.into()),
-    }
 }
 
 #[tokio::test]

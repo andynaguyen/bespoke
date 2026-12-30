@@ -92,7 +92,6 @@ pub struct State {
     called: Option<Instant>,
     waiting: usize,
     captions: Vec<Caption>,
-    captioned: bool,
     composer: Composer,
     drawing_since: Option<u64>,
     untranscribed: usize,
@@ -181,7 +180,6 @@ impl State {
         self.phase = Phase::Idle;
         self.ending = Some(ending);
         self.ended = Some(Instant::now());
-        self.captioned = false;
         self.permissions.stop_asking();
         self.speaking = false;
         self.drawing_since = None;
@@ -195,8 +193,7 @@ impl State {
             session: self.session,
             title: self.title.clone(),
             agent: self.agent.clone(),
-            caption: self
-                .captioned
+            caption: (self.phase == Phase::Live)
                 .then(|| self.captions.last().cloned())
                 .flatten(),
             always: self.permissions.always_names(),
@@ -230,6 +227,11 @@ impl Hub {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn live_session(&self) -> Option<u64> {
+        let state = self.lock();
+        (state.phase == Phase::Live).then_some(state.session)
     }
 
     pub fn changed(&self) {
@@ -412,7 +414,6 @@ impl Hub {
             };
             number = Some(caption.number);
             state.captions.push(caption);
-            state.captioned = true;
             state.unanswered_words = false;
         });
         number
@@ -421,7 +422,7 @@ impl Hub {
     /// Moves caption `number`'s target. `false` once another caption is up.
     pub fn place(&self, session: u64, number: usize, target: Option<Rect>) -> bool {
         let mut state = self.lock();
-        if !state.is_live(session) || !state.captioned {
+        if !state.is_live(session) {
             return false;
         }
         let Some(caption) = state.captions.last_mut().filter(|c| c.number == number) else {
