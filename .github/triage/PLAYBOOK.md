@@ -187,7 +187,8 @@ never the tag-pinned clone from step 4.
 ## 9. Redact
 
 Never read the Agent Access token (`mcp-token`, named in the context file). Never
-read `settings_store.json` directly either, because it holds API keys. Scrub
+read `settings_store.json` or a `settings_store.damaged-<n>.json` backup directly
+either, because they hold API keys. Scrub
 anything you quote in an issue or comment: API keys, tokens, the Tailscale address,
 and the user's home folder path (write `~`). Dictation history, recordings and
 captures hold what the user said and what was on their screen. Quote none of it in

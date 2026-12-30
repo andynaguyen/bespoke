@@ -1,4 +1,4 @@
-use crate::app_handle::AppHandle;
+use crate::app_handle::{AppHandle, Store};
 use log::{debug, warn};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -975,14 +975,20 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
     let store = app
         .store(crate::portable::store_path(SETTINGS_STORE_PATH))
         .expect("Failed to initialize store");
+    read_settings(&store)
+}
 
+fn read_settings(store: &Store) -> AppSettings {
     let mut settings = match store.get("settings") {
         Some(settings_value) => {
             let mut settings = match serde_json::from_value::<AppSettings>(settings_value.clone()) {
                 Ok(settings) => settings,
                 Err(e) => {
                     warn!("Failed to parse stored settings ({e}); salvaging valid fields");
-                    salvage_settings(&settings_value)
+                    store.mark_damaged();
+                    let mut settings = salvage_settings(&settings_value);
+                    keep_history_if_its_limits_were_lost(&mut settings, &settings_value);
+                    settings
                 }
             };
             apply_settings_migrations(&mut settings, &settings_value);
@@ -1006,11 +1012,31 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
 
             settings
         }
-        None => get_default_settings(),
+        None => {
+            let mut settings = get_default_settings();
+            if store.is_damaged() {
+                keep_history_if_its_limits_were_lost(&mut settings, &serde_json::Value::Null);
+            }
+            settings
+        }
     };
 
     ensure_post_process_defaults(&mut settings);
     settings
+}
+
+/// The default limits would make the next dictation delete all but 5 history entries and their
+/// recordings, so history stays until the user picks a limit again.
+fn keep_history_if_its_limits_were_lost(settings: &mut AppSettings, stored: &serde_json::Value) {
+    let period = settings.recording_retention_period;
+    let lost = |key: &str, value| stored.get(key) != Some(&value);
+    if lost("recording_retention_period", serde_json::json!(period))
+        || (period == RecordingRetentionPeriod::PreserveLimit
+            && lost("history_limit", serde_json::json!(settings.history_limit)))
+    {
+        warn!("Lost the history limits, so history is kept until the user sets them again");
+        settings.recording_retention_period = RecordingRetentionPeriod::Never;
+    }
 }
 
 fn salvage_settings(stored: &serde_json::Value) -> AppSettings {
@@ -1465,6 +1491,58 @@ mod tests {
                 default_settings_json()
             );
         }
+    }
+
+    fn read_store(contents: &str) -> AppSettings {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_STORE_PATH);
+        std::fs::write(&path, contents).unwrap();
+        read_settings(&AppHandle::detached().store(&path).unwrap())
+    }
+
+    #[test]
+    fn history_is_kept_when_its_limits_are_lost() {
+        use RecordingRetentionPeriod::*;
+
+        for contents in [r#"{"settings": {},}"#, r#"{"settings": "corrupt"}"#] {
+            let settings = read_store(contents);
+            assert_eq!(settings.recording_retention_period, Never, "{contents}");
+        }
+
+        for (name, period, limit, theme, expected) in [
+            ("bad period", "forever", "50", "marimba", Never),
+            ("bad limit", "preserve_limit", "-1", "marimba", Never),
+            ("bad limit, unused", "days3", "-1", "marimba", Days3),
+            ("bad theme", "preserve_limit", "50", "ding", PreserveLimit),
+        ] {
+            let mut stored = default_settings_json();
+            stored["recording_retention_period"] = serde_json::json!(period);
+            stored["history_limit"] = serde_json::from_str(limit).unwrap();
+            stored["sound_theme"] = serde_json::json!(theme);
+            let settings = read_store(&serde_json::json!({ "settings": stored }).to_string());
+            assert_eq!(settings.recording_retention_period, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn saving_salvaged_settings_backs_up_the_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_STORE_PATH);
+        let mut stored = default_settings_json();
+        stored["custom_words"] = serde_json::json!({ "0": "Karat" });
+        let damaged = serde_json::json!({ "settings": stored }).to_string();
+        std::fs::write(&path, &damaged).unwrap();
+
+        let store = AppHandle::detached().store(&path).unwrap();
+        for _ in 0..2 {
+            let settings = read_settings(&store);
+            store.set("settings", serde_json::to_value(&settings).unwrap());
+        }
+
+        let backup = dir.path().join("settings_store.damaged-1.json");
+        let kept = std::fs::read_to_string(backup).unwrap_or_default();
+        assert!(kept == damaged, "the backup holds {} bytes", kept.len());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]
