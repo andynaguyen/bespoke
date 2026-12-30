@@ -475,13 +475,9 @@ impl RecordingOverlay {
             }
             StreamPhaseEvent::EVENT => {
                 if let Some(event) = event.parse::<StreamPhaseEvent>() {
-                    self.phase = event.phase;
-                    if self.phase == StreamPhase::Working {
-                        self.fold.close(crate::ui::platform::reduce_motion());
-                    }
-                    if let Some(kind) = event.kind {
-                        self.work_kind = kind;
-                    }
+                    self.phase = StreamPhase::Working;
+                    self.fold.close(crate::ui::platform::reduce_motion());
+                    self.work_kind = event.kind;
                     self.sync_tasks(cx);
                     cx.notify();
                 }

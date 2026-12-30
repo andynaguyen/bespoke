@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use transcribe_cpp::{
     Backend, Capabilities, Feature, Model, ModelOptions, RunExtension, RunOptions, Session,
-    StreamOptions, Task, TranscriptStyle, WhisperRunOptions,
+    StreamOptions, StreamUpdate, Task, TranscriptStyle, WhisperRunOptions,
 };
 use transcribe_rs::{
     SpeechModel, TranscribeOptions,
@@ -35,7 +35,7 @@ use transcribe_rs::{
 const STREAM_PERF_LOG_INTERVAL: Duration = Duration::from_secs(5);
 const STREAM_FINALIZE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         (*message).to_string()
     } else if let Some(message) = payload.downcast_ref::<String>() {
@@ -66,8 +66,7 @@ impl StreamTextEvent {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamPhase {
     Listening,
     Working,
@@ -82,9 +81,7 @@ pub enum StreamWorkKind {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StreamPhaseEvent {
-    pub phase: StreamPhase,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kind: Option<StreamWorkKind>,
+    pub kind: StreamWorkKind,
 }
 
 impl StreamPhaseEvent {
@@ -476,30 +473,26 @@ impl TranscriptionManager {
     }
 
     fn unload(&self, mut state: MutexGuard<'_, ModelState>) {
-        let unload_start = std::time::Instant::now();
-        debug!("Starting to unload model");
-
         state.model = None;
         drop(state);
+        self.emit_model_state("unloaded", None, None);
+        debug!("Model unloaded");
+    }
 
+    fn emit_model_state(
+        &self,
+        event_type: &str,
+        model_name: Option<String>,
+        error: Option<String>,
+    ) {
         let _ = self.app_handle.emit(
             "model-state-changed",
             ModelStateEvent {
-                event_type: "unloaded".to_string(),
-                model_name: None,
-                error: None,
+                event_type: event_type.to_string(),
+                model_name,
+                error,
             },
         );
-
-        let unload_duration = unload_start.elapsed();
-        debug!(
-            "Model unloaded manually (took {}ms)",
-            unload_duration.as_millis()
-        );
-    }
-
-    pub fn load_model(&self, model_id: &str) -> Result<()> {
-        self.load_model_with_device(model_id, None)
     }
 
     pub fn load_model_with_device(
@@ -510,39 +503,20 @@ impl TranscriptionManager {
         let load_start = std::time::Instant::now();
         debug!("Starting to load model: {}", model_id);
 
-        let _ = self.app_handle.emit(
-            "model-state-changed",
-            ModelStateEvent {
-                event_type: "loading_started".to_string(),
-                model_name: None,
-                error: None,
-            },
-        );
-
         let model_info = match self.model_manager.get_model_info(model_id) {
             Some(model_info) => model_info,
             None => {
                 let error_msg = format!("Model not found: {}", model_id);
-                let _ = self.app_handle.emit(
-                    "model-state-changed",
-                    ModelStateEvent {
-                        event_type: "loading_failed".to_string(),
-                        model_name: None,
-                        error: Some(error_msg.clone()),
-                    },
-                );
+                self.emit_model_state("loading_failed", None, Some(error_msg.clone()));
                 return Err(anyhow::anyhow!(error_msg));
             }
         };
 
         let emit_loading_failed = |error_msg: &str| {
-            let _ = self.app_handle.emit(
-                "model-state-changed",
-                ModelStateEvent {
-                    event_type: "loading_failed".to_string(),
-                    model_name: Some(model_info.name.clone()),
-                    error: Some(error_msg.to_string()),
-                },
+            self.emit_model_state(
+                "loading_failed",
+                Some(model_info.name.clone()),
+                Some(error_msg.to_string()),
             );
         };
 
@@ -629,7 +603,7 @@ impl TranscriptionManager {
                     .map(|device| transcribe_device_label(&device))
                     .unwrap_or_else(|_| "unknown".to_string());
                 info!(
-                    "Loaded whisper model '{}' (requested {:?}, requested device '{}', \
+                    "Loaded transcribe-cpp model '{}' (requested {:?}, requested device '{}', \
                      bound backend '{}', bound device '{}', supports_streaming={}, \
                      supports_translate={}, supports_language_detect={})",
                     model_id,
@@ -720,14 +694,7 @@ impl TranscriptionManager {
             idle_engine: Some(loaded_engine),
         });
 
-        let _ = self.app_handle.emit(
-            "model-state-changed",
-            ModelStateEvent {
-                event_type: "loading_completed".to_string(),
-                model_name: Some(model_info.name.clone()),
-                error: None,
-            },
-        );
+        self.emit_model_state("loading_completed", Some(model_info.name.clone()), None);
 
         let load_duration = load_start.elapsed();
         debug!(
@@ -748,7 +715,7 @@ impl TranscriptionManager {
         thread::spawn(move || {
             let _loading = LoadingGuard(manager.clone());
             let settings = get_settings(&manager.app_handle);
-            if let Err(e) = manager.load_model(&settings.selected_model) {
+            if let Err(e) = manager.load_model_with_device(&settings.selected_model, None) {
                 error!("Failed to load model: {}", e);
             }
         });
@@ -828,7 +795,7 @@ impl TranscriptionManager {
             Some(e) => e,
             None => {
                 info!(
-                    "Live preview: model '{}' was unloaded before streaming could begin; \
+                    "Live preview: model '{}' has no idle engine; \
                      falling back to batch transcription",
                     model_id
                 );
@@ -942,12 +909,7 @@ impl TranscriptionManager {
                             Ok(update) => {
                                 last_buffered_ms = update.buffered_ms;
                                 perf.record_compute(feed_start.elapsed());
-                                perf.record_update(
-                                    update.revision,
-                                    update.input_received_ms,
-                                    update.audio_committed_ms,
-                                    update.buffered_ms,
-                                );
+                                perf.latest = update;
                                 if update.committed_changed || update.tentative_changed {
                                     let text = stream.text();
                                     perf.record_emit();
@@ -966,12 +928,7 @@ impl TranscriptionManager {
                         let result = match stream.finalize() {
                             Ok(update) => {
                                 perf.record_compute(finalize_start.elapsed());
-                                perf.record_update(
-                                    update.revision,
-                                    update.input_received_ms,
-                                    update.audio_committed_ms,
-                                    update.buffered_ms,
-                                );
+                                perf.latest = update;
                                 let output_language = match &output_language {
                                     OutputLanguageEvidence::Unknown => {
                                         with_model_detected_language(
@@ -1123,11 +1080,7 @@ impl TranscriptionManager {
     }
 
     pub fn emit_stream_working(&self, kind: StreamWorkKind) {
-        let _ = StreamPhaseEvent {
-            phase: StreamPhase::Working,
-            kind: Some(kind),
-        }
-        .emit(&self.app_handle);
+        let _ = StreamPhaseEvent { kind }.emit(&self.app_handle);
     }
 
     fn emit_stream_text(&self, committed: &str, tentative: &str) {
@@ -1147,17 +1100,7 @@ impl TranscriptionManager {
         audio: Vec<f32>,
         voice_submit_keyword: Option<&str>,
     ) -> Result<RecordingTranscript> {
-        #[cfg(debug_assertions)]
-        if std::env::var("BESPOKE_FORCE_TRANSCRIPTION_FAILURE").is_ok() {
-            return Err(anyhow::anyhow!(
-                "Simulated transcription failure (BESPOKE_FORCE_TRANSCRIPTION_FAILURE)"
-            ));
-        }
-
-        let st = std::time::Instant::now();
-        let audio_len = audio.len();
-
-        debug!("Audio vector length: {}", audio_len);
+        let started = Instant::now();
 
         if audio.is_empty() {
             debug!("Empty audio vector");
@@ -1169,7 +1112,7 @@ impl TranscriptionManager {
 
         let (text, submit) = split_voice_submit(raw.text, voice_submit_keyword);
         let (text, cut_by_voice) = apply_spoken_cuts(text, &settings);
-        let (filtered_result, fixes) = post_process_transcription_text_with_fixes(
+        let (final_result, fixes) = post_process_transcription_text_with_fixes(
             text,
             &settings,
             raw.model_is_whisper,
@@ -1177,21 +1120,18 @@ impl TranscriptionManager {
             &raw.model_languages,
         );
 
-        let et = std::time::Instant::now();
         let translation_note = if settings.translate_to_english {
             " (translated)"
         } else {
             ""
         };
-        let elapsed_secs = (et - st).as_secs_f64();
-        let audio_secs = audio_len as f64 / 16_000.0;
+        let elapsed_secs = started.elapsed().as_secs_f64();
+        let audio_secs = audio.len() as f64 / 16_000.0;
         let speedup = real_time_factor(audio_secs, elapsed_secs);
         info!(
             "Transcription completed in {:.2}s for {:.2}s of audio ({:.2}x real-time){}",
             elapsed_secs, audio_secs, speedup, translation_note
         );
-
-        let final_result = filtered_result;
 
         if final_result.is_empty() {
             info!("Transcription result is empty");
@@ -1284,7 +1224,7 @@ impl TranscriptionManager {
         // Non-whisper archs (e.g. Voxtral Small) can advertise
         // Feature::InitialPrompt yet reject the whisper-kind run extension
         // with INVALID_ARG, so the whisper extension must be gated on the
-        // arch, not on the feature (see #1601).
+        // arch, not on the feature (see cjpais/Handy#1601).
         let mut model_is_whisper = false;
 
         let (result, output_language, model_languages) = {
@@ -1321,7 +1261,7 @@ impl TranscriptionManager {
                 }
                 debug!(
                     "transcribe-cpp model '{}' on '{}': initial_prompt={}, translate={}, languages={:?}",
-                    settings.selected_model,
+                    active_model,
                     model.backend(),
                     model.supports(Feature::InitialPrompt),
                     model_supports_translate,
@@ -1411,11 +1351,7 @@ impl TranscriptionManager {
                         let language =
                             match crate::managers::model::recognition_language(&validated_language)
                             {
-                                "zh" => Some("zh".to_string()),
-                                "en" => Some("en".to_string()),
-                                "ja" => Some("ja".to_string()),
-                                "ko" => Some("ko".to_string()),
-                                "yue" => Some("yue".to_string()),
+                                tag @ ("zh" | "en" | "ja" | "ko" | "yue") => Some(tag.to_string()),
                                 _ => None,
                             };
                         applied_language_hint = language.clone();
@@ -1487,15 +1423,6 @@ impl TranscriptionManager {
 
                     self.lock_state().model = None;
 
-                    let _ = self.app_handle.emit(
-                        "model-state-changed",
-                        ModelStateEvent {
-                            event_type: "unloaded".to_string(),
-                            model_name: None,
-                            error: Some(format!("Engine panicked: {}", panic_msg)),
-                        },
-                    );
-
                     return Err(anyhow::anyhow!(
                         "Transcription engine panicked: {}. The model has been unloaded and will reload on next attempt.",
                         panic_msg
@@ -1534,10 +1461,7 @@ struct StreamPerf {
     streamed_samples: u64,
     stream_compute_elapsed: Duration,
     last_log: Instant,
-    latest_revision: i32,
-    latest_input_received_ms: i64,
-    latest_audio_committed_ms: i64,
-    latest_buffered_ms: i64,
+    latest: StreamUpdate,
 }
 
 impl StreamPerf {
@@ -1548,10 +1472,7 @@ impl StreamPerf {
             streamed_samples: 0,
             stream_compute_elapsed: Duration::ZERO,
             last_log: Instant::now(),
-            latest_revision: 0,
-            latest_input_received_ms: 0,
-            latest_audio_committed_ms: 0,
-            latest_buffered_ms: 0,
+            latest: StreamUpdate::default(),
         }
     }
 
@@ -1564,19 +1485,6 @@ impl StreamPerf {
         self.stream_compute_elapsed += elapsed;
     }
 
-    fn record_update(
-        &mut self,
-        revision: i32,
-        input_received_ms: i64,
-        audio_committed_ms: i64,
-        buffered_ms: i64,
-    ) {
-        self.latest_revision = revision;
-        self.latest_input_received_ms = input_received_ms;
-        self.latest_audio_committed_ms = audio_committed_ms;
-        self.latest_buffered_ms = buffered_ms;
-    }
-
     fn record_emit(&mut self) {
         self.emit_count += 1;
     }
@@ -1586,43 +1494,35 @@ impl StreamPerf {
             return;
         }
 
+        debug!("Live preview perf: {}", self.summary());
+        self.last_log = Instant::now();
+    }
+
+    fn log_finalized(&self, chars: usize) {
+        info!(
+            "Live preview finalized: {}, {} chars",
+            self.summary(),
+            chars
+        );
+    }
+
+    fn summary(&self) -> String {
         let audio_secs = self.audio_secs();
         let compute_secs = self.compute_secs();
-        debug!(
-            "Live preview perf: {:.2}s streamed audio, {:.2}s model compute ({:.2}x real-time), \
+        format!(
+            "{:.2}s streamed audio, {:.2}s model compute ({:.2}x real-time), \
              input_received={:.2}s, committed_audio={:.2}s, buffered={}ms, revision={}, \
              {} frames fed, {} updates emitted",
             audio_secs,
             compute_secs,
             real_time_factor(audio_secs, compute_secs),
-            self.latest_input_received_ms as f64 / 1000.0,
-            self.latest_audio_committed_ms as f64 / 1000.0,
-            self.latest_buffered_ms,
-            self.latest_revision,
+            self.latest.input_received_ms as f64 / 1000.0,
+            self.latest.audio_committed_ms as f64 / 1000.0,
+            self.latest.buffered_ms,
+            self.latest.revision,
             self.feed_count,
             self.emit_count,
-        );
-        self.last_log = Instant::now();
-    }
-
-    fn log_finalized(&self, chars: usize) {
-        let audio_secs = self.audio_secs();
-        let compute_secs = self.compute_secs();
-        info!(
-            "Live preview finalized in {:.2}s model compute for {:.2}s streamed audio ({:.2}x real-time): \
-             input_received={:.2}s, committed_audio={:.2}s, buffered={}ms, revision={}, \
-             {} frames fed, {} updates emitted, {} chars",
-            compute_secs,
-            audio_secs,
-            real_time_factor(audio_secs, compute_secs),
-            self.latest_input_received_ms as f64 / 1000.0,
-            self.latest_audio_committed_ms as f64 / 1000.0,
-            self.latest_buffered_ms,
-            self.latest_revision,
-            self.feed_count,
-            self.emit_count,
-            chars
-        );
+        )
     }
 
     fn audio_secs(&self) -> f64 {
@@ -1634,7 +1534,7 @@ impl StreamPerf {
     }
 }
 
-fn real_time_factor(audio_secs: f64, compute_secs: f64) -> f64 {
+pub(crate) fn real_time_factor(audio_secs: f64, compute_secs: f64) -> f64 {
     if compute_secs > 0.0 {
         audio_secs / compute_secs
     } else {
@@ -1839,15 +1739,13 @@ pub fn describe_compute_devices() -> Vec<String> {
                 .index
                 .map(|i| i.to_string())
                 .unwrap_or_else(|| "-".to_string());
-            let name = if d.description.is_empty() {
-                &d.name
-            } else {
-                &d.description
-            };
             let vram_mb = d.memory_total / (1024 * 1024);
             format!(
                 "index={} kind={} name={} vram={}MB",
-                idx, d.kind, name, vram_mb
+                idx,
+                d.kind,
+                transcribe_device_label(d),
+                vram_mb
             )
         })
         .collect()
@@ -1871,9 +1769,7 @@ fn resolve_device_index(index: usize) -> Result<(Backend, Option<transcribe_cpp:
         ));
     }
 
-    // 0.2's opaque handle makes every index, including zero, an exact
-    // selection. Backend::Auto accepts any primary device and cannot conflict
-    // with the selected device's vendor backend.
+    // Backend::Auto accepts any primary device, so it can't conflict with the picked one.
     Ok((Backend::Auto, Some(device)))
 }
 
@@ -1884,10 +1780,10 @@ fn select_transcribe_backend(setting: TranscribeAcceleratorSetting) -> Backend {
     }
 }
 
-/// Resolve the user's persisted GPU identity to a fresh opaque 0.2 device
-/// handle. Registry indices and handles are process-local, so settings store a
-/// key based on the backend's stable `device_id` (falling back to name for
-/// backends such as Metal that do not report one).
+/// Resolve the user's persisted GPU identity to a device handle. Registry
+/// indices and handles are process-local, so settings store a key based on the
+/// backend's stable `device_id` (falling back to name for backends such as
+/// Metal that do not report one).
 fn resolve_gpu_device(
     setting: TranscribeAcceleratorSetting,
     gpu_device: Option<&str>,

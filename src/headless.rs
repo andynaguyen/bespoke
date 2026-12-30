@@ -3,7 +3,9 @@ use std::sync::Arc;
 use crate::app_handle::AppHandle;
 use crate::cli::CliArgs;
 use crate::managers::model::ModelManager;
-use crate::managers::transcription::TranscriptionManager;
+use crate::managers::transcription::{
+    TranscriptionManager, panic_payload_message, real_time_factor,
+};
 use crate::settings::get_settings;
 
 pub fn run(app: &AppHandle, args: &CliArgs) -> i32 {
@@ -30,13 +32,7 @@ where
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)) {
         Ok(code) => code,
         Err(payload) => {
-            let message = if let Some(message) = payload.downcast_ref::<&str>() {
-                (*message).to_string()
-            } else if let Some(message) = payload.downcast_ref::<String>() {
-                message.clone()
-            } else {
-                "unknown panic".to_string()
-            };
+            let message = panic_payload_message(payload.as_ref());
             eprintln!("error: headless transcription panicked: {message}");
             1
         }
@@ -93,9 +89,6 @@ pub fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
                     width = width
                 );
             }
-        }
-        if args.transcribe_file.is_none() {
-            return 0;
         }
     }
 
@@ -173,11 +166,7 @@ pub fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
         times_ms.push(t.elapsed().as_millis() as u64);
     }
     let best_ms = times_ms.iter().copied().min().unwrap_or(0);
-    let rtf = if best_ms > 0 {
-        audio_secs / (best_ms as f64 / 1000.0)
-    } else {
-        0.0
-    };
+    let rtf = real_time_factor(audio_secs, best_ms as f64 / 1000.0);
 
     if args.json {
         println!(
