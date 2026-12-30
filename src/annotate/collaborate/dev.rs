@@ -1,5 +1,5 @@
-//! Plays a scripted user in debug builds, so a walkthrough can run end to end without a
-//! microphone or a mouse. `BESPOKE_DEV_WALKTHROUGH=<script.json>` presses Start on every
+//! Plays a scripted user in debug builds, so a Collaborate session can run end to end without a
+//! microphone or a mouse. `BESPOKE_DEV_COLLABORATE=<script.json>` presses Start on every
 //! invitation, allows every app an agent asks to use, and then plays each turn once its caption is up:
 //!
 //! ```json
@@ -43,7 +43,7 @@ struct Ink {
 }
 
 fn path() -> Option<PathBuf> {
-    std::env::var_os("BESPOKE_DEV_WALKTHROUGH").map(PathBuf::from)
+    std::env::var_os("BESPOKE_DEV_COLLABORATE").map(PathBuf::from)
 }
 
 pub fn scripted() -> bool {
@@ -58,7 +58,7 @@ pub fn microphone() -> Option<mpsc::Receiver<Vec<f32>>> {
     let turns = match script {
         Ok(turns) => turns,
         Err(error) => {
-            log::error!("BESPOKE_DEV_WALKTHROUGH: {error:#}");
+            log::error!("BESPOKE_DEV_COLLABORATE: {error:#}");
             return None;
         }
     };

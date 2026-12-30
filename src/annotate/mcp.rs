@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::annotate::walkthrough::{control, tools as walkthrough};
+use crate::annotate::collaborate::{control, tools as collaborate};
 use crate::app_handle::AppHandle;
 use crate::settings::{self, McpReach, get_settings};
 
@@ -398,7 +398,7 @@ impl Service {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let shown = match walkthrough::call(&name, &arguments, local).await {
+        let shown = match collaborate::call(&name, &arguments, local).await {
             Some(outcome) => Some(outcome),
             None => control::call(&name, &arguments, local).await,
         };
@@ -428,7 +428,7 @@ impl Service {
 
 fn all_tools(local: bool) -> Vec<Value> {
     let mut all = tools::list();
-    all.extend(walkthrough::list());
+    all.extend(collaborate::list());
     if local {
         all.extend(control::list());
     }
@@ -588,10 +588,10 @@ mod tests {
                 "get_frames",
                 "list_captures",
                 "get_manifest",
-                "start_walkthrough",
+                "start_collaboration",
                 "show",
                 "wait_for_user",
-                "end_walkthrough"
+                "end_collaboration"
             ]
         );
 
@@ -601,7 +601,7 @@ mod tests {
             early["result"]["content"][0]["text"]
                 .as_str()
                 .unwrap()
-                .contains("start_walkthrough")
+                .contains("start_collaboration")
         );
 
         let capture = call(

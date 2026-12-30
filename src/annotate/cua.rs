@@ -1,6 +1,6 @@
 //! Control Apps: an opt-in download of Cua Driver (https://github.com/trycua/cua), which reads,
-//! clicks and types in other apps in the background. A coding agent uses it during a walkthrough,
-//! through the tools in `walkthrough/control.rs`.
+//! clicks and types in other apps in the background. A coding agent uses it during a Collaborate
+//! session, through the tools in `collaborate/control.rs`.
 //!
 //! `VERSION` is pinned, because a new release could change what the driver sends or allows. To
 //! update it, change the version and both checksums, then run the ignored tests in
@@ -78,7 +78,7 @@ pub fn sync(app: &AppHandle) {
         };
         if !get_settings(&app).annotate_control_apps {
             *STATUS.lock() = Status::Off;
-            crate::annotate::walkthrough::control::stop();
+            crate::annotate::collaborate::control::stop();
             if let Err(error) = std::fs::remove_dir_all(&folder)
                 && error.kind() != std::io::ErrorKind::NotFound
             {

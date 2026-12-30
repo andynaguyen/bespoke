@@ -10,13 +10,13 @@ use gpui::{AnyWindowHandle, App, AsyncApp};
 thread_local! {
     static CAPTURE_OVERLAY: Cell<bool> = const { Cell::new(false) };
     static CAPTURE_CAPSULE: Cell<bool> = const { Cell::new(false) };
-    static CAPTURE_WALKTHROUGH: Cell<bool> = const { Cell::new(false) };
+    static CAPTURE_COLLABORATE: Cell<bool> = const { Cell::new(false) };
     static CAPTURE_SCREEN: Cell<bool> = const { Cell::new(false) };
 }
 
 fn target_window(cx: &App) -> Option<AnyWindowHandle> {
-    if CAPTURE_WALKTHROUGH.get() {
-        return crate::annotate::walkthrough::window_handle(cx);
+    if CAPTURE_COLLABORATE.get() {
+        return crate::annotate::collaborate::window_handle(cx);
     }
     if CAPTURE_CAPSULE.get() {
         return crate::annotate::capsule::window_handle(cx);
@@ -118,10 +118,10 @@ fn navigate(page: &str, cx: &mut App) {
         return;
     }
     CAPTURE_SCREEN.set(false);
-    CAPTURE_WALKTHROUGH.set(false);
-    if let Some(form) = page.strip_prefix("walkthrough:") {
-        CAPTURE_WALKTHROUGH.set(true);
-        crate::annotate::walkthrough::dev_preview(form, cx);
+    CAPTURE_COLLABORATE.set(false);
+    if let Some(form) = page.strip_prefix("collaborate:") {
+        CAPTURE_COLLABORATE.set(true);
+        crate::annotate::collaborate::dev_preview(form, cx);
         return;
     }
     if let Some(kind) = page.strip_prefix("capsule:") {

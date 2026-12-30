@@ -211,7 +211,7 @@ fn metered_microphone(channel: Option<u16>, listener: Option<&Listener>) -> Micr
 }
 
 /// A microphone that stays open and hands its 16 kHz samples to a listener as they arrive, for a
-/// walkthrough. Dropping it closes the device, on the thread that drops it.
+/// Collaborate session. Dropping it closes the device, on the thread that drops it.
 pub struct OpenMicrophone(Microphone);
 
 impl OpenMicrophone {

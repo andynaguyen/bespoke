@@ -59,8 +59,8 @@ pub fn run(wav: &Path) -> Result<TranscriptData> {
     }
 }
 
-/// Transcribes at most 28 seconds of 16 kHz samples, as `run` does a file. For a walkthrough,
-/// which transcribes each sentence as it ends.
+/// Transcribes at most 28 seconds of 16 kHz samples, as `run` does a file. For a Collaborate
+/// session, which transcribes each sentence as it ends.
 pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
     let Some(app) = AppHandle::try_global() else {
         return crate::apple_speech::transcribe(samples, &[]);

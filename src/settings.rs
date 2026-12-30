@@ -221,11 +221,11 @@ pub enum TourProgress {
     Done,
 }
 
-/// What a walkthrough's agent may do with an app.
+/// What a Collaborate session's agent may do with an app.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AppAccess {
-    /// The bar asks once per walkthrough, as it does for an app without a rule.
+    /// The bar asks once per session, as it does for an app without a rule.
     Ask,
     Always,
     Never,
@@ -476,9 +476,11 @@ pub struct AppSettings {
     pub overlay_style: OverlayStyle,
     pub annotate_mcp_reach: McpReach,
     pub annotate_prepare_videos: bool,
-    /// Lets agents on this Mac click and type during a walkthrough, with a downloaded driver.
+    /// Lets agents on this Mac click and type during a Collaborate session, with a
+    /// downloaded driver.
     pub annotate_control_apps: bool,
-    /// What a walkthrough's agent may do with each app. `walkthrough::control::rules` reads it.
+    /// What a Collaborate session's agent may do with each app.
+    /// `collaborate::control::rules` reads it.
     pub annotate_app_rules: Vec<AppRule>,
 }
 

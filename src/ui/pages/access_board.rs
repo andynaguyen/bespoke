@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, prelude::*, px};
 
-use crate::annotate::walkthrough::control;
+use crate::annotate::collaborate::control;
 use crate::i18n::t;
 use crate::settings::{AppAccess, AppRule, McpReach};
 use crate::ui::components::{RowDirection, Typography};
@@ -12,7 +12,7 @@ use super::rows::set;
 
 const SETTING: &str = "annotate_app_rules";
 
-/// Allowed Apps, on the MCP page: which apps a walkthrough's agent may use.
+/// Allowed Apps, on the MCP page: which apps a Collaborate session's agent may use.
 pub type AccessBoard = AppBoard<AppAccess>;
 
 impl Column for AppAccess {

@@ -1,5 +1,5 @@
 //! Joins what someone said with what they drew while saying it. Every time is in milliseconds
-//! on the walkthrough's clock, `SharedCaptureTelemetry::elapsed_ms`.
+//! on the session's clock, `SharedCaptureTelemetry::elapsed_ms`.
 
 use crate::annotate::model::WordTiming;
 

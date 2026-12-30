@@ -1,4 +1,4 @@
-//! Draws a walkthrough in two windows. The stage covers the display and lets every click
+//! Draws a Collaborate session in two windows. The stage covers the display and lets every click
 //! through: it shows the caption and the ring around the element it points at. The bar sits
 //! where Annotate's capsule does and holds the live transcript, Mute and End.
 
@@ -139,7 +139,7 @@ fn open_window<V: Render>(
         crate::ui::platform::prepare_overlay_window(window);
         view
     })
-    .inspect_err(|error| log::error!("Couldn't open the walkthrough's window: {error}"))
+    .inspect_err(|error| log::error!("Couldn't open the session's window: {error}"))
     .ok()
 }
 
@@ -155,7 +155,7 @@ fn float<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<CapsuleWin
     Some(window)
 }
 
-/// The display a walkthrough runs on, in global points.
+/// The display a session runs on, in global points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Display {
     frame: Rect,
@@ -166,7 +166,7 @@ struct Display {
 struct Bar {
     window: Option<CapsuleWindow>,
     snapshot: Snapshot,
-    /// Set once the walkthrough starts.
+    /// Set once the session starts.
     display: Option<Display>,
     ink: Option<MetalLaserOverlay>,
     card: Bounds<Pixels>,
@@ -271,7 +271,7 @@ impl Bar {
         cx.notify();
     }
 
-    /// Starts the walkthrough on the display the bar is on, and opens the ink over it.
+    /// Starts the session on the display the bar is on, and opens the ink over it.
     fn accept(&mut self, cx: &mut Context<Self>) {
         let Some([x, y, w, h]) = self.window.as_ref().and_then(CapsuleWindow::frame) else {
             return;
@@ -301,14 +301,14 @@ impl Bar {
                 }
                 self.ink = Some(ink);
             }
-            Err(error) => annotate_log(format!("Walkthrough has no ink: {error}")),
+            Err(error) => annotate_log(format!("Collaborate has no ink: {error}")),
         }
         cx.notify();
     }
 
     fn invitation(&self, c: &Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let title = t_with(
-            "annotate.walkthrough.invitation",
+            "annotate.collaborate.invitation",
             &[
                 ("agent", &self.snapshot.agent),
                 ("title", &self.snapshot.title),
@@ -326,14 +326,14 @@ impl Bar {
                 }))
                 .into_any_element(),
             capsule::divider(c).into_any_element(),
-            capsule::chip("walkthrough-decline", ChipKind::Plain, c)
+            capsule::chip("collaborate-decline", ChipKind::Plain, c)
                 .on_click(|_, _, _| super::end(Ending::Declined))
-                .child(t("annotate.walkthrough.notNow"))
+                .child(t("annotate.collaborate.notNow"))
                 .into_any_element(),
-            capsule::chip("walkthrough-start", ChipKind::Primary, c)
+            capsule::chip("collaborate-start", ChipKind::Primary, c)
                 .on_click(cx.listener(|this, _, _, cx| this.accept(cx)))
                 .child(icon("mic").size(px(13.)))
-                .child(t("annotate.walkthrough.start"))
+                .child(t("annotate.collaborate.start"))
                 .into_any_element(),
         ]
     }
@@ -341,7 +341,7 @@ impl Bar {
     /// Asks whether the agent may use an app. End stays, so a no to everything is one click.
     fn question(&self, question: &Question, c: &Colors) -> Vec<AnyElement> {
         let text = t_with(
-            "annotate.walkthrough.mayControl",
+            "annotate.collaborate.mayControl",
             &[
                 ("agent", &shorten(&self.snapshot.agent, AGENT_CHARS)),
                 ("app", &shorten(&question.app, APP_CHARS)),
@@ -360,30 +360,30 @@ impl Bar {
                 .into_any_element(),
             capsule::divider(c).into_any_element(),
             answer(
-                "walkthrough-refuse",
+                "collaborate-refuse",
                 ChipKind::Plain,
-                "annotate.walkthrough.dontAllow",
+                "annotate.collaborate.dontAllow",
                 Decision::DontAllow,
             ),
         ];
         if question.can_save {
             row.push(answer(
-                "walkthrough-always",
+                "collaborate-always",
                 ChipKind::Plain,
-                "annotate.walkthrough.alwaysAllow",
+                "annotate.collaborate.alwaysAllow",
                 Decision::AlwaysAllow,
             ));
         }
         row.push(answer(
-            "walkthrough-allow",
+            "collaborate-allow",
             ChipKind::Primary,
-            "annotate.walkthrough.allow",
+            "annotate.collaborate.allow",
             Decision::Allow,
         ));
         row.push(
-            capsule::chip("walkthrough-end", ChipKind::Plain, c)
+            capsule::chip("collaborate-end", ChipKind::Plain, c)
                 .on_click(|_, _, _| super::end(Ending::User))
-                .child(t("annotate.walkthrough.end"))
+                .child(t("annotate.collaborate.end"))
                 .into_any_element(),
         );
         row
@@ -406,18 +406,18 @@ impl Bar {
                 )
                 .into_any_element(),
             capsule::divider(c).into_any_element(),
-            capsule::chip("walkthrough-mute", ChipKind::Plain, c)
+            capsule::chip("collaborate-mute", ChipKind::Plain, c)
                 .on_click(move |_, _, _| HUB.mute(!muted))
                 .child(icon(if muted { "mic" } else { "pause" }).size(px(13.)))
                 .child(t(if muted {
-                    "annotate.walkthrough.unmute"
+                    "annotate.collaborate.unmute"
                 } else {
-                    "annotate.walkthrough.mute"
+                    "annotate.collaborate.mute"
                 }))
                 .into_any_element(),
-            capsule::chip("walkthrough-end", ChipKind::Plain, c)
+            capsule::chip("collaborate-end", ChipKind::Plain, c)
                 .on_click(|_, _, _| super::end(Ending::User))
-                .child(t("annotate.walkthrough.end"))
+                .child(t("annotate.collaborate.end"))
                 .into_any_element(),
         ]
     }
@@ -448,7 +448,7 @@ fn always(snapshot: &Snapshot) -> Option<SharedString> {
     if apps.len() > 2 {
         names.push_str(&format!(" +{}", apps.len() - 2));
     }
-    Some(t_with("annotate.walkthrough.canUse", &[("apps", &names)]))
+    Some(t_with("annotate.collaborate.canUse", &[("apps", &names)]))
 }
 
 /// The bar's line of text, and whether to show it at full strength: the user's own words, and
@@ -460,28 +460,28 @@ fn line(snapshot: &Snapshot, lingering: bool, using: bool) -> (SharedString, boo
     }
     if using && let Some((app, _)) = &snapshot.using {
         return (
-            t_with("annotate.walkthrough.using", &[agent, ("app", app)]),
+            t_with("annotate.collaborate.using", &[agent, ("app", app)]),
             true,
         );
     }
     let status = if snapshot.trouble.is_some() {
-        t("annotate.walkthrough.cannotHear")
+        t("annotate.collaborate.cannotHear")
     } else if snapshot.muted {
-        t_with("annotate.walkthrough.muted", &[agent])
+        t_with("annotate.collaborate.muted", &[agent])
     } else if !snapshot.ready {
-        t("annotate.walkthrough.opening")
+        t("annotate.collaborate.opening")
     } else if snapshot.speaking {
-        t("annotate.walkthrough.hearing")
+        t("annotate.collaborate.hearing")
     } else if snapshot.unread > 0 {
         t_count(
-            "annotate.walkthrough.unread",
+            "annotate.collaborate.unread",
             snapshot.unread as i64,
             &[agent],
         )
     } else if snapshot.agent_listens {
-        t("annotate.walkthrough.listening")
+        t("annotate.collaborate.listening")
     } else {
-        t_with("annotate.walkthrough.working", &[agent])
+        t_with("annotate.collaborate.working", &[agent])
     };
     (status, false)
 }
@@ -518,7 +518,7 @@ impl Render for Bar {
             .when(self.at_top, |el| el.items_start())
             .when(!self.at_top, |el| el.items_end())
             .child(
-                capsule::surface("walkthrough-bar", px(capsule::RADIUS), &c)
+                capsule::surface("collaborate-bar", px(capsule::RADIUS), &c)
                     .h(px(capsule::HEIGHT))
                     .items_center()
                     .px(px(capsule::INSET - 1.))
@@ -718,7 +718,7 @@ impl Render for Stage {
         let measured = cx.entity().downgrade();
         let fade = |el: gpui::Div, id: &str| {
             el.with_animation(
-                SharedString::from(format!("walkthrough-{id}-{}", caption.number)),
+                SharedString::from(format!("collaborate-{id}-{}", caption.number)),
                 Animation::new(Duration::from_millis(200)),
                 |el, t| el.opacity(t),
             )
@@ -733,7 +733,7 @@ impl Render for Stage {
             .border_1()
             .border_color(c.rim)
             .child(glass_with(
-                "walkthrough-caption",
+                "collaborate-caption",
                 GlassSpec {
                     style: GlassStyle::Regular,
                     radius: px(CARD_RADIUS),

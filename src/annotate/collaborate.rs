@@ -1,6 +1,6 @@
-//! A walkthrough: a coding agent shows someone the feature it built, one caption at a time, and
+//! Collaborate: a coding agent shows someone the feature it built, one caption at a time, and
 //! they answer by talking and drawing on the screen. The agent drives it through the MCP tools
-//! in `walkthrough/tools.rs`. Bespoke shows its words beside the element it names, and listens
+//! in `collaborate/tools.rs`. Bespoke shows its words beside the element it names, and listens
 //! the whole time, so nobody holds a key or presses send.
 //!
 //! - `ears.rs` cuts the microphone into sentences and transcribes them.
@@ -44,7 +44,7 @@ pub use self::view::{dev_preview, window_handle};
 
 /// How long an invitation stays up after the agent stops asking.
 const INVITATION: Duration = Duration::from_secs(120);
-/// How long a walkthrough stays open without a call from its agent.
+/// How long a session stays open without a call from its agent.
 const ABANDONED: Duration = Duration::from_secs(15 * 60);
 const TICK: Duration = Duration::from_millis(40);
 
@@ -74,7 +74,7 @@ pub struct Caption {
     /// Like `2 of 5`.
     pub step: Option<String>,
     pub text: String,
-    /// When it went up, on the walkthrough's clock.
+    /// When it went up, on the session's clock.
     at: u64,
     /// Where the element it points at shows, in global points. `None` without one, and while
     /// it's scrolled out of view.
@@ -118,7 +118,7 @@ pub struct Question {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     DontAllow,
-    /// Until the walkthrough ends.
+    /// Until the session ends.
     Allow,
     AlwaysAllow,
 }
@@ -130,14 +130,14 @@ enum Permit {
     Refused,
     /// They haven't answered yet.
     Waiting,
-    /// The walkthrough ended first.
+    /// The session ended first.
     Over,
 }
 
 #[derive(Default)]
 struct State {
     phase: Phase,
-    /// Counts walkthroughs, so a thread from an earlier one can tell it's over.
+    /// Counts sessions, so a thread from an earlier one can tell it's over.
     session: u64,
     ending: Option<Ending>,
     title: String,
@@ -145,7 +145,7 @@ struct State {
     app: Option<String>,
     /// The apps the user always allows, as the bar listed them when they pressed Start.
     always: Vec<AppRule>,
-    /// The apps they allowed in this walkthrough, by pid, with their bundle IDs.
+    /// The apps they allowed in this session, by pid, with their bundle IDs.
     allowed: HashMap<i32, Option<String>>,
     refused: HashSet<i32>,
     /// The app the bar asks about.
@@ -270,7 +270,7 @@ struct Hub {
 
 static HUB: LazyLock<Hub> = LazyLock::new(Hub::new);
 
-/// Whether Annotate may record. It can't during a walkthrough, because both use the same ink. An
+/// Whether Annotate may record. It can't during a session, because both use the same ink. An
 /// invitation nobody has answered goes away.
 pub fn make_way() -> bool {
     let phase = HUB.lock().phase;
@@ -298,8 +298,8 @@ impl Hub {
         self.revision.send_modify(|revision| *revision += 1);
     }
 
-    /// Changes the state of walkthrough `session` and wakes everyone who follows it. Does
-    /// nothing once that walkthrough is over.
+    /// Changes the state of `session` and wakes everyone who follows it. Does
+    /// nothing once it's over.
     fn update(&self, session: u64, change: impl FnOnce(&mut State)) -> bool {
         let mut state = self.lock();
         if state.session != session || state.phase != Phase::Live {
@@ -330,7 +330,7 @@ impl Hub {
                 return Ok(false);
             }
             return Err(format!(
-                "Another walkthrough is running: \"{}\", from {}. End it with end_walkthrough \
+                "Another Collaborate session is running: \"{}\", from {}. End it with end_collaboration \
                  if it's yours.",
                 state.title, state.agent
             ));
@@ -350,7 +350,7 @@ impl Hub {
         Ok(true)
     }
 
-    /// Starts the invited walkthrough's clock at `clock` and returns its session number.
+    /// Starts the invited session's clock at `clock` and returns its session number.
     fn begin(&self, clock: Instant) -> Option<u64> {
         let mut state = self.lock();
         if state.phase != Phase::Invited {
@@ -364,7 +364,7 @@ impl Hub {
         Some(session)
     }
 
-    /// Ends the walkthrough. Messages the agent hasn't read stay until the next invitation.
+    /// Ends the session. Messages the agent hasn't read stay until the next invitation.
     fn finish(&self, ending: Ending) -> bool {
         let mut state = self.lock();
         if state.phase == Phase::Idle {
@@ -409,7 +409,7 @@ impl Hub {
                 state.trouble = None;
             }
             Heard::Failed(why) => {
-                log::warn!("Walkthrough can't hear: {why}");
+                log::warn!("Collaborate can't hear: {why}");
                 state.trouble = Some(why);
             }
         });
@@ -481,7 +481,7 @@ impl Hub {
         Listening(self)
     }
 
-    /// Waits until the user has said or drawn something, the walkthrough ends, or `soon`
+    /// Waits until the user has said or drawn something, the session ends, or `soon`
     /// passes. When they're in the middle of a sentence it waits on, up to `late`.
     async fn next_messages(&self, soon: Instant, late: Instant) -> Vec<Message> {
         let mut revision = self.revision.subscribe();
@@ -524,7 +524,7 @@ impl Hub {
     }
 
     /// Asks on the bar whether the agent may use `wanted`, and waits for the answer until
-    /// `until`. An app they allowed stays allowed for the walkthrough.
+    /// `until`. An app they allowed stays allowed for the session.
     async fn permit(&self, session: u64, wanted: &Wanted, until: Instant) -> Permit {
         let mut revision = self.revision.subscribe();
         let asked = self.update(session, |state| {
@@ -588,7 +588,7 @@ impl Hub {
     fn decide(&self, decision: Decision) -> Option<AppRule> {
         let mut state = self.lock();
         let Wanted { pid, name, id } = state.asking.take()?;
-        log::info!("Walkthrough may use {name}: {decision:?}");
+        log::info!("Collaborate may use {name}: {decision:?}");
         if decision == Decision::DontAllow {
             state.refused.insert(pid);
         } else {
@@ -604,7 +604,7 @@ impl Hub {
         })
     }
 
-    /// Asks again before the agent uses the app `id`, in a live walkthrough too.
+    /// Asks again before the agent uses the app `id`, in a live session too.
     fn revoke(&self, id: &str) {
         let mut state = self.lock();
         state.always.retain(|app| app.id != id);
@@ -634,7 +634,7 @@ impl Hub {
         });
     }
 
-    /// Returns when walkthrough `session` is over.
+    /// Returns when `session` is over.
     async fn done(&self, session: u64) {
         let mut revision = self.revision.subscribe();
         loop {
@@ -710,7 +710,7 @@ fn is_running() -> bool {
     HUB.lock().phase == Phase::Live
 }
 
-/// Starts the invited walkthrough on the display `target`: the ink, the microphone, and the
+/// Starts the invited session on the display `target`: the ink, the microphone, and the
 /// thread that joins them.
 fn accept(target: TargetInfo) {
     let Some(telemetry) = capture::telemetry() else {
@@ -735,10 +735,10 @@ fn accept(target: TargetInfo) {
         Err(error) => HUB.hear(session, Heard::Failed(format!("{error:#}"))),
     }
     let watching = std::thread::Builder::new()
-        .name("walkthrough".into())
+        .name("collaborate".into())
         .spawn(move || watch_ink(session, &target));
     if let Err(error) = watching {
-        log::error!("Walkthrough couldn't watch the ink: {error}");
+        log::error!("Collaborate couldn't watch the ink: {error}");
     }
 }
 
@@ -785,7 +785,7 @@ fn end(ending: Ending) {
     if !HUB.finish(ending) {
         return;
     }
-    log::info!("Walkthrough over: {ending:?}");
+    log::info!("Collaborate over: {ending:?}");
     if was_running && let Some(telemetry) = capture::telemetry() {
         telemetry.finish_session();
     }
@@ -818,10 +818,10 @@ fn follow(session: u64, number: usize, node: ax::Node, app: Option<String>, quer
         }
     };
     if let Err(error) = std::thread::Builder::new()
-        .name("walkthrough-follow".into())
+        .name("collaborate-follow".into())
         .spawn(run)
     {
-        log::warn!("Walkthrough can't follow the element: {error}");
+        log::warn!("Collaborate can't follow the element: {error}");
     }
 }
 
@@ -977,7 +977,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_app_needs_a_yes_each_walkthrough() {
+    async fn an_app_needs_a_yes_each_session() {
         let (hub, session) = live();
         let (safari, notes) = (wanted(7, "com.apple.Safari"), wanted(8, "com.apple.Notes"));
         let now = Instant::now;

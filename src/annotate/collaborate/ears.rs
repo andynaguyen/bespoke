@@ -1,4 +1,4 @@
-//! Listens for a whole walkthrough: cuts the microphone's audio into sentences at pauses and
+//! Listens for a whole session: cuts the microphone's audio into sentences at pauses and
 //! transcribes each one, with a rough transcript every 0.6 seconds while someone speaks.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,7 +59,7 @@ pub enum Source {
     Script(mpsc::Receiver<Vec<f32>>),
 }
 
-/// The open ears of one walkthrough. Dropping it closes the microphone.
+/// The open ears of one session. Dropping it closes the microphone.
 pub struct Ears {
     muted: Arc<AtomicBool>,
     stopped: Arc<AtomicBool>,
@@ -86,14 +86,14 @@ impl Ears {
         let (jobs, queue) = mpsc::channel();
         let answer = Arc::clone(&hear);
         std::thread::Builder::new()
-            .name("walkthrough-transcribe".into())
+            .name("collaborate-transcribe".into())
             .spawn(move || {
                 let _model = transcribe::hold_model();
                 transcribe_all(&queue, clock, |event| answer(event), transcribe::sentence);
             })?;
         let (muted, stopped) = (Arc::clone(&ears.muted), Arc::clone(&ears.stopped));
         std::thread::Builder::new()
-            .name("walkthrough-ears".into())
+            .name("collaborate-ears".into())
             .spawn(move || {
                 let listener = Listener {
                     muted,
@@ -103,7 +103,7 @@ impl Ears {
                     hear: Arc::clone(&hear),
                 };
                 if let Err(error) = listener.run(source) {
-                    annotate_log(format!("Walkthrough stopped listening: {error:#}"));
+                    annotate_log(format!("Collaborate stopped listening: {error:#}"));
                     hear(Heard::Failed(format!("{error:#}")));
                 }
             })?;
@@ -380,7 +380,7 @@ fn transcribe_all(
                 match transcribe(&sentence.samples[..end]) {
                     Ok(transcript) => (end, transcript),
                     Err(error) => {
-                        annotate_log(format!("Walkthrough couldn't transcribe: {error:#}"));
+                        annotate_log(format!("Collaborate couldn't transcribe: {error:#}"));
                         if last {
                             hear(Heard::Nothing);
                         }
@@ -406,7 +406,7 @@ fn transcribe_all(
         }
         let t1 = t0 + (sentence.voiced_end / SAMPLES_PER_MS) as u64;
         log::info!(
-            "Walkthrough heard {} characters, {} ms after the last word ({} ms transcribing)",
+            "Collaborate heard {} characters, {} ms after the last word ({} ms transcribing)",
             text.len(),
             (clock.elapsed().as_millis() as u64).saturating_sub(t1),
             (clock.elapsed() - started).as_millis()

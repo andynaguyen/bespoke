@@ -1,5 +1,5 @@
-//! Lets the agent of a walkthrough use the apps it shows, with Control Apps on
-//! (`annotate/cua.rs`). The driver runs only while the walkthrough does, and these limits hold
+//! Lets the agent of a Collaborate session use the apps it shows, with Control Apps on
+//! (`annotate/cua.rs`). The driver runs only while the session does, and these limits hold
 //! for every call:
 //!
 //! - The user allows each app on the bar first, unless Allowed Apps on the MCP page has a rule for
@@ -48,7 +48,7 @@ fn running() -> &'static Mutex<Option<Running>> {
     RUNNING.get_or_init(Mutex::default)
 }
 
-/// Stops the driver. A call in progress returns when the walkthrough ends, so this can wait for
+/// Stops the driver. A call in progress returns when the session ends, so this can wait for
 /// it.
 pub fn stop() {
     crate::runtime::spawn(async {
@@ -90,7 +90,7 @@ const TOOLS: [Tool; 6] = [
         name: READ,
         title: "Read app",
         driver: "get_window_state",
-        description: "Look at an app's front window during a walkthrough: its elements, numbered, and a picture. The user allows each app first. Call it before you click or type, and again after, to see what changed.",
+        description: "Look at an app's front window during a Collaborate session: its elements, numbered, and a picture. The user allows each app first. Call it before you click or type, and again after, to see what changed.",
         arguments: || {
             vec![(
                 "query",
@@ -104,7 +104,7 @@ const TOOLS: [Tool; 6] = [
         name: "click",
         title: "Click",
         driver: "click",
-        description: "Click in an app during a walkthrough, without moving the user's pointer. Pass `element`, or `x` and `y`. If the user spoke first, it returns what they said and doesn't click.",
+        description: "Click in an app during a Collaborate session, without moving the user's pointer. Pass `element`, or `x` and `y`. If the user spoke first, it returns what they said and doesn't click.",
         arguments: || {
             vec![
                 ("element", "element_token", element(), false),
@@ -129,7 +129,7 @@ const TOOLS: [Tool; 6] = [
         name: "type_text",
         title: "Type text",
         driver: "type_text",
-        description: "Type into an app during a walkthrough, at `element` or in the field that has focus. If the user spoke first, it returns what they said and doesn't type.",
+        description: "Type into an app during a Collaborate session, at `element` or in the field that has focus. If the user spoke first, it returns what they said and doesn't type.",
         arguments: || {
             vec![
                 ("text", "text", json!({"type": "string"}), true),
@@ -141,7 +141,7 @@ const TOOLS: [Tool; 6] = [
         name: "set_value",
         title: "Set value",
         driver: "set_value",
-        description: "Replace what a field holds, or choose an option of a menu by its title, in an app during a walkthrough.",
+        description: "Replace what a field holds, or choose an option of a menu by its title, in an app during a Collaborate session.",
         arguments: || {
             vec![
                 ("element", "element_token", element(), true),
@@ -153,7 +153,7 @@ const TOOLS: [Tool; 6] = [
         name: "press_key",
         title: "Press key",
         driver: "press_key",
-        description: "Press a key or a shortcut in an app during a walkthrough.",
+        description: "Press a key or a shortcut in an app during a Collaborate session.",
         arguments: || {
             vec![
                 (
@@ -170,7 +170,7 @@ const TOOLS: [Tool; 6] = [
         name: "scroll",
         title: "Scroll",
         driver: "scroll",
-        description: "Scroll in an app during a walkthrough, at `element` or at `x` and `y`.",
+        description: "Scroll in an app during a Collaborate session, at `element` or at `x` and `y`.",
         arguments: || {
             vec![
                 (
@@ -430,7 +430,7 @@ pub fn put(rules: &mut Vec<AppRule>, rule: AppRule) {
     rules.sort_by_key(|rule| rule.name.to_lowercase());
 }
 
-/// Saves `rule`. A live walkthrough follows it, except that an app the user now always allows
+/// Saves `rule`. A live session follows it, except that an app the user now always allows
 /// skips the question only from the next one, whose invitation lists it.
 pub fn set_rule(app: &AppHandle, rule: AppRule) {
     let (id, access) = (rule.id.clone(), rule.access);
@@ -453,7 +453,7 @@ pub fn decide(decision: Decision) {
     }
 }
 
-/// Drops the app's rule, so the bar asks about it again, in a live walkthrough too.
+/// Drops the app's rule, so the bar asks about it again, in a live session too.
 pub fn remove(app: &AppHandle, id: &str) {
     settings::update(app, |settings| {
         settings.annotate_app_rules.retain(|rule| rule.id != id);
@@ -534,7 +534,7 @@ impl Running {
         };
         arguments.insert("pid".into(), pid.into());
         arguments.insert("window_id".into(), window.id.into());
-        arguments.insert("session".into(), "walkthrough".into());
+        arguments.insert("session".into(), "collaborate".into());
         let mut answer = self
             .driver
             .call(tool.driver, Value::Object(arguments.clone()))

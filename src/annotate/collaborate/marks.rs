@@ -1,4 +1,4 @@
-//! Turns the ink of a walkthrough into marks the agent can read: the shape, the element under
+//! Turns the ink of a session into marks the agent can read: the shape, the element under
 //! it, and a picture of the screen around it.
 
 use std::sync::PoisonError;
@@ -178,7 +178,7 @@ fn picture(
         per_point,
     );
     encode_png(&cut(&frame, crop))
-        .inspect_err(|error| log::warn!("Walkthrough couldn't write a picture: {error:#}"))
+        .inspect_err(|error| log::warn!("Collaborate couldn't write a picture: {error:#}"))
         .ok()
 }
 

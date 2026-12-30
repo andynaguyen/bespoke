@@ -999,8 +999,8 @@
       "marks_one": "{{count}} mark",
       "marks_other": "{{count}} marks"
     },
-    "walkthrough": {
-      "invitation": "{{agent}} wants to show you: {{title}}",
+    "collaborate": {
+      "invitation": "{{agent}} wants to collaborate on: {{title}}",
       "notNow": "Not Now",
       "start": "Start",
       "mute": "Mute",
@@ -1088,21 +1088,21 @@
     },
     "control": {
       "title": "Control Apps",
-      "off": "Lets agents see, click and type in your apps during a walkthrough. Turning this on downloads Cua Driver, 17 MB, from GitHub. Bespoke runs it with its usage reporting off.",
+      "off": "Lets agents see, click and type in your apps during a Collaborate session. Turning this on downloads Cua Driver, 17 MB, from GitHub. Bespoke runs it with its usage reporting off.",
       "downloading": "Downloading Cua Driver, {{percent}}%",
-      "on": "Agents on this Mac can see, click and type in your apps during a walkthrough. Bespoke asks first, unless you always allow the app, and they stop when you press End.",
-      "onLocal": "Agents on this Mac can see, click and type in your apps during a walkthrough. Bespoke asks first, unless you always allow the app, and they stop when you press End. A machine that connects through the SSH line can too.",
+      "on": "Agents on this Mac can see, click and type in your apps during a Collaborate session. Bespoke asks first, unless you always allow the app, and they stop when you press End.",
+      "onLocal": "Agents on this Mac can see, click and type in your apps during a Collaborate session. Bespoke asks first, unless you always allow the app, and they stop when you press End. A machine that connects through the SSH line can too.",
       "failed": "Cua Driver didn't install. Turn this off and on to try again. {{error}}"
     },
     "apps": {
       "title": "Allowed Apps",
-      "description": "Which apps agents can see, click and type in during a walkthrough. Drag an app, or click it. Apps with a lock can't be always allowed.",
-      "descriptionLocal": "Which apps agents can see, click and type in during a walkthrough. Drag an app, or click it. Apps with a lock can't be always allowed. These rules also cover a machine that connects through the SSH line.",
+      "description": "Which apps agents can see, click and type in during a Collaborate session. Drag an app, or click it. Apps with a lock can't be always allowed.",
+      "descriptionLocal": "Which apps agents can see, click and type in during a Collaborate session. Drag an app, or click it. Apps with a lock can't be always allowed. These rules also cover a machine that connects through the SSH line.",
       "default": "Every other app",
       "columns": {
         "ask": {
           "name": "Ask first",
-          "description": "The bar asks once per walkthrough."
+          "description": "The bar asks once per session."
         },
         "always": {
           "name": "Always allow",

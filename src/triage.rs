@@ -451,7 +451,7 @@ fn settings(app: &AppHandle) -> Vec<String> {
     use std::sync::Arc;
 
     let s = crate::settings::get_settings(app);
-    let app_rules = crate::annotate::walkthrough::control::rules(&s);
+    let app_rules = crate::annotate::collaborate::control::rules(&s);
     let apps_with = |access| {
         app_rules
             .iter()

@@ -1,4 +1,4 @@
-//! The MCP tools an agent runs a walkthrough with.
+//! The MCP tools an agent runs a Collaborate session with.
 
 use std::time::{Duration, Instant};
 
@@ -30,9 +30,9 @@ pub fn list() -> Vec<Value> {
     };
     vec![
         tool(
-            "start_walkthrough",
-            "Start walkthrough",
-            "Ask the user to let you walk them through something on their screen, like a feature you just built. They see your captions beside the interface and answer by talking and drawing. Open the app or page first, so it's in front. Waits for them to press Start.",
+            "start_collaboration",
+            "Start collaborating",
+            "Collaborate with the user on their screen: show them something, like a feature you just built, while they talk back. Use it when they ask to collaborate, or to be walked through something, with Bespoke. They see your captions beside the interface and answer by talking and drawing. Open the app or page first, so it's in front. Waits for them to press Start.",
             json!({
                 "type": "object",
                 "properties": {
@@ -82,22 +82,22 @@ pub fn list() -> Vec<Value> {
             }),
         ),
         tool(
-            "end_walkthrough",
-            "End walkthrough",
+            "end_collaboration",
+            "End collaboration",
             "Take the captions down and stop listening. Call it when you're done, so the user's microphone closes.",
             json!({"type": "object", "properties": {}}),
         ),
     ]
 }
 
-/// Runs a walkthrough tool, or returns `None` when `name` isn't one.
+/// Runs a Collaborate tool, or returns `None` when `name` isn't one.
 /// `local` is whether the agent connected from this Mac.
 pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<Vec<Value>>> {
     Some(match name {
-        "start_walkthrough" => start(arguments, local).await,
+        "start_collaboration" => start(arguments, local).await,
         "show" => show(arguments).await,
         "wait_for_user" => wait_for_user(arguments).await,
-        "end_walkthrough" => end(),
+        "end_collaboration" => end(),
         _ => return None,
     })
 }
@@ -109,7 +109,7 @@ async fn start(arguments: &Value, local: bool) -> Result<Vec<Value>> {
     match HUB.answer(Instant::now() + LONGEST).await {
         Phase::Live => Ok(vec![text(started())]),
         Phase::Invited => Ok(vec![text(
-            "They haven't answered yet. The invitation is still up. Call start_walkthrough \
+            "They haven't answered yet. The invitation is still up. Call start_collaboration \
              again with the same title to keep waiting."
                 .into(),
         )]),
@@ -224,14 +224,14 @@ fn end() -> Result<Vec<Value>> {
     }
     super::end(Ending::Agent);
     let mut content = vec![text(
-        "The walkthrough is over and the microphone is closed.".into(),
+        "The Collaborate session is over and the microphone is closed.".into(),
     )];
     let unread: Vec<Message> = HUB.lock().messages.drain(..).collect();
     content.extend(unread.iter().flat_map(report));
     Ok(content)
 }
 
-/// What the user says within `wait`, with a note when they ended the walkthrough.
+/// What the user says within `wait`, with a note when they ended the session.
 async fn answer(wait: Duration) -> Vec<Value> {
     let now = Instant::now();
     // Someone in the middle of a sentence gets to finish it, unless the caller didn't wait.
@@ -249,15 +249,15 @@ async fn answer(wait: Duration) -> Vec<Value> {
     content
 }
 
-/// The answer to a call that needs a live walkthrough when there is none. Ending is the user's
+/// The answer to a call that needs a live session when there is none. Ending is the user's
 /// choice, so it isn't an error. Calling before starting is.
 pub(super) fn over() -> Result<Vec<Value>> {
     let mut state = HUB.lock();
     let Some(why) = state.ending else {
         if state.phase == Phase::Invited {
-            bail!("They haven't pressed Start yet. Call start_walkthrough again to wait for it.");
+            bail!("They haven't pressed Start yet. Call start_collaboration again to wait for it.");
         }
-        bail!("No walkthrough is running. Call start_walkthrough first.");
+        bail!("No Collaborate session is running. Call start_collaboration first.");
     };
     let unread: Vec<Message> = state.messages.drain(..).collect();
     drop(state);
@@ -269,12 +269,12 @@ pub(super) fn over() -> Result<Vec<Value>> {
 fn ending(ending: Option<Ending>) -> &'static str {
     match ending {
         Some(Ending::User) => {
-            "They ended the walkthrough. Stop showing captions, and do what they asked for in it."
+            "They ended the Collaborate session. Stop showing captions, and do what they asked for in it."
         }
-        Some(Ending::Declined) => "They pressed Not Now, so no walkthrough is running.",
-        Some(Ending::Agent) => "You ended the walkthrough.",
+        Some(Ending::Declined) => "They pressed Not Now, so no Collaborate session is running.",
+        Some(Ending::Agent) => "You ended the Collaborate session.",
         Some(Ending::Timeout) | None => {
-            "The walkthrough closed after going unused. Call start_walkthrough to begin again."
+            "The Collaborate session closed after going unused. Call start_collaboration to begin again."
         }
     }
 }
