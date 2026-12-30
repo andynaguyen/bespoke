@@ -1013,7 +1013,7 @@ fn read_settings(store: &Store) -> AppSettings {
         }
         None => {
             let mut settings = get_default_settings();
-            if !store.is_new() {
+            if !store.has_no_file() {
                 keep_history_if_its_limits_were_lost(&mut settings, &serde_json::Value::Null);
             }
             settings
@@ -1024,8 +1024,6 @@ fn read_settings(store: &Store) -> AppSettings {
     settings
 }
 
-/// The default limits would make the next dictation delete all but 5 history entries and their
-/// recordings, so history stays until the user picks a limit again.
 fn keep_history_if_its_limits_were_lost(settings: &mut AppSettings, stored: &serde_json::Value) {
     let period = settings.recording_retention_period;
     let lost = |key: &str, value| stored.get(key) != Some(&value);

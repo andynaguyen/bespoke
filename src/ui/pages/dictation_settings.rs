@@ -422,7 +422,7 @@ impl DictationSettings {
                                     let next = match event.keystroke.key.as_str() {
                                         "up" => current.saturating_add(1).min(1000),
                                         "down" => current.saturating_sub(1),
-                                        "escape" => limit_after_escape(current, stored),
+                                        "escape" => limit_that_deletes_nothing(current, stored),
                                         _ => return,
                                     };
                                     if event.keystroke.key != "escape" {
@@ -450,8 +450,6 @@ impl DictationSettings {
     }
 }
 
-/// Whether `event` ends an edit of the history limit. Saving a limit deletes the entries past it
-/// for good, so a number still being typed must not save.
 fn ends_edit(event: &InputEvent, window_active: bool) -> bool {
     match event {
         InputEvent::PressEnter { .. } => true,
@@ -461,14 +459,11 @@ fn ends_edit(event: &InputEvent, window_active: bool) -> bool {
     }
 }
 
-/// The history limit in `text`, or `stored` when it holds no number.
 fn typed_limit(text: &str, stored: usize) -> usize {
     text.trim().parse().unwrap_or(stored)
 }
 
-/// Escape closes Settings, which saves the field. The number may be half typed, so only a limit
-/// that deletes nothing stays.
-fn limit_after_escape(typed: usize, stored: usize) -> usize {
+fn limit_that_deletes_nothing(typed: usize, stored: usize) -> usize {
     typed.max(stored)
 }
 

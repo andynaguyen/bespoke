@@ -207,8 +207,8 @@ pub fn paste(
         }
     }
 
-    // A clipboard paste already left the text there, unless the user copied something since.
-    if settings.clipboard_handling == ClipboardHandling::CopyToClipboard && !clipboard_paste {
+    let already_on_clipboard = clipboard_paste;
+    if settings.clipboard_handling == ClipboardHandling::CopyToClipboard && !already_on_clipboard {
         write_text_to_clipboard(&app_handle, &text)?;
     }
 

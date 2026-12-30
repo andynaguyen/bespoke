@@ -234,11 +234,12 @@ fn used_entries(take: &Take, settings: &AppSettings) -> HashSet<EntryRef> {
                 build_match_key(&fix.written) == key
                     || build_match_key(split_s_ending(&fix.written).0) == key
             });
-            // An exact stem, so "its" doesn't count as the plural of IT.
             let spelled = !key.is_empty()
                 && tokens.windows(span).any(|run| {
                     let run = run.join(" ");
-                    build_match_key(&run) == key || split_s_ending(&run).0 == word
+                    let same_letters = build_match_key(&run) == key;
+                    let exact_stem = split_s_ending(&run).0 == word;
+                    same_letters || exact_stem
                 });
             (fixed || spelled).then_some(EntryRef::Word(i))
         });

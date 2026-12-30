@@ -317,8 +317,7 @@ struct StoreContents {
 enum StoreFile {
     Missing,
     Loaded,
-    /// Holds something this store lost, so the next write backs it up first.
-    Damaged,
+    NeedsBackup,
     Written,
 }
 
@@ -337,7 +336,7 @@ impl Store {
             Err(_) if missing => StoreFile::Missing,
             Err(e) => {
                 log::error!("Failed to load store {}: {}", path.display(), e);
-                StoreFile::Damaged
+                StoreFile::NeedsBackup
             }
         };
         let values = values.unwrap_or_default();
@@ -347,8 +346,7 @@ impl Store {
         }
     }
 
-    /// Whether there was no file to load.
-    pub fn is_new(&self) -> bool {
+    pub fn has_no_file(&self) -> bool {
         self.contents.lock().file == StoreFile::Missing
     }
 
@@ -356,7 +354,7 @@ impl Store {
     pub fn mark_damaged(&self) {
         let mut contents = self.contents.lock();
         if contents.file == StoreFile::Loaded {
-            contents.file = StoreFile::Damaged;
+            contents.file = StoreFile::NeedsBackup;
         }
     }
 
@@ -379,8 +377,8 @@ impl Store {
             .and_then(|bytes| {
                 let tmp = self.path.with_extension("json.tmp");
                 std::fs::write(&tmp, bytes)?;
-                if contents.file == StoreFile::Damaged {
-                    self.back_up()?;
+                if contents.file == StoreFile::NeedsBackup {
+                    self.hard_link_to_backup()?;
                 }
                 contents.file = StoreFile::Written;
                 std::fs::rename(&tmp, &self.path)?;
@@ -391,9 +389,7 @@ impl Store {
         }
     }
 
-    /// Hard links the file under a backup name. The store's own path never goes missing, so a
-    /// crash before the new file lands can't look like a first launch.
-    fn back_up(&self) -> Result<(), Error> {
+    fn hard_link_to_backup(&self) -> Result<(), Error> {
         let mut n = 1;
         loop {
             let backup = self.path.with_extension(format!("damaged-{n}.json"));
@@ -485,9 +481,9 @@ mod tests {
         let path = dir.path().join("settings_store.json");
         fs::write(&path, "damaged").unwrap();
 
-        Store::load(path.clone()).back_up().unwrap();
+        Store::load(path.clone()).hard_link_to_backup().unwrap();
 
-        assert!(!Store::load(path).is_new());
+        assert!(!Store::load(path).has_no_file());
         assert!(dir.path().join("settings_store.damaged-1.json").exists());
     }
 
@@ -512,7 +508,6 @@ mod tests {
         store.mark_damaged();
         store.set("settings", 1.into());
 
-        // Another thread parsed the old value before that write.
         store.mark_damaged();
         store.set("settings", 2.into());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);

@@ -179,8 +179,6 @@ pub fn apply_custom_words_to_timed(
         .collect()
 }
 
-/// Whether every word of a joined span spells part of `entry`. Without this check, "cloud a task"
-/// becomes "Claude task" and drops a word the user said.
 fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64) -> bool {
     let Some((last, head)) = parts.split_last().filter(|(_, head)| !head.is_empty()) else {
         return true;
@@ -193,7 +191,6 @@ fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64)
         find_best_match(key, std::slice::from_ref(entry), &keys, threshold).map(|m| m.1)
     };
 
-    // "a Karat" is close enough to match, but "Karat" is closer.
     let closer_without_a_word = (0..head.len()).any(|skip| {
         let rest = [&parts[..skip], &parts[skip + 1..]].concat().concat();
         score_of(&rest).is_some_and(|rest| rest <= score)
@@ -216,19 +213,15 @@ fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64)
     })
 }
 
-/// Whether the last word of a span stands for `tail`, the letters the words before it leave over.
-/// When those words match the entry on their own, this one is probably the next word of the
-/// sentence, so it must start with the same letter too.
 fn spells_tail(word: &str, tail: &str, head_matches_alone: bool, threshold: f64) -> bool {
     if word.is_empty() || tail.is_empty() {
         return false;
     }
-    // The second half accepts letter names, like "el" and "ex".
-    if word == tail || word.strip_prefix('e') == Some(tail) {
+    if word == tail || is_letter_name(word, tail) {
         return true;
     }
-    // Any short word is close to one leftover letter: "Kara to" isn't Karat.
-    if tail.len() == 1
+    let too_short_to_mishear = tail.len() == 1;
+    if too_short_to_mishear
         || FUNCTION_WORDS.contains(&word)
         || !supports_soundex(word)
         || !supports_soundex(tail)
@@ -248,8 +241,10 @@ fn spells_tail(word: &str, tail: &str, head_matches_alone: bool, threshold: f64)
     }
 }
 
-/// Words that sentences are built from. After the start of a name, one of these is the next word
-/// of the sentence: "get up" isn't GitHub.
+fn is_letter_name(word: &str, letter: &str) -> bool {
+    word.strip_prefix('e') == Some(letter)
+}
+
 const FUNCTION_WORDS: &[&str] = &[
     "a", "about", "after", "all", "am", "an", "and", "any", "are", "as", "at", "be", "been", "but",
     "by", "can", "did", "do", "does", "down", "for", "from", "get", "go", "got", "had", "has",
@@ -260,8 +255,7 @@ const FUNCTION_WORDS: &[&str] = &[
     "will", "with", "you", "your",
 ];
 
-/// Where `'s` is short for "is", "has" or "us". The rest aren't names in the possessive.
-const CONTRACTIONS: &[&str] = &[
+const CONTRACTION_STEMS: &[&str] = &[
     "he", "here", "how", "it", "let", "she", "that", "there", "what", "when", "where", "who", "why",
 ];
 
@@ -310,21 +304,20 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
             };
             let whole = find(ngram_words[n - 1]);
             let (stem, s_ending) = split_s_ending(ngram_words[n - 1]);
-            let possessive = s_ending.len() > 1
-                && !(n == 1 && CONTRACTIONS.contains(&build_match_key(stem).as_str()));
-            // An s without an apostrophe is a plural only when the whole word matched too, because
-            // "clouds" is a word of its own. The s of "is" and "bass" isn't a plural, and "codecs"
-            // is Codex, not Codexs.
-            let try_stem = possessive
-                || (s_ending.len() == 1
-                    && whole.is_some()
-                    && stem.len() > 1
-                    && !stem.ends_with(['s', 'S']));
-            let stemmed = try_stem.then(|| find(stem)).flatten().filter(|(entry, _)| {
-                possessive || !build_match_key(entry).ends_with(['s', 'x', 'z'])
-            });
+            let contraction = n == 1 && CONTRACTION_STEMS.contains(&build_match_key(stem).as_str());
+            let possessive = s_ending.len() > 1 && !contraction;
+            let maybe_plural = s_ending.len() == 1 && stem.len() > 1 && !stem.ends_with(['s', 'S']);
+            let takes_plural_s = |entry: &str| !build_match_key(entry).ends_with(['s', 'x', 'z']);
+            let stemmed = if possessive {
+                find(stem)
+            } else if maybe_plural && whole.is_some() {
+                find(stem).filter(|(entry, _)| takes_plural_s(entry))
+            } else {
+                None
+            };
+            let is_exact = |score: f64| score == 0.;
             let (found, ending) = match (whole, stemmed) {
-                (Some(whole), Some(stemmed)) if whole.1 == 0. || whole.1 < stemmed.1 => {
+                (Some(whole), Some(stemmed)) if is_exact(whole.1) || whole.1 < stemmed.1 => {
                     (Some(whole), "")
                 }
                 (_, Some(stemmed)) => (Some(stemmed), s_ending),
@@ -1226,7 +1219,6 @@ mod tests {
         assert_eq!(apply_custom_words_to_timed(&heard, &[], 0.5), heard);
     }
 
-    /// `(dictionary word, heard, written)`, corrected at the default threshold.
     fn assert_corrections(cases: &[(&str, &str, &str)]) {
         let threshold = crate::settings::get_default_settings().word_correction_threshold;
         let wrong: Vec<_> = cases
@@ -1297,13 +1289,11 @@ mod tests {
             ("ChargeBee", "the charge bee's API", "the ChargeBee's API"),
             ("ChargeBee", "Charge B's API", "ChargeBee's API"),
             ("ChargeBee", "both charge bees", "both ChargeBees"),
-            // The entry ends in s itself.
             ("Reuters", "a reuter's story", "a Reuters story"),
             ("Reuters", "Reuters' story", "Reuters' story"),
             ("McDonald's", "at mcdonalds", "at McDonald's"),
             ("McDonald's", "at McDonald’s", "at McDonald's"),
             ("Claude's", "cloud's answer", "Claude's answer"),
-            // The s is a misheard letter of the entry.
             ("Linux", "on linus", "on Linux"),
             ("Codex", "ask codecs", "ask Codex"),
             ("Supabase", "in supa bass", "in Supabase"),

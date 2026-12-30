@@ -232,15 +232,17 @@ impl AudioRecordingManager {
             open_microphone: Arc::new(Mutex::new(None)),
         };
 
-        // Without a microphone the app must still launch, or the user can't turn this off. Each
-        // dictation tries to open the stream again.
-        if matches!(mode, MicrophoneMode::AlwaysOn)
-            && let Err(e) = manager.start_microphone_stream()
-        {
-            error!("Failed to open the always-on microphone at launch: {e}");
+        if matches!(mode, MicrophoneMode::AlwaysOn) {
+            manager.try_opening_microphone_at_launch();
         }
 
         manager
+    }
+
+    fn try_opening_microphone_at_launch(&self) {
+        if let Err(e) = self.start_microphone_stream() {
+            error!("Failed to open the always-on microphone, so the next dictation will: {e}");
+        }
     }
 
     pub fn invalidate_device_cache(&self) {
@@ -431,8 +433,6 @@ impl AudioRecordingManager {
     }
 
     pub fn update_mode(&self, new_mode: MicrophoneMode) -> Result<(), anyhow::Error> {
-        // The setting is already saved, so the mode follows it even when the microphone fails to
-        // open. The next dictation tries again.
         let old_mode = std::mem::replace(&mut *self.mode.lock().unwrap(), new_mode.clone());
 
         match (old_mode, new_mode) {
