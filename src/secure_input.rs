@@ -2,7 +2,7 @@
 //! "Secure Keyboard Entry", a stuck `loginwindow`), CGEventTaps stop receiving
 //! KeyDown/KeyUp events while FlagsChanged still flows. The handy-keys
 //! implementation is tap-based, so keyed shortcuts (e.g. Option+Space) die
-//! silently while modifier-only shortcuts keep working. See issue #1578.
+//! silently while modifier-only shortcuts keep working. See cjpais/Handy#1578.
 
 use crate::app_handle::AppHandle;
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,16 @@ pub struct SecureInputStatus {
     pub recorder_blocked: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+impl SecureInputStatus {
+    /// Whether shortcuts work worse than usual, so the tray and the banner warn.
+    pub fn impacted(&self) -> bool {
+        self.recorder_blocked
+            || (self.sustained
+                && (!self.degraded_bindings.is_empty() || !self.uncovered_bindings.is_empty()))
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct KeyboardDiagnosticReport {
     pub secure_input_enabled: bool,
     pub culprit_pid: Option<i32>,
@@ -25,7 +34,6 @@ pub struct KeyboardDiagnosticReport {
     pub key_up: u32,
     pub flags_changed: u32,
     pub mouse: u32,
-    pub duration_ms: u32,
 }
 
 pub fn get_secure_input_status(app: AppHandle) -> SecureInputStatus {
@@ -59,14 +67,12 @@ pub fn reconcile_fallback(app: &AppHandle) {
 }
 
 pub fn init(app: &AppHandle) {
-    app.manage(imp::SecureInputState::new());
+    app.manage(imp::SecureInputState::default());
     imp::start_monitor(app);
 }
 
 pub fn tray_warning_active(app: &AppHandle) -> bool {
-    app.try_state::<imp::SecureInputState>()
-        .map(|s| s.warning_active())
-        .unwrap_or(false)
+    app.try_state::<imp::SecureInputState>().is_some() && imp::status(app).impacted()
 }
 
 mod imp {
@@ -100,51 +106,23 @@ mod imp {
     #[derive(Default)]
     struct FallbackState {
         registered: Vec<ShortcutBinding>,
-        covered: Vec<String>,
         degraded: Vec<String>,
         uncovered: Vec<String>,
     }
 
+    #[derive(Default)]
     pub struct SecureInputState {
-        enabled: AtomicBool,
         sustained: AtomicBool,
-        enabled_since: Mutex<Option<Instant>>,
         culprit: Mutex<Option<Culprit>>,
         fallback: Mutex<FallbackState>,
         fallback_operation: Mutex<()>,
         recorder_blocked: AtomicBool,
         cancel_requested: AtomicBool,
-        monitor_started: AtomicBool,
     }
 
     impl SecureInputState {
-        pub fn new() -> Self {
-            Self {
-                enabled: AtomicBool::new(false),
-                sustained: AtomicBool::new(false),
-                enabled_since: Mutex::new(None),
-                culprit: Mutex::new(None),
-                fallback: Mutex::new(FallbackState::default()),
-                fallback_operation: Mutex::new(()),
-                recorder_blocked: AtomicBool::new(false),
-                cancel_requested: AtomicBool::new(false),
-                monitor_started: AtomicBool::new(false),
-            }
-        }
-
         pub fn is_sustained(&self) -> bool {
             self.sustained.load(Ordering::SeqCst)
-        }
-
-        pub fn warning_active(&self) -> bool {
-            if self.recorder_blocked.load(Ordering::SeqCst) {
-                return true;
-            }
-            if !self.is_sustained() {
-                return false;
-            }
-            let fallback = self.fallback.lock().unwrap();
-            !fallback.degraded.is_empty() || !fallback.uncovered.is_empty()
         }
     }
 
@@ -202,36 +180,28 @@ mod imp {
         let state = app.state::<SecureInputState>();
         if !state.recorder_blocked.swap(true, Ordering::SeqCst) {
             warn!("SecureInput: shortcut recording attempt blocked — surfacing warning");
-            refresh_tray(app);
             emit_status(app);
         }
     }
 
     fn emit_status(app: &AppHandle) {
+        crate::tray::sync_tray(app);
         let payload = status(app);
         if let Err(e) = app.emit("secure-input-changed", &payload) {
             error!("Failed to emit secure-input-changed: {e}");
         }
     }
 
-    fn refresh_tray(app: &AppHandle) {
-        crate::tray::sync_tray(app);
-    }
-
     pub fn start_monitor(app: &AppHandle) {
-        let state = app.state::<SecureInputState>();
-        if state.monitor_started.swap(true, Ordering::SeqCst) {
-            return;
-        }
-
         let app = app.clone();
         std::thread::spawn(move || {
             info!("secure-input monitor started");
+            let mut enabled_since: Option<Instant> = None;
             loop {
                 std::thread::sleep(POLL_INTERVAL);
                 let state = app.state::<SecureInputState>();
                 let now_enabled = is_enabled();
-                let was_enabled = state.enabled.swap(now_enabled, Ordering::SeqCst);
+                let was_enabled = enabled_since.is_some();
 
                 if now_enabled && !was_enabled {
                     let culprit = lookup_culprit();
@@ -241,7 +211,7 @@ mod imp {
                         }
                         None => info!("SecureInput ENABLED (no visible holder)"),
                     }
-                    *state.enabled_since.lock().unwrap() = Some(Instant::now());
+                    enabled_since = Some(Instant::now());
                     *state.culprit.lock().unwrap() = culprit;
                 }
 
@@ -249,26 +219,21 @@ mod imp {
                     let was_blocked = state.recorder_blocked.swap(false, Ordering::SeqCst);
                     if was_enabled {
                         info!("SecureInput DISABLED");
-                        *state.enabled_since.lock().unwrap() = None;
+                        enabled_since = None;
                         *state.culprit.lock().unwrap() = None;
                     }
 
                     if state.sustained.swap(false, Ordering::SeqCst) {
                         reconcile_fallback(&app);
                     } else if was_enabled || was_blocked {
-                        refresh_tray(&app);
                         emit_status(&app);
                     }
                     continue;
                 }
 
                 if !state.sustained.load(Ordering::SeqCst) {
-                    let held_long_enough = state
-                        .enabled_since
-                        .lock()
-                        .unwrap()
-                        .map(|t| t.elapsed() >= SUSTAIN_THRESHOLD)
-                        .unwrap_or(false);
+                    let held_long_enough =
+                        enabled_since.is_some_and(|t| t.elapsed() >= SUSTAIN_THRESHOLD);
                     if held_long_enough {
                         warn!(
                             "SecureInput held for {}s — keyed shortcuts are blocked; activating fallback",
@@ -371,7 +336,8 @@ mod imp {
     }
 
     /// Carbon sends a release only to the registration that received the press.
-    /// Replacing a held push-to-talk registration loses its release. See #1999.
+    /// Replacing a held push-to-talk registration loses its release. See
+    /// cjpais/Handy#1999.
     pub fn reconcile_fallback(app: &AppHandle) {
         let state = app.state::<SecureInputState>();
         let _operation = state.fallback_operation.lock().unwrap();
@@ -393,13 +359,9 @@ mod imp {
         let mut wanted: Vec<(String, ShortcutBinding, bool)> = Vec::new();
         if eligible {
             for (id, binding) in &settings.bindings {
-                if id == "cancel" && !state.cancel_requested.load(Ordering::SeqCst) {
-                    continue;
-                }
-                if id == crate::annotate::CANCEL_BINDING {
-                    continue;
-                }
-                if id == "transcribe_with_post_process" && !settings.post_process_enabled {
+                let requested_cancel =
+                    id == "cancel" && state.cancel_requested.load(Ordering::SeqCst);
+                if !requested_cancel && !crate::shortcut::registers_with(id, &settings) {
                     continue;
                 }
 
@@ -440,53 +402,37 @@ mod imp {
         }
 
         for (id, shadow, degraded) in wanted {
-            if kept.iter().any(|k| same_shadow(k, &shadow)) {
-                debug!(
-                    "SecureInput fallback: '{}' still registered via Carbon as '{}', left untouched",
-                    id, shadow.current_binding
-                );
-                next.registered.push(shadow);
-                if degraded {
-                    push_once(&mut next.degraded, id);
-                } else {
-                    push_once(&mut next.covered, id);
-                }
-                continue;
-            }
-
-            match crate::shortcut::hotkey_impl::register_shortcut(app, shadow.clone()) {
-                Ok(()) => {
-                    info!(
-                        "SecureInput fallback: '{}' registered via Carbon as '{}'{}",
-                        id,
-                        shadow.current_binding,
-                        if degraded {
-                            " (widened to either side)"
-                        } else {
-                            ""
-                        }
-                    );
-                    next.registered.push(shadow);
-                    if degraded {
-                        push_once(&mut next.degraded, id);
-                    } else {
-                        push_once(&mut next.covered, id);
-                    }
-                }
-                Err(e) => {
+            if !kept.iter().any(|k| same_shadow(k, &shadow)) {
+                if let Err(e) = crate::shortcut::hotkey_impl::register_shortcut(app, shadow.clone())
+                {
                     warn!(
                         "SecureInput fallback: could not cover '{}' ('{}'): {}",
                         id, shadow.current_binding, e
                     );
                     push_once(&mut next.uncovered, id);
+                    continue;
                 }
+                info!(
+                    "SecureInput fallback: '{}' registered via Carbon as '{}'{}",
+                    id,
+                    shadow.current_binding,
+                    if degraded {
+                        " (widened to either side)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            next.registered.push(shadow);
+            if degraded {
+                push_once(&mut next.degraded, id);
             }
         }
 
         if eligible {
             info!(
-                "SecureInput fallback active: {} covered, {} degraded, {} uncovered, {} immune (user impact: {})",
-                next.covered.len(),
+                "SecureInput fallback active: {} registered, {} degraded, {} uncovered, {} immune (user impact: {})",
+                next.registered.len(),
                 next.degraded.len(),
                 next.uncovered.len(),
                 immune,
@@ -503,7 +449,6 @@ mod imp {
         *state.fallback.lock().unwrap() = next;
         drop(_operation);
 
-        refresh_tray(app);
         emit_status(app);
     }
 
@@ -567,7 +512,6 @@ mod imp {
                 key_up,
                 flags_changed,
                 mouse,
-                duration_ms: start.elapsed().as_millis() as u32,
             })
         })
         .await

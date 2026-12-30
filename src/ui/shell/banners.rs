@@ -126,16 +126,9 @@ impl SecureInputWarning {
         }
     }
 
-    fn impacted(&self) -> bool {
-        let status = &self.status;
-        (status.sustained
-            && (!status.degraded_bindings.is_empty() || !status.uncovered_bindings.is_empty()))
-            || status.recorder_blocked
-    }
-
     fn set_status(&mut self, status: SecureInputStatus, cx: &mut Context<Self>) {
         self.status = status;
-        if !self.impacted() {
+        if !self.status.impacted() {
             self.dismissed = false;
         }
         cx.notify();
@@ -164,7 +157,7 @@ impl SecureInputWarning {
 
 impl Render for SecureInputWarning {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.impacted() || self.dismissed {
+        if !self.status.impacted() || self.dismissed {
             return div().into_any_element();
         }
         let p = palette(cx);
