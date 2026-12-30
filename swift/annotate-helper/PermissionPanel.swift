@@ -1,9 +1,7 @@
-// print {"event":"docked"} and {"event":"dropped"}. A drop is only a hint: the grant is read from
-// a fresh `--check` process (CGPreflightScreenCaptureAccess caches its answer per process).
 // The flight, the Settings window tracking and the drop race are adapted from AskForPermission
 // (https://github.com/riko2chen/AskForPermission, MIT, Copyright (c) 2026 Riko), and the
 // macOS 27 pane names from PermissionFlow (https://github.com/jaywcjlove/PermissionFlow, MIT,
-// Copyright (c) 2026 小弟调调). See THIRD_PARTY in the README.
+// Copyright (c) 2026 小弟调调).
 
 import AppKit
 import ApplicationServices

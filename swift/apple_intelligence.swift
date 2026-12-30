@@ -10,15 +10,6 @@ private struct CleanedTranscript: Sendable {
 
 private typealias ResponsePointer = UnsafeMutablePointer<AppleLLMResponse>
 
-private func duplicateCString(_ text: String) -> UnsafeMutablePointer<CChar>? {
-    return text.withCString { basePointer in
-        guard let duplicated = strdup(basePointer) else {
-            return nil
-        }
-        return duplicated
-    }
-}
-
 private func truncatedText(_ text: String, limit: Int) -> String {
     guard limit > 0 else { return text }
     let words = text.split(
@@ -59,7 +50,7 @@ public func processTextWithSystemPrompt(
     responsePtr.initialize(to: AppleLLMResponse(response: nil, success: 0, error_message: nil))
 
     guard #available(macOS 26.0, *) else {
-        responsePtr.pointee.error_message = duplicateCString(
+        responsePtr.pointee.error_message = strdup(
             "Apple Intelligence requires macOS 26 or newer."
         )
         return responsePtr
@@ -67,7 +58,7 @@ public func processTextWithSystemPrompt(
 
     let model = SystemLanguageModel.default
     guard model.availability == .available else {
-        responsePtr.pointee.error_message = duplicateCString(
+        responsePtr.pointee.error_message = strdup(
             "Apple Intelligence is not currently available on this device."
         )
         return responsePtr
@@ -114,10 +105,10 @@ public func processTextWithSystemPrompt(
     semaphore.wait()
 
     if let response = box.response {
-        responsePtr.pointee.response = duplicateCString(response)
+        responsePtr.pointee.response = strdup(response)
         responsePtr.pointee.success = 1
     } else {
-        responsePtr.pointee.error_message = duplicateCString(box.error ?? "Unknown error")
+        responsePtr.pointee.error_message = strdup(box.error ?? "Unknown error")
     }
 
     return responsePtr
@@ -127,13 +118,7 @@ public func processTextWithSystemPrompt(
 public func freeAppleLLMResponse(_ response: UnsafeMutablePointer<AppleLLMResponse>?) {
     guard let response = response else { return }
 
-    if let responseStr = response.pointee.response {
-        free(UnsafeMutablePointer(mutating: responseStr))
-    }
-
-    if let errorStr = response.pointee.error_message {
-        free(UnsafeMutablePointer(mutating: errorStr))
-    }
-
+    free(response.pointee.response)
+    free(response.pointee.error_message)
     response.deallocate()
 }

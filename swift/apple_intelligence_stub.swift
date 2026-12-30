@@ -27,13 +27,7 @@ public func processTextWithSystemPrompt(
 public func freeAppleLLMResponse(_ response: UnsafeMutablePointer<AppleLLMResponse>?) {
     guard let response = response else { return }
     
-    if let responseStr = response.pointee.response {
-        free(UnsafeMutablePointer(mutating: responseStr))
-    }
-    
-    if let errorStr = response.pointee.error_message {
-        free(UnsafeMutablePointer(mutating: errorStr))
-    }
-    
+    free(response.pointee.response)
+    free(response.pointee.error_message)
     response.deallocate()
 }

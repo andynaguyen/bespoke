@@ -20,7 +20,6 @@ enum VideoExport {
 
     let video = AVAssetWriterInput(
       mediaType: .video, outputSettings: MarkedVideo.settings(width: width, height: height, fps: fps, reorderFrames: true))
-    video.expectsMediaDataInRealTime = false
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(
       assetWriterInput: video, sourcePixelBufferAttributes: MarkedVideo.bufferAttributes(width: width, height: height))
     writer.add(video)
@@ -69,7 +68,6 @@ enum VideoCopy {
     let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
     writer.shouldOptimizeForNetworkUse = true
     let video = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
-    video.expectsMediaDataInRealTime = false
     writer.add(video)
     let sound = try await Sound(narration: narration, writer: writer)
     guard reader.startReading() else { throw reader.error ?? HelperError("Could not read the marked video") }
@@ -250,7 +248,6 @@ private final class Sound {
       AVNumberOfChannelsKey: 1,
       AVEncoderBitRateKey: 96_000,
     ])
-    input.expectsMediaDataInRealTime = false
     writer.add(input)
     guard reader.startReading() else { throw reader.error ?? HelperError("Could not read the narration") }
   }
