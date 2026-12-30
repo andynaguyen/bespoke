@@ -169,14 +169,6 @@ impl AudioRecorder {
     }
 
     pub fn open(&mut self, device: Option<Device>) -> Result<(), Box<dyn std::error::Error>> {
-        if self.worker_handle.is_some() {
-            if !self.needs_reopen() {
-                return Ok(());
-            }
-            log::warn!("Capture stream failed; rebuilding microphone stream");
-            self.close();
-        }
-
         self.stream_error.store(false, Ordering::Relaxed);
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<Cmd>();
@@ -246,31 +238,7 @@ impl AudioRecorder {
 
                 let build_started = Instant::now();
                 let (stream, sample_consumer) = match config.sample_format() {
-                    cpal::SampleFormat::U8 => AudioRecorder::build_stream::<u8>(
-                        &thread_device,
-                        &config,
-                        channels,
-                        selected_channel,
-                        Arc::clone(&transport),
-                        Arc::clone(&stream_error),
-                    ),
-                    cpal::SampleFormat::I8 => AudioRecorder::build_stream::<i8>(
-                        &thread_device,
-                        &config,
-                        channels,
-                        selected_channel,
-                        Arc::clone(&transport),
-                        Arc::clone(&stream_error),
-                    ),
                     cpal::SampleFormat::I16 => AudioRecorder::build_stream::<i16>(
-                        &thread_device,
-                        &config,
-                        channels,
-                        selected_channel,
-                        Arc::clone(&transport),
-                        Arc::clone(&stream_error),
-                    ),
-                    cpal::SampleFormat::I32 => AudioRecorder::build_stream::<i32>(
                         &thread_device,
                         &config,
                         channels,
@@ -534,38 +502,16 @@ impl AudioRecorder {
         let default_config = device.default_input_config()?;
         let target_rate = default_config.sample_rate();
 
-        let supported_configs = match device.supported_input_configs() {
+        let mut supported_configs = match device.supported_input_configs() {
             Ok(configs) => configs,
             Err(e) => {
                 log::warn!("Could not enumerate input configs ({e}), using device default");
                 return Ok(default_config);
             }
         };
-        let mut best_config: Option<cpal::SupportedStreamConfigRange> = None;
-
-        for config_range in supported_configs {
-            if config_range.min_sample_rate() <= target_rate
-                && config_range.max_sample_rate() >= target_rate
-            {
-                match best_config {
-                    None => best_config = Some(config_range),
-                    Some(ref current) => {
-                        let score = |fmt: cpal::SampleFormat| match fmt {
-                            cpal::SampleFormat::F32 => 4,
-                            cpal::SampleFormat::I16 => 3,
-                            cpal::SampleFormat::I32 => 2,
-                            _ => 1,
-                        };
-
-                        if score(config_range.sample_format()) > score(current.sample_format()) {
-                            best_config = Some(config_range);
-                        }
-                    }
-                }
-            }
-        }
-
-        if let Some(config) = best_config {
+        if let Some(config) = supported_configs.find(|range| {
+            range.min_sample_rate() <= target_rate && range.max_sample_rate() >= target_rate
+        }) {
             return Ok(config.with_sample_rate(target_rate));
         }
 
@@ -686,7 +632,6 @@ struct CaptureProcessor {
     awaiting_first_captured_chunk: Option<Instant>,
     capture_ready_tx: Option<mpsc::Sender<()>>,
     total_dropped_samples: u64,
-    overrun_warning_logged: bool,
     recording_start: Arc<Mutex<Option<RecordingStart>>>,
 }
 
@@ -737,7 +682,6 @@ impl CaptureProcessor {
             awaiting_first_captured_chunk: None,
             capture_ready_tx: None,
             total_dropped_samples: 0,
-            overrun_warning_logged: false,
             recording_start: Arc::default(),
         }
     }
@@ -758,7 +702,6 @@ impl CaptureProcessor {
         self.awaiting_first_captured_chunk = Some(Instant::now());
         self.capture_ready_tx = Some(ready_tx);
         self.total_dropped_samples = 0;
-        self.overrun_warning_logged = false;
         self.vad_policy = policy;
         self.processed_samples.clear();
         self.visualizer.reset();
@@ -838,13 +781,12 @@ impl CaptureProcessor {
             return;
         }
 
-        self.total_dropped_samples = self.total_dropped_samples.saturating_add(samples);
-        if !self.overrun_warning_logged {
-            self.overrun_warning_logged = true;
+        if self.total_dropped_samples == 0 {
             log::warn!(
                 "Microphone capture ring dropped {samples} samples; continuing the active recording"
             );
         }
+        self.total_dropped_samples = self.total_dropped_samples.saturating_add(samples);
     }
 
     fn finish_recording(&mut self) -> Vec<f32> {

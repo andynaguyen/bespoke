@@ -5,7 +5,6 @@ const RESAMPLER_CHUNK_SIZE: usize = 1024;
 
 pub struct FrameResampler {
     resampler: Option<FftFixedIn<f32>>,
-    chunk_in: usize,
     in_buf: Vec<f32>,
     frame_samples: usize,
     pending: Vec<f32>,
@@ -20,17 +19,14 @@ impl FrameResampler {
         let frame_samples = ((out_hz as f64 * frame_dur.as_secs_f64()).round()) as usize;
         assert!(frame_samples > 0, "frame duration too short");
 
-        let chunk_in = RESAMPLER_CHUNK_SIZE;
-
         let resampler = (in_hz != out_hz).then(|| {
-            FftFixedIn::<f32>::new(in_hz, out_hz, chunk_in, 1, 1)
+            FftFixedIn::<f32>::new(in_hz, out_hz, RESAMPLER_CHUNK_SIZE, 1, 1)
                 .expect("Failed to create resampler")
         });
 
         Self {
             resampler,
-            chunk_in,
-            in_buf: Vec::with_capacity(chunk_in),
+            in_buf: Vec::with_capacity(RESAMPLER_CHUNK_SIZE),
             frame_samples,
             pending: Vec::with_capacity(frame_samples),
             in_hz,
@@ -53,12 +49,12 @@ impl FrameResampler {
         self.in_count += src.len();
 
         while !src.is_empty() {
-            let space = self.chunk_in - self.in_buf.len();
+            let space = RESAMPLER_CHUNK_SIZE - self.in_buf.len();
             let take = space.min(src.len());
             self.in_buf.extend_from_slice(&src[..take]);
             src = &src[take..];
 
-            if self.in_buf.len() == self.chunk_in {
+            if self.in_buf.len() == RESAMPLER_CHUNK_SIZE {
                 if let Ok(out) = self
                     .resampler
                     .as_mut()

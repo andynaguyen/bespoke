@@ -2,7 +2,7 @@ use crate::app_handle::AppHandle;
 use crate::audio_toolkit::audio::{
     AudioRecorder, CpalDeviceInfo, list_input_devices, list_output_devices,
 };
-use crate::managers::audio::{AudioRecordingManager, MicrophoneMode};
+use crate::managers::audio::AudioRecordingManager;
 use crate::settings;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -37,13 +37,7 @@ pub async fn update_microphone_mode(app: AppHandle, always_on: bool) -> Result<(
     settings::update(&app, |settings| settings.always_on_microphone = always_on);
 
     let rm = app.state::<Arc<AudioRecordingManager>>().inner().clone();
-    let new_mode = if always_on {
-        MicrophoneMode::AlwaysOn
-    } else {
-        MicrophoneMode::OnDemand
-    };
-
-    tokio::task::spawn_blocking(move || rm.update_mode(new_mode))
+    tokio::task::spawn_blocking(move || rm.update_always_on(always_on))
         .await
         .map_err(|e| format!("audio task join failed: {}", e))?
         .map_err(|e| format!("Failed to update microphone mode: {}", e))

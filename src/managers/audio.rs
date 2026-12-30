@@ -28,19 +28,8 @@ pub enum RecordingState {
     Stopping,
 }
 
-#[derive(Clone, Debug)]
-pub enum MicrophoneMode {
-    AlwaysOn,
-    OnDemand,
-}
-
-enum DesiredMicrophone {
-    Default,
-    Priority(Vec<String>),
-    Clamshell(String),
-}
-
-fn desired_microphone(settings: &AppSettings) -> DesiredMicrophone {
+/// The microphones to look for, best first. An empty list means the system default.
+fn desired_microphones(settings: &AppSettings) -> Vec<String> {
     if let Some(clamshell_microphone) = &settings.clamshell_microphone {
         let clamshell_started = Instant::now();
         let is_clamshell = clamshell::is_clamshell().unwrap_or(false);
@@ -50,14 +39,10 @@ fn desired_microphone(settings: &AppSettings) -> DesiredMicrophone {
             is_clamshell
         );
         if is_clamshell {
-            return DesiredMicrophone::Clamshell(clamshell_microphone.clone());
+            return vec![clamshell_microphone.clone()];
         }
     }
-    if settings.microphone_priority.is_empty() {
-        DesiredMicrophone::Default
-    } else {
-        DesiredMicrophone::Priority(settings.microphone_priority.clone())
-    }
+    settings.microphone_priority.clone()
 }
 
 /// The first microphone in `priority` whose name is in `connected`, or `None` when none of them
@@ -76,11 +61,11 @@ pub fn first_connected<'a, S: AsRef<str>>(
 /// clamshell microphone wins while the lid is closed. Annotate asks for it at the start of each
 /// recording, so Dictate and Annotate always use the same microphone.
 pub fn preferred_input_device(settings: &AppSettings) -> Option<(String, cpal::Device)> {
-    match desired_microphone(settings) {
-        DesiredMicrophone::Default => None,
-        DesiredMicrophone::Clamshell(name) => first_connected_device(&[name]),
-        DesiredMicrophone::Priority(list) => first_connected_device(&list),
+    let wanted = desired_microphones(settings);
+    if wanted.is_empty() {
+        return None;
     }
+    first_connected_device(&wanted)
 }
 
 /// The first microphone in `wanted` that is connected now.
@@ -94,75 +79,6 @@ fn first_connected_device(wanted: &[String]) -> Option<(String, cpal::Device)> {
         .into_iter()
         .find(|d| d.name == pick)
         .map(|d| (pick, d.device))
-}
-
-fn create_audio_recorder(
-    backend: VadBackend,
-    app_handle: &crate::app_handle::AppHandle,
-    selected_channel: Option<u16>,
-    stream_router: Arc<StreamRouter>,
-    frame_observer: Arc<dyn FrameObserver>,
-) -> Result<AudioRecorder, anyhow::Error> {
-    let detector: Box<dyn VoiceActivityDetector> = match backend {
-        VadBackend::Silero => {
-            let vad_path = app_handle
-                .path()
-                .resolve(
-                    "resources/models/silero_vad_v4.onnx",
-                    crate::app_handle::BaseDirectory::Resource,
-                )
-                .map_err(|e| anyhow::anyhow!("Failed to resolve VAD path: {e}"))?;
-            Box::new(
-                SileroVad::new(vad_path, SILERO_VAD_THRESHOLD)
-                    .map_err(|e| anyhow::anyhow!("Failed to create SileroVad: {e}"))?,
-            )
-        }
-        VadBackend::Earshot => Box::new(
-            EarshotVad::new(EARSHOT_VAD_THRESHOLD)
-                .map_err(|e| anyhow::anyhow!("Failed to create EarshotVad: {e}"))?,
-        ),
-    };
-
-    let frame_samples = detector.frame_samples();
-    let prefill_frames = frames_for_duration_ms(VAD_PREFILL_MS, frame_samples);
-    let offline_hangover_frames = frames_for_duration_ms(VAD_OFFLINE_HANGOVER_MS, frame_samples);
-    let streaming_hangover_frames =
-        frames_for_duration_ms(VAD_STREAMING_HANGOVER_MS, frame_samples);
-    let onset_frames = frames_for_duration_ms(VAD_ONSET_MS, frame_samples);
-    let smoothed_vad = SmoothedVad::new(
-        detector,
-        prefill_frames,
-        offline_hangover_frames,
-        onset_frames,
-    );
-
-    info!(
-        "Initialized {:?} VAD backend ({} samples/frame)",
-        backend, frame_samples
-    );
-
-    let recorder = AudioRecorder::new()
-        .with_vad(
-            Box::new(smoothed_vad),
-            offline_hangover_frames,
-            streaming_hangover_frames,
-        )
-        .with_selected_channel(selected_channel)
-        .with_level_callback({
-            let app_handle = app_handle.clone();
-            move |levels| {
-                utils::emit_levels(&app_handle, &levels);
-            }
-        })
-        .with_audio_callback({
-            let router = stream_router;
-            move |frame| {
-                router.feed(frame);
-            }
-        })
-        .with_frame_observer(frame_observer);
-
-    Ok(recorder)
 }
 
 pub struct RecordingReadiness {
@@ -183,7 +99,7 @@ impl RecordingReadiness {
 #[derive(Clone)]
 pub struct AudioRecordingManager {
     state: Arc<Mutex<RecordingState>>,
-    mode: Arc<Mutex<MicrophoneMode>>,
+    always_on: Arc<Mutex<bool>>,
     app_handle: crate::app_handle::AppHandle,
 
     recorder: Arc<Mutex<Option<AudioRecorder>>>,
@@ -206,16 +122,11 @@ impl AudioRecordingManager {
         stream_router: Arc<StreamRouter>,
         frame_observer: Arc<dyn FrameObserver>,
     ) -> Self {
-        let settings = get_settings(app);
-        let mode = if settings.always_on_microphone {
-            MicrophoneMode::AlwaysOn
-        } else {
-            MicrophoneMode::OnDemand
-        };
+        let always_on = get_settings(app).always_on_microphone;
 
         let manager = Self {
             state: Arc::new(Mutex::new(RecordingState::Idle)),
-            mode: Arc::new(Mutex::new(mode.clone())),
+            always_on: Arc::new(Mutex::new(always_on)),
             app_handle: app.clone(),
 
             recorder: Arc::new(Mutex::new(None)),
@@ -232,7 +143,7 @@ impl AudioRecordingManager {
             open_microphone: Arc::new(Mutex::new(None)),
         };
 
-        if matches!(mode, MicrophoneMode::AlwaysOn) {
+        if always_on {
             manager.try_opening_microphone_at_launch();
         }
 
@@ -258,14 +169,11 @@ impl AudioRecordingManager {
     }
 
     fn resolve_microphone_device(&self, settings: &AppSettings) -> Option<(String, cpal::Device)> {
-        let wanted = match desired_microphone(settings) {
-            DesiredMicrophone::Default => {
-                debug!("device resolve: no mic configured -> system default");
-                return None;
-            }
-            DesiredMicrophone::Priority(list) => list,
-            DesiredMicrophone::Clamshell(name) => vec![name],
-        };
+        let wanted = desired_microphones(settings);
+        if wanted.is_empty() {
+            debug!("device resolve: no mic configured -> system default");
+            return None;
+        }
 
         if let Some(cached) = self.cached_top_choice(&wanted) {
             debug!("device resolve: cache hit for '{}'", cached.0);
@@ -316,17 +224,73 @@ impl AudioRecordingManager {
         self.output_hold.lock().unwrap().take();
     }
 
+    fn create_recorder(&self, backend: VadBackend) -> Result<AudioRecorder, anyhow::Error> {
+        let detector: Box<dyn VoiceActivityDetector> = match backend {
+            VadBackend::Silero => {
+                let vad_path = self
+                    .app_handle
+                    .path()
+                    .resolve(
+                        "resources/models/silero_vad_v4.onnx",
+                        crate::app_handle::BaseDirectory::Resource,
+                    )
+                    .map_err(|e| anyhow::anyhow!("Failed to resolve VAD path: {e}"))?;
+                Box::new(
+                    SileroVad::new(vad_path, SILERO_VAD_THRESHOLD)
+                        .map_err(|e| anyhow::anyhow!("Failed to create SileroVad: {e}"))?,
+                )
+            }
+            VadBackend::Earshot => Box::new(EarshotVad::new(EARSHOT_VAD_THRESHOLD)),
+        };
+
+        let frame_samples = detector.frame_samples();
+        let prefill_frames = frames_for_duration_ms(VAD_PREFILL_MS, frame_samples);
+        let offline_hangover_frames =
+            frames_for_duration_ms(VAD_OFFLINE_HANGOVER_MS, frame_samples);
+        let streaming_hangover_frames =
+            frames_for_duration_ms(VAD_STREAMING_HANGOVER_MS, frame_samples);
+        let onset_frames = frames_for_duration_ms(VAD_ONSET_MS, frame_samples);
+        let smoothed_vad = SmoothedVad::new(
+            detector,
+            prefill_frames,
+            offline_hangover_frames,
+            onset_frames,
+        );
+
+        info!(
+            "Initialized {:?} VAD backend ({} samples/frame)",
+            backend, frame_samples
+        );
+
+        let recorder = AudioRecorder::new()
+            .with_vad(
+                Box::new(smoothed_vad),
+                offline_hangover_frames,
+                streaming_hangover_frames,
+            )
+            .with_selected_channel(get_settings(&self.app_handle).selected_channel)
+            .with_level_callback({
+                let app_handle = self.app_handle.clone();
+                move |levels| {
+                    utils::emit_levels(&app_handle, &levels);
+                }
+            })
+            .with_audio_callback({
+                let router = Arc::clone(&self.stream_router);
+                move |frame| {
+                    router.feed(frame);
+                }
+            })
+            .with_frame_observer(Arc::clone(&self.frame_observer));
+
+        Ok(recorder)
+    }
+
     pub fn preload_vad(&self) -> Result<(), anyhow::Error> {
         let mut recorder_opt = self.recorder.lock().unwrap();
         if recorder_opt.is_none() {
-            let settings = get_settings(&self.app_handle);
-            *recorder_opt = Some(create_audio_recorder(
-                settings.vad_backend,
-                &self.app_handle,
-                settings.selected_channel,
-                Arc::clone(&self.stream_router),
-                Arc::clone(&self.frame_observer),
-            )?);
+            let backend = get_settings(&self.app_handle).vad_backend;
+            *recorder_opt = Some(self.create_recorder(backend)?);
         }
         Ok(())
     }
@@ -432,21 +396,17 @@ impl AudioRecordingManager {
         debug!("Microphone stream stopped");
     }
 
-    pub fn update_mode(&self, new_mode: MicrophoneMode) -> Result<(), anyhow::Error> {
-        let old_mode = std::mem::replace(&mut *self.mode.lock().unwrap(), new_mode.clone());
+    pub fn update_always_on(&self, always_on: bool) -> Result<(), anyhow::Error> {
+        let was_always_on = std::mem::replace(&mut *self.always_on.lock().unwrap(), always_on);
 
-        match (old_mode, new_mode) {
-            (MicrophoneMode::AlwaysOn, MicrophoneMode::OnDemand) => {
-                if matches!(*self.state.lock().unwrap(), RecordingState::Idle) {
-                    self.close_generation.fetch_add(1, Ordering::SeqCst);
-                    self.stop_microphone_stream();
-                }
-            }
-            (MicrophoneMode::OnDemand, MicrophoneMode::AlwaysOn) => {
+        if was_always_on && !always_on {
+            if matches!(*self.state.lock().unwrap(), RecordingState::Idle) {
                 self.close_generation.fetch_add(1, Ordering::SeqCst);
-                self.start_microphone_stream()?;
+                self.stop_microphone_stream();
             }
-            _ => {}
+        } else if !was_always_on && always_on {
+            self.close_generation.fetch_add(1, Ordering::SeqCst);
+            self.start_microphone_stream()?;
         }
 
         Ok(())
@@ -512,14 +472,7 @@ impl AudioRecordingManager {
             ));
         }
 
-        let settings = get_settings(&self.app_handle);
-        let replacement = create_audio_recorder(
-            backend,
-            &self.app_handle,
-            settings.selected_channel,
-            Arc::clone(&self.stream_router),
-            Arc::clone(&self.frame_observer),
-        )?;
+        let replacement = self.create_recorder(backend)?;
         let was_open = *self.is_open.lock().unwrap();
 
         self.close_generation.fetch_add(1, Ordering::SeqCst);
@@ -653,7 +606,7 @@ impl AudioRecordingManager {
                 *self.is_recording.lock().unwrap() = false;
                 self.set_state(&mut self.state.lock().unwrap(), RecordingState::Idle);
 
-                if matches!(*self.mode.lock().unwrap(), MicrophoneMode::OnDemand) {
+                if !*self.always_on.lock().unwrap() {
                     if get_settings(&self.app_handle).lazy_stream_close {
                         self.schedule_lazy_close();
                     } else {
@@ -699,7 +652,7 @@ impl AudioRecordingManager {
 
                 *self.is_recording.lock().unwrap() = false;
 
-                if matches!(*self.mode.lock().unwrap(), MicrophoneMode::OnDemand) {
+                if !*self.always_on.lock().unwrap() {
                     if get_settings(&self.app_handle).lazy_stream_close {
                         self.schedule_lazy_close();
                     } else {

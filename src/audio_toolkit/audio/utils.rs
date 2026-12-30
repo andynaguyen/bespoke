@@ -84,7 +84,9 @@ mod tests {
         let path = dir.path().join("audio.wav");
         let written = [-1.0, -0.25, 0.0, 0.125, 1.0];
         save_wav_file(&path, &written).unwrap();
-        for (read, wrote) in read_wav_samples(&path).unwrap().iter().zip(written) {
+        let samples = read_wav_samples(&path).unwrap();
+        assert_eq!(samples.len(), written.len());
+        for (read, wrote) in samples.iter().zip(written) {
             assert!((read - wrote).abs() <= 0.5 / 32_767.0, "{read} vs {wrote}");
         }
     }

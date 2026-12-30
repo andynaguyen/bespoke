@@ -91,10 +91,6 @@ impl AudioVisualiser {
         let mut buckets = vec![0.0; self.buckets];
 
         for (bucket_idx, &(start_bin, end_bin)) in self.bucket_ranges.iter().enumerate() {
-            if start_bin >= end_bin || end_bin > self.fft_input.len() / 2 {
-                continue;
-            }
-
             let mut power_sum = 0.0;
             for bin_idx in start_bin..end_bin {
                 let magnitude = self.fft_input[bin_idx].norm();
