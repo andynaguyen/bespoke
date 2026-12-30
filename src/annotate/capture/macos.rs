@@ -1086,6 +1086,11 @@ fn capture_sck_frame(
     Some(RgbaFrame::new(t_ms, width, height, rgba))
 }
 
+pub(crate) fn screenshot(target: &TargetInfo, excluded_window_ids: &[u32]) -> Option<RgbaFrame> {
+    let (filter, config) = build_sck_filter_and_config(target, excluded_window_ids)?;
+    capture_sck_frame(&filter, &config, 0)
+}
+
 /// macOS prompts over a capture (`windows::system_prompts_over`): ScreenCaptureKit's "bypass
 /// the system private window picker" question shows a second or two after the first capture
 /// starts. They're left out of the recording when ScreenCaptureKit lists them, and frames that

@@ -26,7 +26,7 @@ use super::shortcut_input::ShortcutInput;
 const POLL: Duration = Duration::from_millis(1500);
 
 pub(super) fn icon_button(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     icon_name: &'static str,
     label: SharedString,
 ) -> Button {

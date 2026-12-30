@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 
 use crate::annotate::model::{TranscriptData, TranscriptSegment, WordTiming};
 
@@ -11,12 +11,12 @@ use crate::audio_toolkit::{
     TimedText, apply_custom_words, apply_custom_words_to_timed, expand_snippets,
     expand_snippets_in_timed,
 };
-use crate::managers::model::{EngineType, ModelManager};
-use crate::managers::transcription::{TimedTranscript, TranscriptionManager};
+use crate::managers::model::{EngineType, ModelInfo, ModelManager};
+use crate::managers::transcription::{ModelHold, TimedTranscript, TranscriptionManager};
 use crate::settings::{AppSettings, get_settings};
 
 const SAMPLE_RATE: usize = 16_000;
-const MAX_CHUNK_SECS: usize = 28;
+pub const MAX_CHUNK_SECS: usize = 28;
 const CUT_WINDOW_SECS: usize = 8;
 const QUIET_SPAN: usize = SAMPLE_RATE / 20;
 /// Shortest last piece. A capture's trailing silence is often its quietest place, and a cut
@@ -59,15 +59,54 @@ pub fn run(wav: &Path) -> Result<TranscriptData> {
     }
 }
 
-fn with_selected_model(app: &AppHandle, wav: &Path) -> Result<TranscriptData> {
+pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
+    ensure!(
+        ms(samples.len()) <= MAX_CHUNK_SECS as u64 * 1_000,
+        "A sentence can be {MAX_CHUNK_SECS} seconds at most"
+    );
+    let Some(app) = AppHandle::try_global() else {
+        return crate::apple_speech::transcribe(samples, &[]);
+    };
     let settings = get_settings(app);
-    let local = app
-        .state::<Arc<ModelManager>>()
+    if let Some(model) = local_model(app, &settings) {
+        match app
+            .state::<Arc<TranscriptionManager>>()
+            .transcribe_timed(samples)
+        {
+            Ok(part) => {
+                let mut timed = CaptureTranscript::default();
+                timed.add(part, 0, ms(samples.len()));
+                return Ok(timed.into_transcript(model.name, &settings));
+            }
+            Err(error) => log::warn!(
+                "Couldn't transcribe a sentence with {}, so Apple Speech will: {error:#}",
+                model.name
+            ),
+        }
+    }
+    crate::apple_speech::transcribe(samples, &settings.custom_words)
+        .map(|transcript| with_dictionary(transcript, &settings))
+}
+
+/// Keeps the picked model loaded, so each sentence doesn't wait for it. `None` when Apple Speech
+/// transcribes, which loads nothing here.
+pub fn hold_model() -> Option<ModelHold> {
+    let app = AppHandle::try_global()?;
+    local_model(app, &get_settings(app))?;
+    Some(app.state::<Arc<TranscriptionManager>>().hold_model())
+}
+
+fn local_model(app: &AppHandle, settings: &AppSettings) -> Option<ModelInfo> {
+    app.state::<Arc<ModelManager>>()
         .get_model_info(&settings.selected_model)
         .filter(|model| {
             model.is_downloaded && !matches!(model.engine_type, EngineType::AppleSpeech)
-        });
-    let Some(model) = local else {
+        })
+}
+
+fn with_selected_model(app: &AppHandle, wav: &Path) -> Result<TranscriptData> {
+    let settings = get_settings(app);
+    let Some(model) = local_model(app, &settings) else {
         return apple_speech(wav, &settings);
     };
     match transcribe_pieces(app, wav, &settings) {
@@ -86,9 +125,13 @@ fn with_selected_model(app: &AppHandle, wav: &Path) -> Result<TranscriptData> {
 }
 
 fn apple_speech(wav: &Path, settings: &AppSettings) -> Result<TranscriptData> {
-    let mut transcript = crate::apple_speech::transcribe_file(wav, &settings.custom_words)?;
+    crate::apple_speech::transcribe_file(wav, &settings.custom_words)
+        .map(|transcript| with_dictionary(transcript, settings))
+}
+
+fn with_dictionary(mut transcript: TranscriptData, settings: &AppSettings) -> TranscriptData {
     if transcript.missing.is_some() {
-        return Ok(transcript);
+        return transcript;
     }
     let dictionary = Dictionary::new(settings);
     transcript.text = dictionary.text(&transcript.text);
@@ -109,7 +152,7 @@ fn apple_speech(wav: &Path, settings: &AppSettings) -> Result<TranscriptData> {
         .into_iter()
         .map(word_timing)
         .collect();
-    Ok(transcript)
+    transcript
 }
 
 struct Dictionary<'a> {

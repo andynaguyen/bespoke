@@ -4,7 +4,9 @@ mod bundle;
 pub mod capsule;
 mod capsule_link;
 pub mod capture;
+pub mod collaborate;
 pub mod coordinator;
+pub mod cua;
 pub mod export;
 pub mod handoff;
 pub mod helper;
@@ -85,6 +87,7 @@ pub fn start(app: &AppHandle, cx: &mut App) {
     drop(crate::runtime::spawn_blocking(thumbnail::fill_recent));
     crate::annotate::coordinator::start(shortcuts(&get_settings(app)), cx);
     mcp::sync(app);
+    cua::sync(app);
 }
 
 /// Opens Bespoke's settings from one of Annotate's "Settings" buttons. With `missing`, the

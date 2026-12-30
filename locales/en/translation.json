@@ -999,6 +999,28 @@
       "marks_one": "{{count}} mark",
       "marks_other": "{{count}} marks"
     },
+    "collaborate": {
+      "invitation": "{{agent}} wants to collaborate on: {{title}}",
+      "notNow": "Not Now",
+      "start": "Start",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "end": "End",
+      "opening": "Opening the microphone…",
+      "listening": "Talk, or hold ⇧ and draw",
+      "hearing": "Listening…",
+      "muted": "Muted. {{agent}} can't hear you.",
+      "working": "{{agent}} is working…",
+      "unread_one": "1 message waiting for {{agent}}",
+      "unread_other": "{{count}} messages waiting for {{agent}}",
+      "cannotHear": "Can't hear you. Check the microphone in Settings.",
+      "mayControl": "{{agent}} wants to see and control {{app}}",
+      "allow": "Allow",
+      "alwaysAllow": "Always Allow",
+      "dontAllow": "Don't Allow",
+      "canUse": "Can use {{apps}} without asking",
+      "using": "{{agent}} is using {{app}}"
+    },
     "library": {
       "folder": "Captures Folder",
       "record": "Record",
@@ -1063,6 +1085,37 @@
       "renew": "New Token",
       "renewed": "New token made. Copy the setup again for each machine.",
       "failed": "Couldn't make a new token"
+    },
+    "control": {
+      "title": "Control Apps",
+      "off": "Lets agents see, click and type in your apps during a Collaborate session. Turning this on downloads Cua Driver, 17 MB, from GitHub. Bespoke runs it with its usage reporting off.",
+      "downloading": "Downloading Cua Driver, {{percent}}%",
+      "on": "Agents on this Mac can see, click and type in your apps during a Collaborate session. Bespoke asks first, unless you always allow the app, and they stop when you press End.",
+      "onLocal": "Agents on this Mac can see, click and type in your apps during a Collaborate session. Bespoke asks first, unless you always allow the app, and they stop when you press End. A machine that connects through the SSH line can too.",
+      "failed": "Cua Driver didn't install. Turn this off and on to try again. {{error}}"
+    },
+    "apps": {
+      "title": "Allowed Apps",
+      "description": "Which apps agents can see, click and type in during a Collaborate session. Drag an app, or click it. Apps with a lock can't be always allowed.",
+      "descriptionLocal": "Which apps agents can see, click and type in during a Collaborate session. Drag an app, or click it. Apps with a lock can't be always allowed. These rules also cover a machine that connects through the SSH line.",
+      "default": "Every other app",
+      "columns": {
+        "ask": {
+          "name": "Ask first",
+          "description": "The bar asks once per session."
+        },
+        "always": {
+          "name": "Always allow",
+          "description": "No question. The Start bar still lists them."
+        },
+        "never": {
+          "name": "Never allow",
+          "description": "Agents are told no. You never see a question."
+        }
+      },
+      "refused": "Can't be always allowed",
+      "remove": "Remove",
+      "noneLeft": "Every app here is on the board."
     },
     "copied": "Copied",
     "copyFailed": "Couldn't copy"

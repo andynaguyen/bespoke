@@ -1,0 +1,648 @@
+use std::collections::VecDeque;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
+
+use super::compose::{Composer, Now, Said, SeenMark};
+use super::ears::{Ears, Heard};
+use super::permissions::{Decision, Permissions, Question, Wanted};
+use crate::annotate::screens::Rect;
+use crate::settings::AppRule;
+
+const INVITATION_PATIENCE: Duration = Duration::from_secs(120);
+const LIVE_PATIENCE: Duration = Duration::from_secs(15 * 60);
+const LAST_WORDS: Duration = Duration::from_secs(8);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Invited,
+    Live,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    Declined,
+    User,
+    Agent,
+    Timeout,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Caption {
+    pub number: usize,
+    pub step: Option<String>,
+    pub text: String,
+    pub at: u64,
+    pub target: Option<Rect>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub said: Said,
+    pub during: Option<(usize, String)>,
+    pub at: Instant,
+    pub lost: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Interruption {
+    None,
+    Said(Vec<Message>),
+    Unanswered,
+    Busy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permit {
+    Allowed,
+    Refused,
+    Waiting,
+    Over,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Read,
+    Act,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Objection {
+    Over,
+    NotAllowed,
+    UserFirst,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub phase: Phase,
+    pub session: u64,
+    pub ending: Option<Ending>,
+    ended: Option<Instant>,
+    title: String,
+    agent: String,
+    pub app: Option<String>,
+    permissions: Permissions,
+    using: Option<(String, u64)>,
+    unanswered_words: bool,
+    clock: Option<Instant>,
+    called: Option<Instant>,
+    waiting: usize,
+    captions: Vec<Caption>,
+    captioned: bool,
+    composer: Composer,
+    drawing_since: Option<u64>,
+    untranscribed: usize,
+    pub speaking: bool,
+    words: String,
+    messages: VecDeque<Message>,
+    muted: bool,
+    ready: bool,
+    trouble: Option<String>,
+    ears: Option<Ears>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub phase: Phase,
+    pub session: u64,
+    pub title: String,
+    pub agent: String,
+    pub caption: Option<Caption>,
+    pub always: Vec<String>,
+    pub asking: Option<Question>,
+    pub using: Option<(String, u64)>,
+    pub speaking: bool,
+    pub words: String,
+    pub ready: bool,
+    pub muted: bool,
+    pub trouble: Option<String>,
+    pub unread: usize,
+    pub agent_listens: bool,
+}
+
+impl State {
+    pub fn is_live(&self, session: u64) -> bool {
+        self.session == session && self.phase == Phase::Live
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn captions(&self) -> usize {
+        self.captions.len()
+    }
+
+    fn ms(&self) -> u64 {
+        self.clock
+            .map_or(0, |clock| clock.elapsed().as_millis() as u64)
+    }
+
+    fn busy(&self) -> bool {
+        self.untranscribed > 0 || self.drawing_since.is_some()
+    }
+
+    pub fn compose(&mut self) -> bool {
+        let now = Now {
+            ms: self.ms(),
+            over: self.phase != Phase::Live,
+            hearing: self.untranscribed > 0,
+            drawing_since: self.drawing_since,
+        };
+        let said = self.composer.take(now);
+        let any = !said.is_empty();
+        for said in said {
+            self.note(said, None);
+        }
+        any
+    }
+
+    fn note(&mut self, said: Said, lost: Option<String>) {
+        let during = self
+            .captions
+            .iter()
+            .rfind(|caption| caption.at <= said.t0)
+            .map(|caption| (caption.number, caption.text.clone()));
+        self.messages.push_back(Message {
+            said,
+            during,
+            at: Instant::now(),
+            lost,
+        });
+    }
+
+    fn deliver(&mut self) -> Vec<Message> {
+        self.unanswered_words |= !self.messages.is_empty();
+        self.messages.drain(..).collect()
+    }
+
+    fn finish(&mut self, ending: Ending) -> Option<Ears> {
+        self.phase = Phase::Idle;
+        self.ending = Some(ending);
+        self.ended = Some(Instant::now());
+        self.captioned = false;
+        self.permissions.stop_asking();
+        self.speaking = false;
+        self.drawing_since = None;
+        self.compose();
+        self.ears.take()
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            phase: self.phase,
+            session: self.session,
+            title: self.title.clone(),
+            agent: self.agent.clone(),
+            caption: self
+                .captioned
+                .then(|| self.captions.last().cloned())
+                .flatten(),
+            always: self.permissions.always_names(),
+            asking: self.permissions.question(),
+            using: self.using.clone(),
+            speaking: self.speaking,
+            words: self.words.clone(),
+            ready: self.ready,
+            muted: self.muted,
+            trouble: self.trouble.clone(),
+            unread: self.messages.len(),
+            agent_listens: self.waiting > 0,
+        }
+    }
+}
+
+pub struct Hub {
+    state: Mutex<State>,
+    pub revision: watch::Sender<u64>,
+}
+
+impl Hub {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::default(),
+            revision: watch::Sender::new(0),
+        }
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn changed(&self) {
+        self.revision.send_modify(|revision| *revision += 1);
+    }
+
+    /// Changes the state of `session` and wakes everyone who follows it. Does nothing once it's
+    /// over.
+    pub fn update(&self, session: u64, change: impl FnOnce(&mut State)) -> bool {
+        let mut state = self.lock();
+        if !state.is_live(session) {
+            return false;
+        }
+        change(&mut state);
+        drop(state);
+        self.changed();
+        true
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.lock().snapshot()
+    }
+
+    pub fn invite(
+        &self,
+        title: &str,
+        agent: &str,
+        app: Option<String>,
+        always: Vec<AppRule>,
+    ) -> Result<Option<u64>, String> {
+        let mut state = self.lock();
+        if state.phase != Phase::Idle {
+            if state.title == title && state.agent == agent {
+                return Ok(None);
+            }
+            return Err(format!(
+                "Another Collaborate session is running: \"{}\", from {}. End it with \
+                 end_collaboration if it's yours.",
+                state.title, state.agent
+            ));
+        }
+        let session = state.session + 1;
+        *state = State {
+            phase: Phase::Invited,
+            session,
+            title: title.into(),
+            agent: agent.into(),
+            app,
+            permissions: Permissions::new(always),
+            called: Some(Instant::now()),
+            ..State::default()
+        };
+        drop(state);
+        self.changed();
+        Ok(Some(session))
+    }
+
+    pub fn begin(&self, clock: Instant) -> Option<u64> {
+        let mut state = self.lock();
+        if state.phase != Phase::Invited {
+            return None;
+        }
+        state.phase = Phase::Live;
+        state.clock = Some(clock);
+        let session = state.session;
+        drop(state);
+        self.changed();
+        Some(session)
+    }
+
+    /// Ends the session or the invitation, and returns which it was. Messages the agent hasn't
+    /// read stay until the next invitation, and a sentence they had begun still joins them.
+    pub fn finish(&self, ending: Ending) -> Option<Phase> {
+        self.finish_if(ending, |_| true)
+    }
+
+    /// As `finish`, for an invitation alone. `false` when a session is live.
+    pub fn withdraw(&self) -> bool {
+        self.finish_if(Ending::Timeout, |state| state.phase == Phase::Invited);
+        self.lock().phase != Phase::Live
+    }
+
+    pub fn abandon(&self) -> Option<Phase> {
+        self.finish_if(Ending::Timeout, |state| {
+            let patience = match state.phase {
+                Phase::Live => LIVE_PATIENCE,
+                _ => INVITATION_PATIENCE,
+            };
+            state.waiting == 0 && state.called.is_some_and(|at| at.elapsed() >= patience)
+        })
+    }
+
+    fn finish_if(&self, ending: Ending, when: impl FnOnce(&State) -> bool) -> Option<Phase> {
+        let mut state = self.lock();
+        let was = state.phase;
+        if was == Phase::Idle || !when(&state) {
+            return None;
+        }
+        let ears = state.finish(ending);
+        drop(state);
+        drop(ears);
+        self.changed();
+        Some(was)
+    }
+
+    pub fn hear(&self, session: u64, heard: Heard) {
+        let mut state = self.lock();
+        let last_words = state.untranscribed > 0
+            && matches!(heard, Heard::Said(_) | Heard::Lost { .. } | Heard::Nothing);
+        if state.session != session || !(state.phase == Phase::Live || last_words) {
+            return;
+        }
+        match heard {
+            Heard::Began => {
+                state.untranscribed += 1;
+                state.speaking = true;
+                state.words.clear();
+            }
+            Heard::Partial(text) => {
+                if state.speaking {
+                    state.words = text;
+                }
+            }
+            Heard::Ended => state.speaking = false,
+            Heard::Said(utterance) => {
+                state.untranscribed = state.untranscribed.saturating_sub(1);
+                if !state.speaking {
+                    state.words = utterance.text.clone();
+                }
+                state.composer.heard(utterance);
+            }
+            Heard::Lost { t0, why } => {
+                state.untranscribed = state.untranscribed.saturating_sub(1);
+                let said = Said {
+                    t0,
+                    ..Said::default()
+                };
+                state.note(said, Some(why));
+            }
+            Heard::Nothing => state.untranscribed = state.untranscribed.saturating_sub(1),
+            Heard::Ready => {
+                state.ready = true;
+                state.trouble = None;
+            }
+            Heard::Failed(why) => {
+                log::warn!("Collaborate can't hear: {why}");
+                state.trouble = Some(why);
+            }
+        }
+        state.compose();
+        drop(state);
+        self.changed();
+    }
+
+    pub fn drew(&self, session: u64, marks: Vec<SeenMark>, still_drawing: Option<u64>) {
+        self.update(session, |state| {
+            for mark in marks {
+                state.composer.drew(mark);
+            }
+            state.drawing_since = still_drawing;
+            state.compose();
+        });
+    }
+
+    pub fn caption(
+        &self,
+        session: u64,
+        text: &str,
+        step: Option<String>,
+        target: Option<Rect>,
+    ) -> Option<usize> {
+        let mut number = None;
+        self.update(session, |state| {
+            let caption = Caption {
+                number: state.captions.len() + 1,
+                step,
+                text: text.into(),
+                at: state.ms(),
+                target,
+            };
+            number = Some(caption.number);
+            state.captions.push(caption);
+            state.captioned = true;
+            state.unanswered_words = false;
+        });
+        number
+    }
+
+    /// Moves caption `number`'s target. `false` once another caption is up.
+    pub fn place(&self, session: u64, number: usize, target: Option<Rect>) -> bool {
+        let mut state = self.lock();
+        if !state.is_live(session) || !state.captioned {
+            return false;
+        }
+        let Some(caption) = state.captions.last_mut().filter(|c| c.number == number) else {
+            return false;
+        };
+        if caption.target != target {
+            caption.target = target;
+            drop(state);
+            self.changed();
+        }
+        true
+    }
+
+    pub fn mute(&self, muted: bool) {
+        let mut state = self.lock();
+        state.muted = muted;
+        if let Some(ears) = &state.ears {
+            ears.mute(muted);
+        }
+        drop(state);
+        self.changed();
+    }
+
+    pub fn attach(&self, session: u64, ears: Ears) {
+        self.update(session, |state| state.ears = Some(ears));
+    }
+
+    /// Notes how long the pen has been down, and composes what's ready. `false` once `session`
+    /// is over.
+    pub fn watch(&self, session: u64, drawing_since: Option<u64>) -> bool {
+        let mut state = self.lock();
+        if !state.is_live(session) {
+            return false;
+        }
+        let moved = state.drawing_since != drawing_since;
+        state.drawing_since = drawing_since;
+        let composed = state.compose();
+        drop(state);
+        if moved || composed {
+            self.changed();
+        }
+        true
+    }
+
+    fn listen(&self, session: u64) -> Listening<'_> {
+        let mut state = self.lock();
+        if state.session == session {
+            state.waiting += 1;
+            state.called = Some(Instant::now());
+        }
+        drop(state);
+        self.changed();
+        Listening { hub: self, session }
+    }
+
+    /// Waits until the user has said or drawn something, `session` ends, or `soon` passes. When
+    /// they're in the middle of a sentence it waits on, up to `late`.
+    pub async fn next_messages(&self, session: u64, soon: Instant, late: Instant) -> Vec<Message> {
+        let mut revision = self.revision.subscribe();
+        let _listening = self.listen(session);
+        loop {
+            revision.borrow_and_update();
+            let now = Instant::now();
+            let until = {
+                let mut state = self.lock();
+                if state.session != session {
+                    return Vec::new();
+                }
+                let late = state.ended.map_or(late, |at| late.min(at + LAST_WORDS));
+                let busy = state.busy();
+                let over = state.phase != Phase::Live && !busy;
+                let answered = !state.messages.is_empty() && !busy;
+                let quiet = now >= soon && !busy && !state.composer.has_marks();
+                if over || answered || quiet || now >= late {
+                    return state.deliver();
+                }
+                if now >= soon { late } else { soon.min(late) }
+            };
+            tokio::select! {
+                _ = revision.changed() => {}
+                () = tokio::time::sleep_until(until.into()) => {}
+            }
+        }
+    }
+
+    pub async fn answer(&self, session: u64, until: Instant) -> Phase {
+        let mut revision = self.revision.subscribe();
+        let _listening = self.listen(session);
+        loop {
+            revision.borrow_and_update();
+            let phase = {
+                let state = self.lock();
+                if state.session == session {
+                    state.phase
+                } else {
+                    Phase::Idle
+                }
+            };
+            if phase != Phase::Invited || Instant::now() >= until {
+                return phase;
+            }
+            tokio::select! {
+                _ = revision.changed() => {}
+                () = tokio::time::sleep_until(until.into()) => {}
+            }
+        }
+    }
+
+    pub async fn permit(&self, session: u64, wanted: &Wanted, until: Instant) -> Permit {
+        let mut revision = self.revision.subscribe();
+        if !self.update(session, |state| state.permissions.ask(wanted)) {
+            return Permit::Over;
+        }
+        let _listening = self.listen(session);
+        loop {
+            revision.borrow_and_update();
+            {
+                let mut state = self.lock();
+                if !state.is_live(session) {
+                    return Permit::Over;
+                }
+                match state.permissions.take_answer(wanted) {
+                    Some(true) => return Permit::Allowed,
+                    Some(false) => return Permit::Refused,
+                    None => {}
+                }
+            }
+            if Instant::now() >= until {
+                return Permit::Waiting;
+            }
+            tokio::select! {
+                _ = revision.changed() => {}
+                () = tokio::time::sleep_until(until.into()) => {}
+            }
+        }
+    }
+
+    pub async fn interruption(&self, session: u64, late: Instant) -> Interruption {
+        let messages = self.next_messages(session, Instant::now(), late).await;
+        if !messages.is_empty() {
+            return Interruption::Said(messages);
+        }
+        let state = self.lock();
+        if state.busy() || state.composer.has_marks() {
+            Interruption::Busy
+        } else if state.unanswered_words {
+            Interruption::Unanswered
+        } else {
+            Interruption::None
+        }
+    }
+
+    pub fn objection(&self, session: u64, wanted: &Wanted, how: Use) -> Option<Objection> {
+        let state = self.lock();
+        if !state.is_live(session) {
+            return Some(Objection::Over);
+        }
+        if !state.permissions.may_use(wanted) {
+            return Some(Objection::NotAllowed);
+        }
+        let unanswered = state.unanswered_words
+            || state.busy()
+            || state.composer.has_marks()
+            || !state.messages.is_empty();
+        (how == Use::Act && unanswered).then_some(Objection::UserFirst)
+    }
+
+    pub fn release(&self, session: u64) {
+        self.update(session, |state| state.unanswered_words = false);
+    }
+
+    pub fn decide(&self, pid: i32, decision: Decision) -> Option<AppRule> {
+        let saved = self.lock().permissions.decide(pid, decision);
+        self.changed();
+        saved
+    }
+
+    pub fn revoke(&self, id: &str) {
+        self.lock().permissions.revoke(id);
+        self.changed();
+    }
+
+    pub fn block(&self, id: &str) {
+        self.lock().permissions.block(id);
+        self.changed();
+    }
+
+    pub fn using(&self, session: u64, app: &str) {
+        self.update(session, |state| {
+            let count = state.using.as_ref().map_or(0, |(_, count)| *count);
+            state.using = Some((app.into(), count + 1));
+        });
+    }
+
+    pub async fn done(&self, session: u64) {
+        let mut revision = self.revision.subscribe();
+        loop {
+            revision.borrow_and_update();
+            if !self.lock().is_live(session) || revision.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+struct Listening<'a> {
+    hub: &'a Hub,
+    session: u64,
+}
+
+impl Drop for Listening<'_> {
+    fn drop(&mut self) {
+        let mut state = self.hub.lock();
+        if state.session == self.session {
+            state.waiting = state.waiting.saturating_sub(1);
+            state.called = Some(Instant::now());
+        }
+        drop(state);
+        self.hub.changed();
+    }
+}
+
+#[cfg(test)]
+mod tests;

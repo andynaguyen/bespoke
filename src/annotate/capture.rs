@@ -239,6 +239,11 @@ pub(crate) fn set_telemetry(telemetry: Arc<SharedCaptureTelemetry>) {
     let _ = TELEMETRY.set(telemetry);
 }
 
+/// The telemetry `coordinator::start` made, or `None` before Annotate starts.
+pub(crate) fn telemetry() -> Option<&'static Arc<SharedCaptureTelemetry>> {
+    TELEMETRY.get()
+}
+
 /// Reports a press of one of Bespoke's Annotate shortcuts. Does nothing before Annotate starts.
 pub fn press(kind: ShortcutKind) {
     let Some(telemetry) = TELEMETRY.get() else {
@@ -1322,7 +1327,7 @@ fn ink_span_pt(stroke: &Stroke) -> f32 {
         .fold(0.0_f32, f32::max)
 }
 
-fn is_real_ink(stroke: &Stroke) -> bool {
+pub(crate) fn is_real_ink(stroke: &Stroke) -> bool {
     stroke.pts.len() >= 6 && ink_span_pt(stroke) >= MIN_INK_SPAN_PT
 }
 

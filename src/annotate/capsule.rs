@@ -24,11 +24,11 @@ use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 use crate::ui::theme::{Alpha, mix};
 
 const WINDOW_W: f32 = 720.;
-const PAD_X: f32 = 18.;
-const PAD_TOP: f32 = 10.;
-const PAD_BOTTOM: f32 = 18.;
+pub(super) const PAD_X: f32 = 18.;
+pub(super) const PAD_TOP: f32 = 10.;
+pub(super) const PAD_BOTTOM: f32 = 18.;
 const WINDOW_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
-const EDGE_GAP: f64 = 12.;
+pub(super) const EDGE_GAP: f64 = 12.;
 const POLL: Duration = Duration::from_millis(33);
 const PASTE_DRAG: f64 = 24.;
 
@@ -179,7 +179,12 @@ pub struct AnnotateCapsule {
 
 /// Where the capsule's window goes on the screen under `point`: at the top (upstream's
 /// `pill_origin`) or above the Dock.
-fn capsule_origin(point: [f64; 2], size: [f64; 2], at_top: bool, gap: f64) -> Option<[f64; 2]> {
+pub(super) fn capsule_origin(
+    point: [f64; 2],
+    size: [f64; 2],
+    at_top: bool,
+    gap: f64,
+) -> Option<[f64; 2]> {
     let screens = crate::annotate::screens::current();
     let index = crate::annotate::screens::index_at(&screens, point).or(if screens.is_empty() {
         None

@@ -8,7 +8,7 @@ use std::ffi::CStr;
 use std::fs;
 use std::future::Future;
 use std::io::Write as _;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::annotate::collaborate::{control, tools as collaborate};
 use crate::app_handle::AppHandle;
 use crate::settings::{self, McpReach, get_settings};
 
@@ -51,8 +52,19 @@ pub fn status() -> Status {
     STATUS.lock().clone()
 }
 
+fn port() -> u16 {
+    #[cfg(debug_assertions)]
+    if let Some(port) = std::env::var("BESPOKE_DEV_MCP_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+    {
+        return port;
+    }
+    PORT
+}
+
 fn url(host: impl std::fmt::Display) -> String {
-    format!("http://{host}:{PORT}/mcp")
+    format!("http://{host}:{}/mcp", port())
 }
 
 fn agent_url(app: &AppHandle) -> Result<String> {
@@ -99,6 +111,12 @@ pub fn tailscale_address() -> Option<Ipv4Addr> {
     found
 }
 
+/// Whether a connection from `peer` to the address `here` stayed on this Mac. An agent here can
+/// use the Tailscale address too, and then both ends have it.
+fn is_this_mac(peer: IpAddr, here: Option<IpAddr>) -> bool {
+    peer.is_loopback() || Some(peer) == here
+}
+
 /// Tailscale gives each machine an address in the CGNAT range, 100.64.0.0/10.
 fn is_tailscale(address: Ipv4Addr) -> bool {
     let [first, second, ..] = address.octets();
@@ -106,7 +124,7 @@ fn is_tailscale(address: Ipv4Addr) -> bool {
 }
 
 pub fn ssh_forward() -> String {
-    format!("RemoteForward {PORT} 127.0.0.1:{PORT}")
+    format!("RemoteForward {PORT} 127.0.0.1:{}", port())
 }
 
 pub fn claude_command(app: &AppHandle) -> Result<String> {
@@ -180,9 +198,9 @@ async fn listen(app: &AppHandle) -> Result<impl Future<Output = ()> + use<>> {
         token: token(app)?,
         captures: crate::annotate::handoff::default_captures_dir().context("No captures folder")?,
     });
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT))
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port()))
         .await
-        .with_context(|| format!("Couldn't listen on 127.0.0.1:{PORT}"))?;
+        .with_context(|| format!("Couldn't listen on 127.0.0.1:{}", port()))?;
     let tailscale = get_settings(app).annotate_mcp_reach == McpReach::Tailnet;
     Ok(async move {
         if tailscale {
@@ -203,7 +221,7 @@ async fn serve_tailscale(service: Arc<Service>) {
             while serving.join_next().await.is_some() {}
             current = address;
             if let Some(address) = address {
-                match TcpListener::bind((address, PORT)).await {
+                match TcpListener::bind((address, port())).await {
                     Ok(listener) => {
                         log::info!("Annotate MCP server listening on {}", url(address));
                         serving.spawn(serve(listener, service.clone()));
@@ -221,8 +239,11 @@ async fn serve_tailscale(service: Arc<Service>) {
 async fn serve(listener: TcpListener, service: Arc<Service>) {
     let mut connections = JoinSet::new();
     loop {
-        let stream = match listener.accept().await {
-            Ok((stream, _)) => stream,
+        let (stream, local) = match listener.accept().await {
+            Ok((stream, peer)) => {
+                let here = stream.local_addr().ok().map(|here| here.ip());
+                (stream, is_this_mac(peer.ip(), here))
+            }
             Err(error) => {
                 log::warn!("Annotate MCP server accept failed: {error}");
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -233,7 +254,7 @@ async fn serve(listener: TcpListener, service: Arc<Service>) {
         connections.spawn(async move {
             let handler = hyper::service::service_fn(move |request| {
                 let service = service.clone();
-                async move { Ok::<_, Infallible>(service.handle(request).await) }
+                async move { Ok::<_, Infallible>(service.handle(request, local).await) }
             });
             if let Err(error) = hyper::server::conn::http1::Builder::new()
                 .serve_connection(TokioIo::new(stream), handler)
@@ -287,7 +308,7 @@ struct Service {
 }
 
 impl Service {
-    async fn handle(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
+    async fn handle(&self, request: Request<Incoming>, local: bool) -> Response<Full<Bytes>> {
         if request.uri().path() != "/mcp" {
             return empty(StatusCode::NOT_FOUND);
         }
@@ -324,7 +345,7 @@ impl Service {
                 &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}),
             );
         };
-        match self.rpc(message).await {
+        match self.rpc(message, local).await {
             Some(answer) => reply(StatusCode::OK, &answer),
             None => empty(StatusCode::ACCEPTED),
         }
@@ -346,15 +367,15 @@ impl Service {
                 == 0
     }
 
-    async fn rpc(&self, message: Value) -> Option<Value> {
+    async fn rpc(&self, message: Value, local: bool) -> Option<Value> {
         let id = message.get("id")?.clone();
         let method = message.get("method")?.as_str()?.to_owned();
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         let result = match method.as_str() {
             "initialize" => Ok(initialize(&params)),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools::list()})),
-            "tools/call" => self.call(params).await,
+            "tools/list" => Ok(json!({"tools": all_tools(local)})),
+            "tools/call" => self.call(params, local).await,
             _ => Err((-32601, format!("Method not found: {method}"))),
         };
         Some(match result {
@@ -365,7 +386,7 @@ impl Service {
         })
     }
 
-    async fn call(&self, params: Value) -> Result<Value, (i64, String)> {
+    async fn call(&self, params: Value, local: bool) -> Result<Value, (i64, String)> {
         let name = params
             .get("name")
             .and_then(Value::as_str)
@@ -375,12 +396,20 @@ impl Service {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let captures = self.captures.clone();
-        let tool = name.clone();
-        let outcome =
-            crate::runtime::spawn_blocking(move || tools::call(&captures, &tool, &arguments))
-                .await
-                .map_err(|error| (-32603, format!("{name} failed: {error}")))?;
+        let shown = match collaborate::call(&name, &arguments, local).await {
+            Some(outcome) => Some(outcome),
+            None => control::call(&name, &arguments, local).await,
+        };
+        let outcome = match shown {
+            Some(outcome) => Some(outcome),
+            None => {
+                let captures = self.captures.clone();
+                let tool = name.clone();
+                crate::runtime::spawn_blocking(move || tools::call(&captures, &tool, &arguments))
+                    .await
+                    .map_err(|error| (-32603, format!("{name} failed: {error}")))?
+            }
+        };
         match outcome {
             Some(Ok(content)) => Ok(json!({"content": content})),
             Some(Err(error)) => {
@@ -393,6 +422,15 @@ impl Service {
             None => Err((-32602, format!("Unknown tool: {name}"))),
         }
     }
+}
+
+fn all_tools(local: bool) -> Vec<Value> {
+    let mut all = tools::list();
+    all.extend(collaborate::list());
+    if local {
+        all.extend(control::list());
+    }
+    all
 }
 
 fn initialize(params: &Value) -> Value {
@@ -543,7 +581,25 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["get_capture", "get_frames", "list_captures", "get_manifest"]
+            [
+                "get_capture",
+                "get_frames",
+                "list_captures",
+                "get_manifest",
+                "start_collaboration",
+                "show",
+                "wait_for_user",
+                "end_collaboration"
+            ]
+        );
+
+        let early = call(&url, 10, "show", json!({"text": "Hello"})).await;
+        assert_eq!(early["result"]["isError"], true);
+        assert!(
+            early["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("start_collaboration")
         );
 
         let capture = call(
@@ -672,6 +728,15 @@ mod tests {
         assert!(!is_tailscale(Ipv4Addr::new(100, 128, 0, 1)));
         assert!(!is_tailscale(Ipv4Addr::new(100, 63, 0, 1)));
         assert!(!is_tailscale(Ipv4Addr::new(10, 64, 0, 1)));
+    }
+
+    #[test]
+    fn an_agent_here_can_use_the_tailscale_address() {
+        let ours = IpAddr::from([100, 64, 0, 1]);
+        assert!(is_this_mac(IpAddr::from([127, 0, 0, 1]), None));
+        assert!(is_this_mac(ours, Some(ours)));
+        assert!(!is_this_mac(IpAddr::from([100, 64, 0, 2]), Some(ours)));
+        assert!(!is_this_mac(IpAddr::from([100, 64, 0, 2]), None));
     }
 
     #[test]
