@@ -16,12 +16,6 @@ jobs:
     # The standard macOS 15 image includes Xcode 26.3 and its macOS 26 SDK.
     runs-on: macos-15
     timeout-minutes: 120
-    env:
-      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "3"
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,21 +30,7 @@ jobs:
             exit 1
           fi
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Fetch dependencies
-        run: |
-          cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-
-      - name: Download the pinned native transcription dependency
-        run: |
-          scripts/ci/prepare-transcribe.sh "$RUNNER_TEMP/transcribe-native"
-          echo "TRANSCRIBE_DIR=$RUNNER_TEMP/transcribe-native" >> "$GITHUB_ENV"
-
-      - name: Compile release
-        run: |
-          cargo rustc --release --locked -- \
-            -C 'link-arg=-Wl,-rpath,@executable_path/../Frameworks/Transcribe'
+      - uses: ./.github/actions/compile-release
 
       - name: Smoke test the release executable
         run: |

@@ -1,0 +1,54 @@
+name: Compile release
+description: >
+  Compiles the release executable, reusing compiled dependencies from the cache. A release tag can
+  only read caches saved on main, so warm-release-cache.yml runs this there with the same settings.
+
+inputs:
+  dependencies-only:
+    description: Stop when the cache already holds these dependencies.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # The cache key covers these, so they must be set before it.
+    - shell: bash
+      run: |
+        {
+          echo "CMAKE_POLICY_VERSION_MINIMUM=3.5"
+          echo "CARGO_PROFILE_RELEASE_OPT_LEVEL=3"
+          echo "CARGO_PROFILE_RELEASE_LTO=off"
+          echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256"
+          echo "CARGO_INCREMENTAL=0"
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer"
+          echo "TRANSCRIBE_DIR=$RUNNER_TEMP/transcribe-native"
+        } >> "$GITHUB_ENV"
+
+    - uses: dtolnay/rust-toolchain@stable
+
+    # Its key leaves out Bespoke's own version, so a version bump still hits.
+    - id: cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: release
+        env-vars: DEVELOPER_DIR TRANSCRIBE_DIR
+        cache-bin: "false"
+        save-if: ${{ github.ref_type != 'tag' }}
+
+    - name: Fetch dependencies
+      if: inputs.dependencies-only != 'true' || steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+
+    - name: Download the pinned native transcription dependency
+      if: inputs.dependencies-only != 'true' || steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/ci/prepare-transcribe.sh "$TRANSCRIBE_DIR"
+
+    - name: Compile release
+      if: inputs.dependencies-only != 'true' || steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo rustc --release --locked -- \
+          -C 'link-arg=-Wl,-rpath,@executable_path/../Frameworks/Transcribe'

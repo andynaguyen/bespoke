@@ -1,0 +1,31 @@
+name: Warm release cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/ci/prepare-transcribe.sh
+      - .github/actions/compile-release/action.yml
+      - .github/workflows/warm-release-cache.yml
+  schedule:
+    # GitHub deletes a cache nobody has read for 7 days. This also picks up new Rust versions.
+    - cron: "17 9 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-release-cache
+
+jobs:
+  warm:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/compile-release
+        with:
+          dependencies-only: "true"

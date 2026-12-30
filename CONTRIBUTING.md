@@ -44,6 +44,8 @@ The release workflow runs on version tags and manual requests. It uses one stand
 
 CI downloads the upstream transcribe.cpp 0.6.0 ARM64 Metal binary. `scripts/ci/prepare-transcribe.sh` verifies its SHA-256, version and backend contract. A dependency upgrade must update that pin. The app bundle includes the signed native libraries and their licenses.
 
+Releases reuse compiled dependencies from a cache, so a release compiles only Bespoke. A tag can't read a cache another tag saved, so `warm-release-cache.yml` saves it on `main` when a dependency changes, and every 3 days, because GitHub deletes caches nobody reads for 7 days. Both workflows compile through `.github/actions/compile-release`. A release without a cache compiles everything, which takes about 10 minutes.
+
 The workflow extracts the signed ZIP to another directory, verifies its signatures and checks Metal device enumeration. Release tags then publish the verified ZIP and appcast with `scripts/release.sh --publish-only`. Manual runs upload the files in `dist/` as an artifact.
 
 ## Send a pull request
