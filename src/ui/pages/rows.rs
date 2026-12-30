@@ -4,8 +4,9 @@ use crate::app_handle::AppHandle;
 use crate::audio_feedback::{SoundType, play_test_sound};
 use crate::i18n::{t, t_with};
 use crate::settings::{
-    AppSettings, AutoSubmitKey, ClipboardHandling, LogLevel, OverlayPosition, OverlayStyle,
-    PasteMethod, RecordingRetentionPeriod, ShortcutActivation, SoundTheme, Theme,
+    AppSettings, AutoSubmitKey, ClipboardHandling, KeyboardImplementation, LogLevel,
+    OverlayPosition, OverlayStyle, PasteMethod, RecordingRetentionPeriod, ShortcutActivation,
+    SoundTheme, Theme, VadBackend,
 };
 use crate::shortcut;
 use crate::ui::components::{
@@ -73,6 +74,40 @@ pub fn dropdown(
                 .on_select(move |value, _, cx| on_select(value, cx)),
         )
         .into_any_element()
+}
+
+/// A dropdown that sets an enum, from each value and its label. List every variant, because one
+/// left out shows as unselected.
+fn choice<T: Copy + PartialEq + 'static>(
+    key: &'static str,
+    title: &str,
+    description: &str,
+    choices: impl IntoIterator<Item = (T, SharedString)>,
+    current: T,
+    cx: &App,
+    on_select: impl Fn(T, &mut App) + 'static,
+) -> AnyElement {
+    let (values, labels): (Vec<T>, Vec<SharedString>) = choices.into_iter().unzip();
+    let selected = values.iter().position(|value| *value == current);
+    let options = labels
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| DropdownOption::new(index.to_string(), label))
+        .collect();
+    dropdown(
+        key,
+        title,
+        description,
+        options,
+        selected.map(|index| index.to_string()).unwrap_or_default(),
+        cx,
+        move |index, cx| {
+            let index = index.parse::<usize>().ok();
+            if let Some(value) = index.and_then(|index| values.get(index)) {
+                on_select(*value, cx);
+            }
+        },
+    )
 }
 
 pub fn shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
@@ -391,7 +426,7 @@ pub fn append_trailing_space(s: &AppSettings, cx: &App) -> AnyElement {
     )
 }
 
-pub fn paste_method_value(method: PasteMethod) -> &'static str {
+fn paste_method_value(method: PasteMethod) -> &'static str {
     match method {
         PasteMethod::CtrlV => "ctrl_v",
         PasteMethod::Direct => "direct",
@@ -399,7 +434,7 @@ pub fn paste_method_value(method: PasteMethod) -> &'static str {
     }
 }
 
-pub fn paste_method_options(current: PasteMethod) -> Vec<DropdownOption> {
+fn paste_method_options(current: PasteMethod) -> Vec<DropdownOption> {
     let mut options = vec![DropdownOption::new(
         "ctrl_v",
         t_with(
@@ -420,33 +455,43 @@ pub fn paste_method_options(current: PasteMethod) -> Vec<DropdownOption> {
     options
 }
 
-pub fn clipboard_handling(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.clipboard_handling {
-        ClipboardHandling::DontModify => "dont_modify",
-        ClipboardHandling::CopyToClipboard => "copy_to_clipboard",
-    };
+pub fn paste_method(s: &AppSettings, cx: &App) -> AnyElement {
     dropdown(
+        "paste_method",
+        "settings.advanced.pasteMethod.title",
+        "settings.advanced.pasteMethod.description",
+        paste_method_options(s.paste_method),
+        paste_method_value(s.paste_method),
+        cx,
+        |value, cx| {
+            let method = match value.as_ref() {
+                "direct" => PasteMethod::Direct,
+                "none" => PasteMethod::None,
+                _ => PasteMethod::CtrlV,
+            };
+            save(cx, "paste_method", move |s| s.paste_method = method);
+        },
+    )
+}
+
+pub fn clipboard_handling(s: &AppSettings, cx: &App) -> AnyElement {
+    choice(
         "clipboard_handling",
         "settings.advanced.clipboardHandling.title",
         "settings.advanced.clipboardHandling.description",
-        vec![
-            DropdownOption::new(
-                "dont_modify",
+        [
+            (
+                ClipboardHandling::DontModify,
                 t("settings.advanced.clipboardHandling.options.dontModify"),
             ),
-            DropdownOption::new(
-                "copy_to_clipboard",
+            (
+                ClipboardHandling::CopyToClipboard,
                 t("settings.advanced.clipboardHandling.options.copyToClipboard"),
             ),
         ],
-        selected,
+        s.clipboard_handling,
         cx,
-        |value, cx| {
-            let handling = if value.as_ref() == "copy_to_clipboard" {
-                ClipboardHandling::CopyToClipboard
-            } else {
-                ClipboardHandling::DontModify
-            };
+        |handling, cx| {
             save(cx, "clipboard_handling", move |s| {
                 s.clipboard_handling = handling
             })
@@ -563,28 +608,18 @@ pub fn app_language(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn theme(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.theme {
-        Theme::System => "system",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
-    };
-    dropdown(
+    choice(
         "theme",
         "theme.title",
         "theme.description",
-        vec![
-            DropdownOption::new("system", t("theme.options.system")),
-            DropdownOption::new("light", t("theme.options.light")),
-            DropdownOption::new("dark", t("theme.options.dark")),
+        [
+            (Theme::System, t("theme.options.system")),
+            (Theme::Light, t("theme.options.light")),
+            (Theme::Dark, t("theme.options.dark")),
         ],
-        selected,
+        s.theme,
         cx,
-        |value, cx| {
-            let theme = match value.as_ref() {
-                "light" => Theme::Light,
-                "dark" => Theme::Dark,
-                _ => Theme::System,
-            };
+        |theme, cx| {
             crate::ui::theme::apply_theme_setting(theme, cx);
             save(cx, "theme", move |s| s.theme = theme)
         },
@@ -592,31 +627,27 @@ pub fn theme(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn overlay(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
-    let style = match s.overlay_style {
-        OverlayStyle::None => "none",
-        OverlayStyle::Minimal => "minimal",
-        OverlayStyle::Live => "live",
-    };
-    let mut rows = vec![dropdown(
+    let mut rows = vec![choice(
         "overlay_style",
         "settings.advanced.overlay.style.title",
         "settings.advanced.overlay.style.description",
-        vec![
-            DropdownOption::new("none", t("settings.advanced.overlay.style.options.none")),
-            DropdownOption::new(
-                "minimal",
+        [
+            (
+                OverlayStyle::None,
+                t("settings.advanced.overlay.style.options.none"),
+            ),
+            (
+                OverlayStyle::Minimal,
                 t("settings.advanced.overlay.style.options.minimal"),
             ),
-            DropdownOption::new("live", t("settings.advanced.overlay.style.options.live")),
+            (
+                OverlayStyle::Live,
+                t("settings.advanced.overlay.style.options.live"),
+            ),
         ],
-        style,
+        s.overlay_style,
         cx,
-        |value, cx| {
-            let style = match value.as_ref() {
-                "none" => OverlayStyle::None,
-                "minimal" => OverlayStyle::Minimal,
-                _ => OverlayStyle::Live,
-            };
+        |style, cx| {
             set(
                 cx,
                 "overlay_style",
@@ -626,30 +657,23 @@ pub fn overlay(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
         },
     )];
     if s.overlay_style != OverlayStyle::None {
-        let position = if s.overlay_position == OverlayPosition::Top {
-            "top"
-        } else {
-            "bottom"
-        };
-        rows.push(dropdown(
+        rows.push(choice(
             "overlay_position",
             "settings.advanced.overlay.position.title",
             "settings.advanced.overlay.position.description",
-            vec![
-                DropdownOption::new(
-                    "bottom",
+            [
+                (
+                    OverlayPosition::Bottom,
                     t("settings.advanced.overlay.position.options.bottom"),
                 ),
-                DropdownOption::new("top", t("settings.advanced.overlay.position.options.top")),
+                (
+                    OverlayPosition::Top,
+                    t("settings.advanced.overlay.position.options.top"),
+                ),
             ],
-            position,
+            s.overlay_position,
             cx,
-            |value, cx| {
-                let position = if value.as_ref() == "top" {
-                    OverlayPosition::Top
-                } else {
-                    OverlayPosition::Bottom
-                };
+            |position, cx| {
                 set(
                     cx,
                     "overlay_position",
@@ -818,40 +842,33 @@ pub fn lazy_stream_close(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn vad_backend(s: &AppSettings, cx: &App) -> AnyElement {
-    use crate::settings::VadBackend;
-    let selected = match s.vad_backend {
-        VadBackend::Silero => "silero",
-        VadBackend::Earshot => "earshot",
-    };
-    dropdown(
+    choice(
         "vad_backend",
         "settings.advanced.vadBackend.title",
         "settings.advanced.vadBackend.description",
-        vec![
-            DropdownOption::new("silero", t("settings.advanced.vadBackend.options.silero")),
-            DropdownOption::new("earshot", t("settings.advanced.vadBackend.options.earshot")),
+        [
+            (
+                VadBackend::Silero,
+                t("settings.advanced.vadBackend.options.silero"),
+            ),
+            (
+                VadBackend::Earshot,
+                t("settings.advanced.vadBackend.options.earshot"),
+            ),
         ],
-        selected,
+        s.vad_backend,
         cx,
-        |value, cx| {
-            let backend = if value.as_ref() == "earshot" {
-                VadBackend::Earshot
-            } else {
-                VadBackend::Silero
-            };
+        |backend, cx| {
             SettingsStore::global(cx).update(cx, |store, cx| {
                 let app = store.app().clone();
-                store.update_async(
+                store.update_async_then(
                     "vad_backend",
                     move |s| s.vad_backend = backend,
-                    async move {
-                        let result =
-                            shortcut::change_vad_backend_setting(app.clone(), backend).await;
-                        if let Err(error) = &result {
-                            let error = error.clone();
-                            app.with_ui(move |cx| crate::ui::toast::error(error, cx));
+                    shortcut::change_vad_backend_setting(app, backend),
+                    |result, cx| {
+                        if let Err(error) = result {
+                            crate::ui::toast::error(error, cx);
                         }
-                        result
                     },
                     cx,
                 )
@@ -861,32 +878,23 @@ pub fn vad_backend(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn keyboard_implementation(s: &AppSettings, cx: &App) -> AnyElement {
-    use crate::settings::KeyboardImplementation;
-    let selected = match s.keyboard_implementation {
-        KeyboardImplementation::Tauri => "tauri",
-        KeyboardImplementation::HandyKeys => "handy_keys",
-    };
-    dropdown(
+    choice(
         "keyboard_implementation",
         "settings.debug.keyboardImplementation.title",
         "settings.debug.keyboardImplementation.description",
-        vec![
-            DropdownOption::new(
-                "tauri",
+        [
+            (
+                KeyboardImplementation::Tauri,
                 t("settings.debug.keyboardImplementation.options.globalHotkey"),
             ),
-            DropdownOption::new(
-                "handy_keys",
+            (
+                KeyboardImplementation::HandyKeys,
                 t("settings.debug.keyboardImplementation.options.keyboardListener"),
             ),
         ],
-        selected,
+        s.keyboard_implementation,
         cx,
-        |value, cx| {
-            let implementation = match value.as_ref() {
-                "handy_keys" => KeyboardImplementation::HandyKeys,
-                _ => KeyboardImplementation::Tauri,
-            };
+        |implementation, cx| {
             let app = AppHandle::global().clone();
             cx.spawn(async move |cx| {
                 let result = crate::runtime::spawn_blocking(move || {
@@ -965,34 +973,20 @@ pub fn directory_row(
 }
 
 pub fn log_level(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.log_level {
-        LogLevel::Error => "error",
-        LogLevel::Warn => "warn",
-        LogLevel::Info => "info",
-        LogLevel::Debug => "debug",
-        LogLevel::Trace => "trace",
-    };
-    dropdown(
+    choice(
         "log_level",
         "settings.debug.logLevel.title",
         "settings.debug.logLevel.description",
-        vec![
-            DropdownOption::new("error", t("settings.debug.logLevel.options.error")),
-            DropdownOption::new("warn", t("settings.debug.logLevel.options.warn")),
-            DropdownOption::new("info", t("settings.debug.logLevel.options.info")),
-            DropdownOption::new("debug", t("settings.debug.logLevel.options.debug")),
-            DropdownOption::new("trace", t("settings.debug.logLevel.options.trace")),
+        [
+            (LogLevel::Error, t("settings.debug.logLevel.options.error")),
+            (LogLevel::Warn, t("settings.debug.logLevel.options.warn")),
+            (LogLevel::Info, t("settings.debug.logLevel.options.info")),
+            (LogLevel::Debug, t("settings.debug.logLevel.options.debug")),
+            (LogLevel::Trace, t("settings.debug.logLevel.options.trace")),
         ],
-        selected,
+        s.log_level,
         cx,
-        |value, cx| {
-            let level = match value.as_ref() {
-                "error" => LogLevel::Error,
-                "warn" => LogLevel::Warn,
-                "info" => LogLevel::Info,
-                "trace" => LogLevel::Trace,
-                _ => LogLevel::Debug,
-            };
+        |level, cx| {
             set(
                 cx,
                 "log_level",
@@ -1196,65 +1190,58 @@ pub fn always_on_microphone(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn recording_retention(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.recording_retention_period {
-        RecordingRetentionPeriod::Never => "never",
-        RecordingRetentionPeriod::PreserveLimit => "preserve_limit",
-        RecordingRetentionPeriod::Days3 => "days3",
-        RecordingRetentionPeriod::Weeks2 => "weeks2",
-        RecordingRetentionPeriod::Months3 => "months3",
-    };
-    SettingContainer::new(t("settings.debug.recordingRetention.title"))
-        .description(t("settings.debug.recordingRetention.description"))
-        .child(
-            Dropdown::new(
-                "recording_retention_period",
-                vec![
-                    DropdownOption::new("never", t("settings.debug.recordingRetention.never")),
-                    DropdownOption::new(
-                        "preserve_limit",
-                        t_with(
-                            "settings.debug.recordingRetention.preserveLimit",
-                            &[("count", &s.history_limit)],
-                        ),
-                    ),
-                    DropdownOption::new("days3", t("settings.debug.recordingRetention.days3")),
-                    DropdownOption::new("weeks2", t("settings.debug.recordingRetention.weeks2")),
-                    DropdownOption::new("months3", t("settings.debug.recordingRetention.months3")),
-                ],
-            )
-            .selected(Some(selected))
-            .placeholder(t("settings.debug.recordingRetention.placeholder"))
-            .disabled(store(cx).is_updating("recording_retention_period"))
-            .on_select(|value, _, cx| {
-                let period = match value.as_ref() {
-                    "never" => RecordingRetentionPeriod::Never,
-                    "days3" => RecordingRetentionPeriod::Days3,
-                    "weeks2" => RecordingRetentionPeriod::Weeks2,
-                    "months3" => RecordingRetentionPeriod::Months3,
-                    _ => RecordingRetentionPeriod::PreserveLimit,
-                };
-                SettingsStore::global(cx).update(cx, |store, cx| {
-                    let app = store.app().clone();
-                    store.update_async(
-                        "recording_retention_period",
-                        move |s| s.recording_retention_period = period,
-                        async move {
-                            let hm = app
-                                .state::<std::sync::Arc<crate::managers::history::HistoryManager>>(
-                                );
-                            crate::commands::history::update_recording_retention_period(
-                                app.clone(),
-                                hm,
-                                period,
-                            )
-                            .await
-                        },
-                        cx,
-                    )
-                });
-            }),
-        )
-        .into_any_element()
+    choice(
+        "recording_retention_period",
+        "settings.debug.recordingRetention.title",
+        "settings.debug.recordingRetention.description",
+        [
+            (
+                RecordingRetentionPeriod::Never,
+                t("settings.debug.recordingRetention.never"),
+            ),
+            (
+                RecordingRetentionPeriod::PreserveLimit,
+                t_with(
+                    "settings.debug.recordingRetention.preserveLimit",
+                    &[("count", &s.history_limit)],
+                ),
+            ),
+            (
+                RecordingRetentionPeriod::Days3,
+                t("settings.debug.recordingRetention.days3"),
+            ),
+            (
+                RecordingRetentionPeriod::Weeks2,
+                t("settings.debug.recordingRetention.weeks2"),
+            ),
+            (
+                RecordingRetentionPeriod::Months3,
+                t("settings.debug.recordingRetention.months3"),
+            ),
+        ],
+        s.recording_retention_period,
+        cx,
+        |period, cx| {
+            SettingsStore::global(cx).update(cx, |store, cx| {
+                let app = store.app().clone();
+                store.update_async(
+                    "recording_retention_period",
+                    move |s| s.recording_retention_period = period,
+                    async move {
+                        let hm =
+                            app.state::<std::sync::Arc<crate::managers::history::HistoryManager>>();
+                        crate::commands::history::update_recording_retention_period(
+                            app.clone(),
+                            hm,
+                            period,
+                        )
+                        .await
+                    },
+                    cx,
+                )
+            });
+        },
+    )
 }
 
 pub fn field_label(text: SharedString) -> impl IntoElement {

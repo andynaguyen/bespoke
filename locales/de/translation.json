@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "Basis-URL",
           "description": "API-Basis-URL für den ausgewählten Anbieter. Nur der benutzerdefinierte Anbieter kann bearbeitet werden.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Die Basis-URL wird vom ausgewählten Anbieter verwaltet."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API-Schlüssel",
@@ -458,7 +457,6 @@
           "title": "Ausgewählter Prompt",
           "description": "Wähle eine Vorlage zur Verfeinerung von Transkriptionen oder erstelle eine neue. Verwende ${output} im Prompt-Text, um auf das erfasste Transkript zu verweisen."
         },
-        "noPrompts": "Keine Prompts verfügbar",
         "selectPrompt": "Prompt auswählen",
         "createNew": "Neuen Prompt erstellen",
         "promptLabel": "Prompt-Name",
@@ -470,8 +468,7 @@
         "deletePrompt": "Prompt löschen",
         "createPrompt": "Prompt erstellen",
         "cancel": "Abbrechen",
-        "selectToEdit": "Wähle oben einen Prompt aus, um dessen Details anzuzeigen und zu bearbeiten.",
-        "createFirst": "Klicke oben auf 'Neuen Prompt erstellen', um deinen ersten Nachbearbeitungs-Prompt zu erstellen."
+        "selectToEdit": "Wähle oben einen Prompt aus, um dessen Details anzuzeigen und zu bearbeiten."
       }
     },
     "stats": {
@@ -613,8 +610,7 @@
         "preserveLimit": "Neueste {{count}} behalten",
         "days3": "Nach 3 Tagen",
         "weeks2": "Nach 2 Wochen",
-        "months3": "Nach 3 Monaten",
-        "placeholder": "Aufbewahrungszeitraum auswählen..."
+        "months3": "Nach 3 Monaten"
       },
       "alwaysOnMicrophone": {
         "label": "Mikrofon immer aktiv",

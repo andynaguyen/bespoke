@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "URL de base",
           "description": "URL de base de l'API del proveïdor seleccionat. Només es pot editar la del proveïdor personalitzat.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "El proveïdor seleccionat gestiona l'URL de base."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "Clau de l'API",
@@ -458,7 +457,6 @@
           "title": "Indicació seleccionada",
           "description": "Seleccioneu una plantilla per millorar les transcripcions o creeu-ne una de nova. Utilitzeu ${output} dins del text de la indicació per fer referència a la transcripció enregistrada."
         },
-        "noPrompts": "No hi ha indicacions disponibles",
         "selectPrompt": "Seleccioneu una indicació",
         "createNew": "Creeu una indicació nova",
         "promptLabel": "Nom de la indicació",
@@ -470,8 +468,7 @@
         "deletePrompt": "Suprimiu la indicació",
         "createPrompt": "Creeu la indicació",
         "cancel": "Cancel·leu",
-        "selectToEdit": "Seleccioneu una indicació more amunt per veure'n i editar-ne els detalls.",
-        "createFirst": "Feu clic a «Creeu una indicació nova» més amunt per crear la primera indicació de postprocessament."
+        "selectToEdit": "Seleccioneu una indicació more amunt per veure'n i editar-ne els detalls."
       }
     },
     "stats": {
@@ -628,8 +625,7 @@
         "preserveLimit": "Conserva els últims {{count}}",
         "days3": "Al cap de 3 dies",
         "weeks2": "Al cap de 2 setmanes",
-        "months3": "Al cap de 3 mesos",
-        "placeholder": "Selecciona el període de conservació..."
+        "months3": "Al cap de 3 mesos"
       },
       "alwaysOnMicrophone": {
         "label": "Micròfon sempre actiu",

@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "Basis-URL",
           "description": "API-basis-URL voor de geselecteerde provider. Alleen de aangepaste provider kan worden bewerkt.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "De basis-URL wordt beheerd door de geselecteerde provider."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API-sleutel",
@@ -458,7 +457,6 @@
           "title": "Geselecteerde prompt",
           "description": "Selecteer een sjabloon voor het verfijnen van transcripties of maak een nieuwe aan. Gebruik ${output} in de prompttekst om naar de gemaakte transcriptie te verwijzen."
         },
-        "noPrompts": "Geen prompts beschikbaar",
         "selectPrompt": "Selecteer een prompt",
         "createNew": "Nieuwe prompt maken",
         "promptLabel": "Promptnaam",
@@ -470,8 +468,7 @@
         "deletePrompt": "Prompt verwijderen",
         "createPrompt": "Prompt maken",
         "cancel": "Annuleren",
-        "selectToEdit": "Selecteer hierboven een prompt om de details te bekijken en te bewerken.",
-        "createFirst": "Klik hierboven op 'Nieuwe prompt maken' om je eerste naverwerkingsprompt aan te maken."
+        "selectToEdit": "Selecteer hierboven een prompt om de details te bekijken en te bewerken."
       }
     },
     "stats": {
@@ -626,8 +623,7 @@
         "preserveLimit": "Bewaar de nieuwste {{count}}",
         "days3": "Na 3 dagen",
         "weeks2": "Na 2 weken",
-        "months3": "Na 3 maanden",
-        "placeholder": "Selecteer bewaarperiode..."
+        "months3": "Na 3 maanden"
       },
       "alwaysOnMicrophone": {
         "label": "Microfoon altijd aan",

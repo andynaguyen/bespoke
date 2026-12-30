@@ -8,7 +8,8 @@ use gpui_component::input::{InputEvent, InputState};
 
 use crate::i18n::{t, t_with};
 use crate::managers::history::HistoryManager;
-use crate::settings::{AppSettings, PasteMethod};
+use crate::managers::model::effective_language;
+use crate::settings::AppSettings;
 use crate::ui::components::{
     Dropdown, DropdownOption, RowDirection, SettingContainer, SettingsGroup, Spinner, TextField,
     Typography, reset_button,
@@ -44,22 +45,6 @@ fn picker_language(code: &str) -> String {
     } else {
         recognition_language(code).to_string()
     }
-}
-
-fn effective_language(intent: &str, supported: &[String], detection: bool) -> String {
-    if supported.is_empty() {
-        return picker_language(intent);
-    }
-    if intent != "auto" && supports_language_code(supported, intent) {
-        return picker_language(intent);
-    }
-    if detection {
-        return "auto".into();
-    }
-    if supports_language_code(supported, "en") {
-        return "en".into();
-    }
-    picker_language(&supported[0])
 }
 
 impl DictationSettings {
@@ -219,11 +204,11 @@ impl DictationSettings {
             return;
         };
         let settings = &self.store.read(cx).settings;
-        let selected = effective_language(
+        let selected = picker_language(&effective_language(
             &settings.selected_language,
             &model.supported_languages,
             model.supports_language_detection,
-        );
+        ));
         let options: Vec<(SharedString, SharedString)> = selectable_languages()
             .filter(|(code, _)| {
                 model.supported_languages.is_empty()
@@ -348,29 +333,6 @@ impl DictationSettings {
                 )
                 .into_any_element(),
         )
-    }
-
-    fn paste_method_row(&self, s: &AppSettings, cx: &App) -> AnyElement {
-        let store = self.store.read(cx);
-        let method = s.paste_method;
-        SettingContainer::new(t("settings.advanced.pasteMethod.title"))
-            .description(t("settings.advanced.pasteMethod.description"))
-            .child(
-                div().flex().flex_col().gap_2().child(
-                    Dropdown::new("paste_method", rows::paste_method_options(method))
-                        .selected(Some(rows::paste_method_value(method)))
-                        .disabled(store.is_updating("paste_method"))
-                        .on_select(|value, _, cx| {
-                            let method = match value.as_ref() {
-                                "direct" => PasteMethod::Direct,
-                                "none" => PasteMethod::None,
-                                _ => PasteMethod::CtrlV,
-                            };
-                            save(cx, "paste_method", move |s| s.paste_method = method);
-                        }),
-                ),
-            )
-            .into_any_element()
     }
 }
 
@@ -525,7 +487,7 @@ impl DictationSettings {
     fn pasting_group(&self, s: &AppSettings, cx: &App) -> SettingsGroup {
         SettingsGroup::new()
             .title(t("settings.advanced.groups.pasting"))
-            .child(self.paste_method_row(s, cx))
+            .child(rows::paste_method(s, cx))
             .child(rows::clipboard_handling(s, cx))
     }
 

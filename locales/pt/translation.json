@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "URL Base",
           "description": "URL base da API para o provedor selecionado. Apenas o provedor personalizado pode ser editado.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "A URL base é gerenciada pelo provedor selecionado."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "Chave da API",
@@ -458,7 +457,6 @@
           "title": "Prompt Selecionado",
           "description": "Selecione um modelo para refinar transcrições ou crie um novo. Use ${output} dentro do texto do prompt para referenciar a transcrição capturada."
         },
-        "noPrompts": "Nenhum prompt disponível",
         "selectPrompt": "Selecionar um prompt",
         "createNew": "Criar Novo Prompt",
         "promptLabel": "Rótulo do Prompt",
@@ -470,8 +468,7 @@
         "deletePrompt": "Excluir Prompt",
         "createPrompt": "Criar Prompt",
         "cancel": "Cancelar",
-        "selectToEdit": "Selecione um prompt acima para visualizar e editar seus detalhes.",
-        "createFirst": "Clique em 'Criar Novo Prompt' acima para criar seu primeiro prompt de pós-processamento."
+        "selectToEdit": "Selecione um prompt acima para visualizar e editar seus detalhes."
       }
     },
     "stats": {
@@ -615,8 +612,7 @@
         "preserveLimit": "Manter as últimas {{count}}",
         "days3": "Após 3 dias",
         "weeks2": "Após 2 semanas",
-        "months3": "Após 3 meses",
-        "placeholder": "Selecionar período de retenção..."
+        "months3": "Após 3 meses"
       },
       "alwaysOnMicrophone": {
         "label": "Microfone Sempre Ativo",

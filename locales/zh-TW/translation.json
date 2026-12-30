@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "基礎網址",
           "description": "所選供應商的 API 基礎網址，僅自訂供應商可編輯。",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "基礎網址由所選供應商管理。"
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API 金鑰",
@@ -458,7 +457,6 @@
           "title": "已選提示詞",
           "description": "選擇用於最佳化轉錄的範本或建立新範本。在提示詞文字中使用 ${output} 來引用轉錄結果。"
         },
-        "noPrompts": "沒有可用的提示詞",
         "selectPrompt": "選擇提示詞",
         "createNew": "建立新提示詞",
         "promptLabel": "提示詞名稱",
@@ -470,8 +468,7 @@
         "deletePrompt": "刪除提示詞",
         "createPrompt": "建立提示詞",
         "cancel": "取消",
-        "selectToEdit": "選擇上方的提示詞以檢視和編輯其詳細資訊",
-        "createFirst": "點選上方的「建立新提示詞」來建立您的第一個後處理提示詞"
+        "selectToEdit": "選擇上方的提示詞以檢視和編輯其詳細資訊"
       }
     },
     "stats": {
@@ -612,8 +609,7 @@
         "preserveLimit": "保留最新 {{count}} 筆",
         "days3": "3 天後",
         "weeks2": "2 週後",
-        "months3": "3 個月後",
-        "placeholder": "選擇保留期限..."
+        "months3": "3 個月後"
       },
       "alwaysOnMicrophone": {
         "label": "麥克風常開",

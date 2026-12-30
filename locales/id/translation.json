@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "URL Dasar",
           "description": "URL dasar API untuk penyedia yang dipilih. Hanya penyedia kustom yang dapat diedit.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "URL dasar dikelola oleh penyedia yang dipilih."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "Kunci API",
@@ -458,7 +457,6 @@
           "title": "Prompt Terpilih",
           "description": "Pilih templat untuk menyempurnakan transkripsi atau buat yang baru. Gunakan ${output} dalam teks prompt untuk merujuk ke hasil transkripsi."
         },
-        "noPrompts": "Tidak ada prompt yang tersedia",
         "selectPrompt": "Pilih prompt",
         "createNew": "Buat Prompt Baru",
         "promptLabel": "Label Prompt",
@@ -470,8 +468,7 @@
         "deletePrompt": "Hapus Prompt",
         "createPrompt": "Buat Prompt",
         "cancel": "Batal",
-        "selectToEdit": "Pilih prompt di atas untuk melihat dan mengedit detailnya.",
-        "createFirst": "Klik 'Buat Prompt Baru' di atas untuk membuat prompt pascaproses pertama Anda."
+        "selectToEdit": "Pilih prompt di atas untuk melihat dan mengedit detailnya."
       }
     },
     "stats": {
@@ -625,8 +622,7 @@
         "preserveLimit": "Simpan {{count}} terbaru",
         "days3": "Setelah 3 hari",
         "weeks2": "Setelah 2 minggu",
-        "months3": "Setelah 3 bulan",
-        "placeholder": "Pilih masa penyimpanan..."
+        "months3": "Setelah 3 bulan"
       },
       "alwaysOnMicrophone": {
         "label": "Mikrofon Selalu Aktif",

@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "Basis-URL",
           "description": "API-basis-URL for den valgte udbyder. Kun den brugerdefinerede udbyder kan redigeres.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Basis-URL'en administreres af den valgte udbyder."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API-nøgle",
@@ -458,7 +457,6 @@
           "title": "Valgt prompt",
           "description": "Vælg en skabelon til at forfine transskriptioner, eller opret en ny. Brug ${output} i promptteksten for at referere til den fangede transskription."
         },
-        "noPrompts": "Ingen prompts tilgængelige",
         "selectPrompt": "Vælg en prompt",
         "createNew": "Opret ny prompt",
         "promptLabel": "Promptnavn",
@@ -470,8 +468,7 @@
         "deletePrompt": "Slet prompt",
         "createPrompt": "Opret prompt",
         "cancel": "Annuller",
-        "selectToEdit": "Vælg en prompt ovenfor for at se og redigere dens detaljer.",
-        "createFirst": "Klik på 'Opret ny prompt' ovenfor for at oprette din første efterbehandlingsprompt."
+        "selectToEdit": "Vælg en prompt ovenfor for at se og redigere dens detaljer."
       }
     },
     "stats": {
@@ -626,8 +623,7 @@
         "preserveLimit": "Behold de seneste {{count}}",
         "days3": "Efter 3 dage",
         "weeks2": "Efter 2 uger",
-        "months3": "Efter 3 måneder",
-        "placeholder": "Vælg opbevaringsperiode..."
+        "months3": "Efter 3 måneder"
       },
       "alwaysOnMicrophone": {
         "label": "Altid aktiv mikrofon",

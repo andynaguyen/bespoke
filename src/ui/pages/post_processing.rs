@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, App, Bounds, Context, Entity, Focusable, MouseButton, Pixels,
-    SharedString, Subscription, Window, anchored, canvas, deferred, div, point, prelude::*, px,
+    Animation, AnimationExt, AnyElement, App, Bounds, Context, Entity, Focusable, MouseButton,
+    Pixels, SharedString, Subscription, Window, anchored, deferred, div, point, prelude::*, px,
     rems,
 };
 use gpui_component::input::{InputEvent, InputState};
@@ -13,7 +13,8 @@ use crate::settings::{APPLE_INTELLIGENCE_PROVIDER_ID, AppSettings};
 use crate::shortcut;
 use crate::ui::components::{
     Button, ButtonVariant, Dropdown, DropdownOption, KeyboardFocus, RowDirection, SettingContainer,
-    SettingLayout, TextArea, TextField, Tooltip, Typography, error_alert, icon,
+    SettingLayout, TextArea, TextField, Tooltip, Typography, bounds_tracker, error_alert, icon,
+    notify_on_change,
 };
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette, shadow};
@@ -160,17 +161,11 @@ impl PostProcessingApi {
         });
 
         if provider_id != APPLE_INTELLIGENCE_PROVIDER_ID {
-            let provider = settings.post_process_provider(&provider_id);
             let has_key = settings
                 .post_process_api_keys
                 .get(&provider_id)
                 .is_some_and(|k| !k.trim().is_empty());
-            let configured = match provider {
-                Some(p) if p.id == "custom" => !p.base_url.trim().is_empty(),
-                Some(_) => has_key,
-                None => false,
-            };
-            if configured {
+            if provider_id == "custom" || has_key {
                 self.store.update(cx, |store, cx| {
                     store.fetch_post_process_models(provider_id, cx)
                 });
@@ -193,32 +188,25 @@ impl PostProcessingApi {
         if value.is_empty() || value == current {
             return;
         }
-        let key = format!("post_process_base_url:{provider_id}");
-        let app = AppHandle::global().clone();
-        let store = self.store.clone();
-        self.store.update(cx, |s, cx| {
-            s.post_process_models.remove(&provider_id);
+        self.store.update(cx, |store, cx| {
+            store.post_process_models.remove(&provider_id);
             let id = provider_id.clone();
-            s.update_async_then(
-                &key,
-                |_| {},
-                async move {
-                    crate::runtime::spawn_blocking(move || {
-                        shortcut::change_post_process_base_url_setting(
-                            app.clone(),
-                            id.clone(),
-                            value,
-                        )?;
-                        shortcut::change_post_process_model_setting(app, id, String::new())
-                    })
-                    .await
-                    .map_err(|e| e.to_string())?
+            let stored = value.clone();
+            store.update(
+                "post_process_base_url",
+                move |s| {
+                    if let Some(provider) = s.post_process_provider_mut(&id) {
+                        provider.base_url = stored;
+                    }
+                    s.post_process_models.insert(id, String::new());
                 },
-                move |_, cx| {
-                    store.update(cx, |s, cx| {
-                        s.post_process_models.remove(&provider_id);
-                        cx.notify();
-                    });
+                move |app| {
+                    shortcut::change_post_process_base_url_setting(
+                        app.clone(),
+                        provider_id.clone(),
+                        value,
+                    )?;
+                    shortcut::change_post_process_model_setting(app, provider_id, String::new())
                 },
                 cx,
             );
@@ -239,11 +227,10 @@ impl PostProcessingApi {
         }
         self.store.update(cx, |store, cx| {
             store.post_process_models.remove(&provider_id);
-            let key: &'static str = "post_process_api_key";
             let id = provider_id.clone();
             let stored = value.clone();
             store.update(
-                key,
+                "post_process_api_key",
                 move |s| {
                     s.post_process_api_keys.insert(id, stored);
                 },
@@ -342,7 +329,6 @@ impl PostProcessingApi {
 
         let open = self.model_menu_open && focused;
         let field = self.model_field;
-        let entity = cx.entity().downgrade();
         let menu = open.then(|| {
             let mut menu = div()
                 .id("model-options")
@@ -525,16 +511,10 @@ impl PostProcessingApi {
                     )
                     .children(value_overlay)
                     .child(indicators)
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = entity.update(cx, |this, _| this.model_field = bounds);
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
+                    .child(bounds_tracker(
+                        cx.entity().downgrade(),
+                        |this: &mut Self| &mut this.model_field,
+                    ))
                     .children(menu),
             )
             .child(
@@ -561,10 +541,7 @@ impl PostProcessingApi {
                             }))
                     })
                     .tooltip(|_, cx| {
-                        crate::ui::components::Tooltip::text(
-                            t("settings.postProcessing.api.model.refreshModels"),
-                            cx,
-                        )
+                        Tooltip::text(t("settings.postProcessing.api.model.refreshModels"), cx)
                     })
                     .child(if fetching {
                         crate::ui::components::Spinner::loader(rems(1.), p.text.a(0.6))
@@ -583,7 +560,7 @@ impl Render for PostProcessingApi {
         let is_apple = provider_id == APPLE_INTELLIGENCE_PROVIDER_ID;
         let is_custom = provider_id == "custom";
         let store = self.store.read(cx);
-        let base_url_updating = store.is_updating(&format!("post_process_base_url:{provider_id}"));
+        let base_url_updating = store.is_updating("post_process_base_url");
         let api_key_updating = store.is_updating("post_process_api_key");
 
         let providers: Vec<DropdownOption> = settings
@@ -592,7 +569,7 @@ impl Render for PostProcessingApi {
             .map(|p| DropdownOption::new(p.id.clone(), p.label.clone()))
             .collect();
 
-        let mut rows: Vec<gpui::AnyElement> = vec![
+        let mut rows: Vec<AnyElement> = vec![
             SettingContainer::new(t("settings.postProcessing.api.provider.title"))
                 .description(t("settings.postProcessing.api.provider.description"))
                 .child(
@@ -629,26 +606,11 @@ impl Render for PostProcessingApi {
                         .description(t("settings.postProcessing.api.baseUrl.description"))
                         .layout(SettingLayout::Stacked)
                         .child(
-                            div()
-                                .id("base-url-field")
-                                .flex()
-                                .row_dir()
+                            TextField::new(&self.base_url)
+                                .compact()
+                                .disabled(base_url_updating)
                                 .flex_1()
-                                .min_w(px(200.))
-                                .child(
-                                    TextField::new(&self.base_url)
-                                        .compact()
-                                        .disabled(base_url_updating)
-                                        .flex_1(),
-                                )
-                                .when(base_url_updating, |el| {
-                                    el.tooltip(|_, cx| {
-                                        Tooltip::text(
-                                            t("settings.postProcessing.api.baseUrl.managed"),
-                                            cx,
-                                        )
-                                    })
-                                }),
+                                .min_w(px(200.)),
                         )
                         .into_any_element(),
                 );
@@ -718,16 +680,8 @@ impl PostProcessingPrompts {
             cx.observe_in(&store, window, |this, _, window, cx| {
                 this.sync_drafts(window, cx)
             }),
-            cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify()
-                }
-            }),
-            cx.subscribe(&text, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify()
-                }
-            }),
+            notify_on_change(&name, cx),
+            notify_on_change(&text, cx),
         ];
         let mut this = Self {
             store,
@@ -797,18 +751,8 @@ impl PostProcessingPrompts {
         }
         let app = AppHandle::global().clone();
         let id = shortcut::add_post_process_prompt(app, name, text).id;
-        self.creating = false;
-        self.shown_prompt = None;
-        self.store.update(cx, |store, cx| {
-            store.reload_unless_writing(cx);
-            let stored = id.clone();
-            store.update(
-                "post_process_selected_prompt_id",
-                move |s| s.post_process_selected_prompt_id = Some(stored),
-                move |app| shortcut::set_post_process_selected_prompt(app, id),
-                cx,
-            );
-        });
+        self.store.update(cx, |s, cx| s.reload_unless_writing(cx));
+        self.select(id, cx);
         cx.notify();
     }
 
@@ -825,7 +769,6 @@ impl PostProcessingPrompts {
         {
             log::error!("Failed to update prompt: {e}");
         }
-        self.shown_prompt = None;
         self.store.update(cx, |s, cx| s.reload_unless_writing(cx));
     }
 
@@ -837,8 +780,6 @@ impl PostProcessingPrompts {
         {
             log::error!("Failed to delete prompt: {e}");
         }
-        self.creating = false;
-        self.shown_prompt = None;
         self.store.update(cx, |s, cx| s.reload_unless_writing(cx));
     }
 
@@ -856,7 +797,7 @@ impl PostProcessingPrompts {
         });
     }
 
-    fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn editor(&self, buttons: [Button; 2], cx: &App) -> AnyElement {
         let p = palette(cx);
         div()
             .flex()
@@ -883,6 +824,8 @@ impl PostProcessingPrompts {
                     .child(TextArea::new(&self.text))
                     .child(prompt_tip(p.mid_gray.a(0.7))),
             )
+            .child(div().flex().row_dir().gap_2().pt_2().children(buttons))
+            .into_any_element()
     }
 }
 
@@ -911,10 +854,9 @@ impl Render for PostProcessingPrompts {
         let settings = self.store.read(cx).settings.clone();
         let store = self.store.read(cx);
         let selecting = store.is_updating("post_process_selected_prompt_id");
-        let prompts = settings.post_process_prompts.clone();
+        let prompts = &settings.post_process_prompts;
         let selected = self.selected(cx);
         let (name, text) = self.drafts(cx);
-        let has_prompts = !prompts.is_empty();
         let dirty = selected
             .as_ref()
             .is_some_and(|p| name != p.name || text != p.prompt.trim());
@@ -933,11 +875,7 @@ impl Render for PostProcessingPrompts {
                         .collect(),
                 )
                 .selected(settings.post_process_selected_prompt_id.clone())
-                .placeholder(if has_prompts {
-                    t("settings.postProcessing.prompts.selectPrompt")
-                } else {
-                    t("settings.postProcessing.prompts.noPrompts")
-                })
+                .placeholder(t("settings.postProcessing.prompts.selectPrompt"))
                 .disabled(selecting || self.creating)
                 .flex_1()
                 .min_w_0()
@@ -958,60 +896,36 @@ impl Render for PostProcessingPrompts {
             );
 
         let body = if self.creating {
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(self.editor(cx))
-                .child(
-                    div()
-                        .flex()
-                        .row_dir()
-                        .gap_2()
-                        .pt_2()
-                        .child(
-                            Button::new("create-prompt-confirm")
-                                .disabled(name.is_empty() || text.is_empty())
-                                .child(t("settings.postProcessing.prompts.createPrompt"))
-                                .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
-                        )
-                        .child(
-                            Button::new("create-prompt-cancel")
-                                .variant(ButtonVariant::Secondary)
-                                .child(t("settings.postProcessing.prompts.cancel"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.cancel_create(window, cx)
-                                })),
+            self.editor(
+                [
+                    Button::new("create-prompt-confirm")
+                        .disabled(name.is_empty() || text.is_empty())
+                        .child(t("settings.postProcessing.prompts.createPrompt"))
+                        .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
+                    Button::new("create-prompt-cancel")
+                        .variant(ButtonVariant::Secondary)
+                        .child(t("settings.postProcessing.prompts.cancel"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.cancel_create(window, cx)),
                         ),
-                )
-                .into_any_element()
+                ],
+                cx,
+            )
         } else if selected.is_some() {
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(self.editor(cx))
-                .child(
-                    div()
-                        .flex()
-                        .row_dir()
-                        .gap_2()
-                        .pt_2()
-                        .child(
-                            Button::new("update-prompt")
-                                .disabled(name.is_empty() || text.is_empty() || !dirty)
-                                .child(t("settings.postProcessing.prompts.updatePrompt"))
-                                .on_click(cx.listener(|this, _, _, cx| this.update_prompt(cx))),
-                        )
-                        .child(
-                            Button::new("delete-prompt")
-                                .variant(ButtonVariant::Secondary)
-                                .disabled(prompts.len() <= 1)
-                                .child(t("settings.postProcessing.prompts.deletePrompt"))
-                                .on_click(cx.listener(|this, _, _, cx| this.delete_prompt(cx))),
-                        ),
-                )
-                .into_any_element()
+            self.editor(
+                [
+                    Button::new("update-prompt")
+                        .disabled(name.is_empty() || text.is_empty() || !dirty)
+                        .child(t("settings.postProcessing.prompts.updatePrompt"))
+                        .on_click(cx.listener(|this, _, _, cx| this.update_prompt(cx))),
+                    Button::new("delete-prompt")
+                        .variant(ButtonVariant::Secondary)
+                        .disabled(prompts.len() <= 1)
+                        .child(t("settings.postProcessing.prompts.deletePrompt"))
+                        .on_click(cx.listener(|this, _, _, cx| this.delete_prompt(cx))),
+                ],
+                cx,
+            )
         } else {
             div()
                 .p_3()
@@ -1023,11 +937,7 @@ impl Render for PostProcessingPrompts {
                     div()
                         .sm_text()
                         .text_color(p.mid_gray)
-                        .child(if has_prompts {
-                            t("settings.postProcessing.prompts.selectToEdit")
-                        } else {
-                            t("settings.postProcessing.prompts.createFirst")
-                        }),
+                        .child(t("settings.postProcessing.prompts.selectToEdit")),
                 )
                 .into_any_element()
         };

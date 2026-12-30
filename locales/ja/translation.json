@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "ベース URL",
           "description": "選択したプロバイダーの API ベース URL。カスタムプロバイダーのみ編集可能。",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "ベース URL は選択したプロバイダーが管理します。"
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API キー",
@@ -458,7 +457,6 @@
           "title": "選択したプロンプト",
           "description": "文字起こしを改善するテンプレートを選択するか、新しく作成します。プロンプトテキスト内で ${output} を使用して、キャプチャした文字起こしを参照します。"
         },
-        "noPrompts": "プロンプトがありません",
         "selectPrompt": "プロンプトを選択",
         "createNew": "新しいプロンプトを作成",
         "promptLabel": "プロンプト名",
@@ -470,8 +468,7 @@
         "deletePrompt": "プロンプトを削除",
         "createPrompt": "プロンプトを作成",
         "cancel": "キャンセル",
-        "selectToEdit": "上からプロンプトを選択して、詳細を表示・編集します。",
-        "createFirst": "上の「新しいプロンプトを作成」をクリックして、最初の後処理プロンプトを作成してください。"
+        "selectToEdit": "上からプロンプトを選択して、詳細を表示・編集します。"
       }
     },
     "stats": {
@@ -612,8 +609,7 @@
         "preserveLimit": "最新{{count}}件を保持",
         "days3": "3日後",
         "weeks2": "2週間後",
-        "months3": "3ヶ月後",
-        "placeholder": "保持期間を選択…"
+        "months3": "3ヶ月後"
       },
       "alwaysOnMicrophone": {
         "label": "マイク常時オン",

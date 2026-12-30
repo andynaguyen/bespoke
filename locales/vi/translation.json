@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "URL cơ sở",
           "description": "URL cơ sở API cho nhà cung cấp đã chọn. Chỉ có thể chỉnh sửa nhà cung cấp tùy chỉnh.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "URL cơ sở do nhà cung cấp đã chọn quản lý."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "Khóa API",
@@ -458,7 +457,6 @@
           "title": "Prompt đã chọn",
           "description": "Chọn một mẫu để tinh chỉnh bản ghi hoặc tạo mới. Sử dụng ${output} trong văn bản prompt để tham chiếu bản ghi đã chụp."
         },
-        "noPrompts": "Không có prompt nào",
         "selectPrompt": "Chọn một prompt",
         "createNew": "Tạo Prompt mới",
         "promptLabel": "Nhãn Prompt",
@@ -470,8 +468,7 @@
         "deletePrompt": "Xóa Prompt",
         "createPrompt": "Tạo Prompt",
         "cancel": "Hủy",
-        "selectToEdit": "Chọn một prompt ở trên để xem và chỉnh sửa chi tiết.",
-        "createFirst": "Nhấn 'Tạo Prompt mới' ở trên để tạo prompt xử lý sau đầu tiên của bạn."
+        "selectToEdit": "Chọn một prompt ở trên để xem và chỉnh sửa chi tiết."
       }
     },
     "stats": {
@@ -612,8 +609,7 @@
         "preserveLimit": "Giữ {{count}} bản mới nhất",
         "days3": "Sau 3 ngày",
         "weeks2": "Sau 2 tuần",
-        "months3": "Sau 3 tháng",
-        "placeholder": "Chọn thời gian lưu giữ..."
+        "months3": "Sau 3 tháng"
       },
       "alwaysOnMicrophone": {
         "label": "Micrô luôn bật",

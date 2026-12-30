@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "Bas-URL",
           "description": "API-bas-URL för den valda leverantören. Endast den anpassade leverantören kan redigeras.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Bas-URL:en hanteras av den valda leverantören."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API-nyckel",
@@ -458,7 +457,6 @@
           "title": "Vald prompt",
           "description": "Välj en mall för att förfina transkriptioner eller skapa en ny. Använd ${output} inuti prompttexten för att referera till den fångade transkriptionen."
         },
-        "noPrompts": "Inga prompter tillgängliga",
         "selectPrompt": "Välj en prompt",
         "createNew": "Skapa ny prompt",
         "promptLabel": "Prompt-etikett",
@@ -470,8 +468,7 @@
         "deletePrompt": "Ta bort prompt",
         "createPrompt": "Skapa prompt",
         "cancel": "Avbryt",
-        "selectToEdit": "Välj en prompt ovan för att visa och redigera dess detaljer.",
-        "createFirst": "Klicka på 'Skapa ny prompt' ovan för att skapa din första prompt för efterbearbetning."
+        "selectToEdit": "Välj en prompt ovan för att visa och redigera dess detaljer."
       }
     },
     "stats": {
@@ -613,8 +610,7 @@
         "preserveLimit": "Behåll de senaste {{count}}",
         "days3": "Efter 3 dagar",
         "weeks2": "Efter 2 veckor",
-        "months3": "Efter 3 månader",
-        "placeholder": "Välj lagringsperiod..."
+        "months3": "Efter 3 månader"
       },
       "alwaysOnMicrophone": {
         "label": "Alltid påslagen mikrofon",

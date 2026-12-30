@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "Základní URL",
           "description": "Základní URL API pro vybraného poskytovatele. Upravitelné je pouze u vlastního poskytovatele.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Základní URL spravuje vybraný poskytovatel."
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API klíč",
@@ -458,7 +457,6 @@
           "title": "Vybraný prompt",
           "description": "Vyberte šablonu pro zpřesnění přepisu nebo vytvořte novou. V textu promptu použijte ${output} pro vložení zachyceného přepisu."
         },
-        "noPrompts": "Nejsou k dispozici žádné prompty",
         "selectPrompt": "Vyberte prompt",
         "createNew": "Vytvořit nový prompt",
         "promptLabel": "Název promptu",
@@ -470,8 +468,7 @@
         "deletePrompt": "Smazat prompt",
         "createPrompt": "Vytvořit prompt",
         "cancel": "Zrušit",
-        "selectToEdit": "Vyberte výše prompt, abyste zobrazili a upravili jeho podrobnosti.",
-        "createFirst": "Klikněte nahoře na 'Vytvořit nový prompt' a vytvořte svůj první prompt pro následné zpracování."
+        "selectToEdit": "Vyberte výše prompt, abyste zobrazili a upravili jeho podrobnosti."
       }
     },
     "stats": {
@@ -618,8 +615,7 @@
         "preserveLimit": "Ponechat posledních {{count}}",
         "days3": "Po 3 dnech",
         "weeks2": "Po 2 týdnech",
-        "months3": "Po 3 měsících",
-        "placeholder": "Vyberte dobu uchování..."
+        "months3": "Po 3 měsících"
       },
       "alwaysOnMicrophone": {
         "label": "Vždy zapnutý mikrofon",

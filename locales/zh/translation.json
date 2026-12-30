@@ -435,8 +435,7 @@
         "baseUrl": {
           "title": "基础 URL",
           "description": "所选提供商的 API 基础 URL。仅自定义提供商可编辑。",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "基础 URL 由所选提供商管理。"
+          "placeholder": "https://api.openai.com/v1"
         },
         "apiKey": {
           "title": "API 密钥",
@@ -458,7 +457,6 @@
           "title": "已选提示词",
           "description": "选择用于优化转录的模板或创建新模板。在提示词文本中使用 ${output} 来引用捕获的转录。"
         },
-        "noPrompts": "没有可用的提示词",
         "selectPrompt": "选择提示词",
         "createNew": "创建新提示词",
         "promptLabel": "提示词名称",
@@ -470,8 +468,7 @@
         "deletePrompt": "删除提示词",
         "createPrompt": "创建提示词",
         "cancel": "取消",
-        "selectToEdit": "选择上方的提示词以查看和编辑其详细信息。",
-        "createFirst": "点击上方的「创建新提示词」来创建您的第一个后处理提示词。"
+        "selectToEdit": "选择上方的提示词以查看和编辑其详细信息。"
       }
     },
     "stats": {
@@ -612,8 +609,7 @@
         "preserveLimit": "保留最新 {{count}} 条",
         "days3": "3 天后",
         "weeks2": "2 周后",
-        "months3": "3 个月后",
-        "placeholder": "选择保留期限..."
+        "months3": "3 个月后"
       },
       "alwaysOnMicrophone": {
         "label": "麦克风常开",
