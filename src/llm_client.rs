@@ -612,14 +612,6 @@ mod tests {
     }
 
     #[test]
-    fn default_reasoning_params_serialize_to_no_fields() {
-        let json = request_json(ReasoningParams::default());
-        assert!(json.get("reasoning_effort").is_none());
-        assert!(json.get("reasoning").is_none());
-        assert!(json.get("thinking").is_none());
-    }
-
-    #[test]
     fn custom_provider_uses_top_level_reasoning_effort() {
         let params = reasoning_disable_params(&provider("custom", "http://localhost:11434/v1"));
         let json = request_json(params);

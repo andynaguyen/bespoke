@@ -273,18 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn global_points_become_local_to_their_display() {
-        let left = [-1920.0, 37.0, 1920.0, 1080.0];
-        assert_eq!(to_local(left, [-1920.0, 37.0]), [0.0, 0.0]);
-        assert_eq!(to_local(left, [-960.0, 577.0]), [960.0, 540.0]);
-        let above = [0.0, -1440.0, 2560.0, 1440.0];
-        assert_eq!(to_local(above, [1280.0, -720.0]), [1280.0, 720.0]);
-        let right = [1728.0, 0.0, 1920.0, 1080.0];
-        assert_eq!(to_local(right, [1828.0, 50.0]), [100.0, 50.0]);
-        assert_eq!(to_local(LAPTOP, [864.0, 558.5]), [864.0, 558.5]);
-    }
-
-    #[test]
     fn area_source_rects_are_local_to_their_display() {
         let left = [-1920.0, 37.0, 1920.0, 1080.0];
         assert_eq!(
@@ -331,12 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn target_frames_carry_their_display_scale() {
-        let f = with_scale([-1920.0, 37.0, 1920.0, 1080.0], 1.0);
-        assert_eq!(
-            (f.x, f.y, f.width, f.height, f.scale),
-            (-1920.0, 37.0, 1920.0, 1080.0, 1.0)
-        );
+    fn a_display_without_a_scale_counts_as_retina() {
         assert_eq!(with_scale(LAPTOP, f64::NAN).scale, 2.0);
     }
 

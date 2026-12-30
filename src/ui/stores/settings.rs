@@ -424,14 +424,6 @@ mod tests {
     }
 
     #[test]
-    fn the_first_write_for_a_setting_starts_at_once() {
-        let mut queue = WriteQueue::<u32>::default();
-        let k = key("volume");
-        assert_eq!(queue.start_or_wait(&k, 1), Some(1));
-        assert!(!queue.is_idle());
-    }
-
-    #[test]
     fn waiting_writes_run_in_the_order_they_arrived() {
         let mut queue = WriteQueue::<u32>::default();
         let k = key("volume");
@@ -440,18 +432,7 @@ mod tests {
         assert_eq!(queue.start_or_wait(&k, 3), None);
         assert_eq!(queue.finish_and_take_next(&k), Some(2));
         assert_eq!(queue.finish_and_take_next(&k), Some(3));
-        assert_eq!(queue.finish_and_take_next(&k), None);
-        assert!(queue.is_idle());
-    }
-
-    #[test]
-    fn the_queue_is_busy_while_a_write_waits() {
-        let mut queue = WriteQueue::<u32>::default();
-        let k = key("volume");
-        assert_eq!(queue.start_or_wait(&k, 1), Some(1));
-        assert_eq!(queue.start_or_wait(&k, 2), None);
-        assert_eq!(queue.finish_and_take_next(&k), Some(2));
-        assert!(!queue.is_idle());
+        assert!(!queue.is_idle(), "the last write is still running");
         assert_eq!(queue.finish_and_take_next(&k), None);
         assert!(queue.is_idle());
     }

@@ -301,14 +301,6 @@ mod tests {
     }
 
     #[test]
-    fn holding_and_releasing_with_no_input_records_the_screen() {
-        let mut s = Switcher::default();
-        s.press(0, FREE, TOGGLE);
-        assert_eq!(s.tick(250, true), Action::Open(Screen));
-        assert_eq!(s.tick(900, false), Action::Commit(Screen));
-    }
-
-    #[test]
     fn dragging_while_holding_selects_an_area() {
         let mut s = Switcher::default();
         s.press(0, FREE, TOGGLE);
@@ -403,13 +395,6 @@ mod tests {
     }
 
     #[test]
-    fn in_the_menu_picker_the_shortcut_records_its_selection() {
-        let mut s = Switcher::default();
-        assert_eq!(s.press(0, Activity::Picker, TOGGLE), Action::RecordSelected);
-        assert!(!s.is_held());
-    }
-
-    #[test]
     fn hold_records_at_once_and_the_release_finishes() {
         let mut s = Switcher::default();
         assert_eq!(s.press(0, FREE, HOLD), Action::RecordScreen);
@@ -450,8 +435,8 @@ mod tests {
     }
 
     #[test]
-    fn hold_and_auto_record_the_picker_selection_like_toggle() {
-        for behavior in [HOLD, AUTO] {
+    fn every_shortcut_behavior_records_the_picker_selection() {
+        for behavior in [TOGGLE, HOLD, AUTO] {
             let mut s = Switcher::default();
             assert_eq!(
                 s.press(0, Activity::Picker, behavior),

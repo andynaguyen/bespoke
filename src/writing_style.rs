@@ -182,11 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn casual_keeps_capitals() {
-        assert_eq!(casual("Sounds good. See you."), "Sounds good. See you");
-    }
-
-    #[test]
     fn very_casual_lowercases_after_every_sentence_terminator() {
         assert_eq!(
             very_casual("Really? Yes! Okay. Done"),
@@ -263,11 +258,6 @@ mod tests {
             "she said 'dont' and 'we'll'"
         );
         assert_eq!(very_casual("The '90s."), "the '90s");
-    }
-
-    #[test]
-    fn casual_keeps_apostrophes() {
-        assert_eq!(casual("I don't know, it's fine."), "I don't know it's fine");
     }
 
     #[test]

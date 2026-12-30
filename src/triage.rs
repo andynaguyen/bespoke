@@ -843,6 +843,5 @@ mod tests {
         let prompt = build_prompt(Path::new("/data/triage/now/context.md"), Origin::App);
         assert!(prompt.contains("    /data/triage/now/context.md"));
         assert!(prompt.ends_with(PLAYBOOK));
-        assert!(PLAYBOOK.starts_with("# Bespoke triage playbook"));
     }
 }

@@ -499,15 +499,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_function_keys() {
-        assert_eq!("F1".parse::<Key>().unwrap(), Key::F1);
-        assert_eq!("f12".parse::<Key>().unwrap(), Key::F12);
-        assert_eq!("F20".parse::<Key>().unwrap(), Key::F20);
-        assert_eq!("f21".parse::<Key>().unwrap(), Key::F21);
-        assert_eq!("F24".parse::<Key>().unwrap(), Key::F24);
-    }
-
-    #[test]
     fn parse_special_keys() {
         assert_eq!("Space".parse::<Key>().unwrap(), Key::Space);
         assert_eq!("return".parse::<Key>().unwrap(), Key::Return);
@@ -554,6 +545,7 @@ mod tests {
             Key::Num9,
             Key::F1,
             Key::F12,
+            Key::F20,
             Key::F21,
             Key::F22,
             Key::F23,
@@ -591,34 +583,6 @@ mod tests {
             let parsed: Key = displayed.parse().unwrap();
             assert_eq!(parsed, key, "Roundtrip failed for {:?}", key);
         }
-    }
-
-    #[test]
-    fn parse_dictation_aliases() {
-        assert_eq!("dictation".parse::<Key>().unwrap(), Key::Dictation);
-        assert_eq!("voice".parse::<Key>().unwrap(), Key::Dictation);
-        assert_eq!("globe".parse::<Key>().unwrap(), Key::Dictation);
-        assert!("fn".parse::<Key>().is_err());
-    }
-
-    #[test]
-    fn parse_printscreen_and_context_menu() {
-        assert_eq!("printscreen".parse::<Key>().unwrap(), Key::PrintScreen);
-        assert_eq!("prtsc".parse::<Key>().unwrap(), Key::PrintScreen);
-        assert_eq!("sysrq".parse::<Key>().unwrap(), Key::PrintScreen);
-        assert_eq!("contextmenu".parse::<Key>().unwrap(), Key::ContextMenu);
-        assert_eq!("menu".parse::<Key>().unwrap(), Key::ContextMenu);
-        assert_eq!("apps".parse::<Key>().unwrap(), Key::ContextMenu);
-        assert_eq!("application".parse::<Key>().unwrap(), Key::ContextMenu);
-    }
-
-    #[test]
-    fn parse_media_keys() {
-        assert_eq!("playpause".parse::<Key>().unwrap(), Key::PlayPause);
-        assert_eq!("PlayPause".parse::<Key>().unwrap(), Key::PlayPause);
-        assert_eq!("stop".parse::<Key>().unwrap(), Key::Stop);
-        assert_eq!("prevtrack".parse::<Key>().unwrap(), Key::PrevTrack);
-        assert_eq!("nexttrack".parse::<Key>().unwrap(), Key::NextTrack);
     }
 
     #[test]

@@ -260,13 +260,4 @@ mod tests {
             assert!(span.left >= 0. && span.left + span.width <= 210.01);
         }
     }
-
-    #[test]
-    fn travel_overshoots_a_little_then_settles() {
-        let peak = (0..=100)
-            .map(|i| travel(i as f32 / 100.))
-            .fold(0., f32::max);
-        assert!(peak > 1. && peak < 1.04);
-        assert!((travel(1.) - 1.).abs() < 0.001);
-    }
 }

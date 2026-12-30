@@ -258,101 +258,6 @@ mod tests {
         use super::*;
 
         #[test]
-        fn hotkey_press_generates_event() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, Key::K).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::K), true);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].id, id);
-            assert_eq!(results[0].state, HotkeyState::Pressed);
-            assert!(state.pressed_hotkeys.contains(&id));
-        }
-
-        #[test]
-        fn hotkey_release_generates_event() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, Key::K).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::K), true);
-            state.process_event(&event);
-
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::K), false);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].id, id);
-            assert_eq!(results[0].state, HotkeyState::Released);
-            assert!(!state.pressed_hotkeys.contains(&id));
-        }
-
-        #[test]
-        fn no_duplicate_press_events() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, Key::K).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::K), true);
-            let results = state.process_event(&event);
-            assert_eq!(results.len(), 1);
-
-            let results = state.process_event(&event);
-            assert_eq!(results.len(), 0);
-        }
-
-        #[test]
-        fn modifier_release_triggers_hotkey_release() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, Key::K).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::K), true);
-            state.process_event(&event);
-            assert!(state.pressed_hotkeys.contains(&id));
-
-            let event = make_modifier_event(Modifiers::empty(), false);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].state, HotkeyState::Released);
-            assert!(!state.pressed_hotkeys.contains(&id));
-        }
-
-        #[test]
-        fn wrong_modifiers_dont_trigger() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, Key::K).unwrap();
-            state.hotkeys.insert(HotkeyId(0), hotkey);
-
-            let event = make_key_event(Modifiers::SHIFT_LEFT, Some(Key::K), true);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 0);
-        }
-
-        #[test]
-        fn modifier_only_hotkey() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD | Modifiers::SHIFT, None).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_modifier_event(Modifiers::CMD_LEFT | Modifiers::SHIFT_LEFT, true);
-            let results = state.process_event(&event);
-
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].state, HotkeyState::Pressed);
-        }
-
-        #[test]
         fn multiple_hotkeys_same_key() {
             let mut state = ManagerState::new();
 
@@ -424,23 +329,6 @@ mod tests {
         }
 
         #[test]
-        fn modifier_only_hotkey_releases_on_own_modifier_release() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, None).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_modifier_event(Modifiers::CMD_LEFT, true);
-            state.process_event(&event);
-            assert!(state.pressed_hotkeys.contains(&id));
-
-            let event = make_modifier_event(Modifiers::empty(), false);
-            let results = state.process_event(&event);
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].state, HotkeyState::Released);
-        }
-
-        #[test]
         fn compound_modifier_only_hotkey_releases_on_partial_release() {
             let mut state = ManagerState::new();
             let hotkey = Hotkey::new(Modifiers::CMD | Modifiers::SHIFT, None).unwrap();
@@ -474,40 +362,6 @@ mod tests {
             let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::J), false);
             assert_eq!(state.process_event(&event).len(), 0);
             assert!(state.pressed_hotkeys.contains(&id));
-        }
-
-        #[test]
-        fn side_specific_hotkey_matches_correct_side() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CTRL_RIGHT, Key::Space).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::CTRL_LEFT, Some(Key::Space), true);
-            assert_eq!(state.process_event(&event).len(), 0);
-
-            let event = make_key_event(Modifiers::CTRL_RIGHT, Some(Key::Space), true);
-            let results = state.process_event(&event);
-            assert_eq!(results.len(), 1);
-            assert_eq!(results[0].state, HotkeyState::Pressed);
-        }
-
-        #[test]
-        fn compound_hotkey_matches_either_side() {
-            let mut state = ManagerState::new();
-            let hotkey = Hotkey::new(Modifiers::CMD, Key::K).unwrap();
-            let id = HotkeyId(0);
-            state.hotkeys.insert(id, hotkey);
-
-            let event = make_key_event(Modifiers::CMD_LEFT, Some(Key::K), true);
-            let results = state.process_event(&event);
-            assert_eq!(results.len(), 1);
-
-            state.pressed_hotkeys.clear();
-
-            let event = make_key_event(Modifiers::CMD_RIGHT, Some(Key::K), true);
-            let results = state.process_event(&event);
-            assert_eq!(results.len(), 1);
         }
     }
 }

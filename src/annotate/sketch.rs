@@ -1802,10 +1802,7 @@ mod tests {
     }
 
     #[test]
-    fn summary_interleaves_speech_marks_and_events() {
-        let strokes = vec![stroke(&[[0.5, 0.5]], 5000)];
-        let mut marks = marks_of(&strokes);
-        marks[0].frame = Some("frames/frame-01.png".into());
+    fn summary_lists_keyframes_and_explains_a_missing_transcript() {
         let bundle = CaptureBundle {
             version: 1,
             id: "test".into(),
@@ -1836,12 +1833,9 @@ mod tests {
                 ..Default::default()
             },
             note: Some("Simplify it.".into()),
-            strokes,
-            marks,
-            events: vec![InteractionEvent::Key {
-                t: 4000,
-                shortcut: "⌘K".into(),
-            }],
+            strokes: Vec::new(),
+            marks: Vec::new(),
+            events: Vec::new(),
             keyframes: vec![Keyframe {
                 index: 1,
                 t: 5100,
@@ -1849,7 +1843,7 @@ mod tests {
                 file: "frames/frame-01.png".into(),
                 event: "tapped x 0.50, y 0.50".into(),
                 said: Some("This row is too dense.".into()),
-                mark_id: Some("m1".into()),
+                mark_id: None,
                 cursor: None,
             }],
             contact_sheet: "contact.png".into(),

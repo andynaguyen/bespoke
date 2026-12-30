@@ -98,41 +98,14 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn test_valid_magic_string_enables_portable() {
-        let dir = std::env::temp_dir().join("bespoke_test_valid");
-        std::fs::create_dir_all(&dir).unwrap();
-        let marker = dir.join("portable");
-        let mut f = std::fs::File::create(&marker).unwrap();
-        write!(f, "Bespoke Portable Mode").unwrap();
-        assert!(is_valid_portable_marker(&marker));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn test_empty_file_does_not_enable_portable() {
-        let dir = std::env::temp_dir().join("bespoke_test_empty");
-        std::fs::create_dir_all(&dir).unwrap();
-        let marker = dir.join("portable");
-        std::fs::File::create(&marker).unwrap();
-        assert!(!is_valid_portable_marker(&marker));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn test_wrong_content_does_not_enable_portable() {
-        let dir = std::env::temp_dir().join("bespoke_test_wrong");
-        std::fs::create_dir_all(&dir).unwrap();
-        let marker = dir.join("portable");
-        let mut f = std::fs::File::create(&marker).unwrap();
-        write!(f, "some other content").unwrap();
-        assert!(!is_valid_portable_marker(&marker));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn test_missing_file_does_not_enable_portable() {
-        let path = std::path::Path::new("/nonexistent/portable");
-        assert!(!is_valid_portable_marker(path));
+    fn only_the_magic_string_enables_portable() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("portable");
+        assert!(!is_valid_portable_marker(&marker), "missing");
+        for content in ["", "some other content"] {
+            std::fs::write(&marker, content).unwrap();
+            assert!(!is_valid_portable_marker(&marker), "{content:?}");
+        }
     }
 
     #[test]
@@ -144,12 +117,5 @@ mod tests {
         writeln!(f, "  Bespoke Portable Mode").unwrap();
         assert!(is_valid_portable_marker(&marker));
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn test_hugging_face_home_is_inside_portable_data() {
-        let data_dir = Path::new("portable-root").join("Data");
-
-        assert_eq!(hugging_face_home(&data_dir), data_dir.join("huggingface"));
     }
 }

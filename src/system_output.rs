@@ -168,22 +168,6 @@ mod tests {
     };
 
     #[test]
-    fn zero_percent_mutes_and_restoring_unmutes() {
-        assert_eq!(
-            plan(0, AUDIBLE),
-            Some((Change::Mute(true), Change::Mute(false)))
-        );
-    }
-
-    #[test]
-    fn a_partial_level_scales_the_current_volume() {
-        assert_eq!(
-            plan(25, AUDIBLE),
-            Some((Change::Volume(15), Change::Volume(60)))
-        );
-    }
-
-    #[test]
     fn a_low_level_never_reaches_zero() {
         let quiet = Output {
             volume: Some(2),

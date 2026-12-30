@@ -130,15 +130,6 @@ mod macos {
         }
 
         #[test]
-        fn launch_agent_path_matches_auto_launch_crate() {
-            let path = plugin_launch_agent_path(Path::new("/Users/someone"), "Bespoke");
-            assert_eq!(
-                path,
-                Path::new("/Users/someone/Library/LaunchAgents/Bespoke.plist")
-            );
-        }
-
-        #[test]
         fn removes_existing_launch_agent() {
             let dir = tempfile::tempdir().unwrap();
             let plist = dir.path().join("Bespoke.plist");
@@ -146,12 +137,6 @@ mod macos {
 
             remove_launch_agent_file(&plist);
             assert!(!plist.exists());
-        }
-
-        #[test]
-        fn missing_launch_agent_is_a_no_op() {
-            let dir = tempfile::tempdir().unwrap();
-            remove_launch_agent_file(&dir.path().join("Bespoke.plist"));
         }
     }
 }

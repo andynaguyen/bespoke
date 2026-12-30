@@ -1031,9 +1031,11 @@ mod tests {
             HistoryManager::record_usage_with_conn(&conn, timestamp, text, 1_000, app.as_ref())
                 .expect("record usage");
         };
-        record(day, "one two", Some("Slack"));
-        record(day + 60, "one two three", Some("Codex"));
-        record(day + 120, "one two", Some("Slack"));
+        // Slack wins on words alone: both have two dictations, and Codex sorts first.
+        record(day, "one two three", Some("Slack"));
+        record(day + 60, "one two three four", Some("Codex"));
+        record(day + 90, "one", Some("Codex"));
+        record(day + 120, "one two three", Some("Slack"));
         record(day + 180, "one two three four five", None);
         record(next_day, "one two three", None);
 
@@ -1062,7 +1064,8 @@ mod tests {
             HistoryManager::record_capture_with_conn(&conn, &capture).expect("record capture");
         };
         record(day, 30_000, 2, Some("Slack"));
-        record(day + 60, 10_000, 0, Some("Ghostty"));
+        // Ghostty has the longest capture and the most marks, but fewer captures.
+        record(day + 60, 60_000, 9, Some("Ghostty"));
         record(day + 120, 20_000, 3, Some("Slack"));
         record(day + 2 * 86_400, 5_000, 1, None);
 
@@ -1070,7 +1073,7 @@ mod tests {
         assert_eq!(days.len(), 2);
         assert_eq!(
             (days[0].captures, days[0].duration_ms, days[0].marks),
-            (3, 60_000, 5)
+            (3, 110_000, 14)
         );
         assert_eq!(days[0].top_app.as_deref(), Some("Slack"));
         assert_eq!(days[1].top_app, None);

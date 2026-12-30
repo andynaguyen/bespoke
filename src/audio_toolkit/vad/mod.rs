@@ -70,18 +70,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn duration_profiles_preserve_silero_timings() {
-        assert_eq!(frames_for_duration_ms(VAD_PREFILL_MS, 480), 15);
-        assert_eq!(frames_for_duration_ms(VAD_OFFLINE_HANGOVER_MS, 480), 15);
-        assert_eq!(frames_for_duration_ms(VAD_STREAMING_HANGOVER_MS, 480), 55);
-        assert_eq!(frames_for_duration_ms(VAD_ONSET_MS, 480), 2);
-    }
-
-    #[test]
-    fn duration_profiles_round_up_for_earshot_frames() {
-        assert_eq!(frames_for_duration_ms(VAD_PREFILL_MS, 256), 29);
-        assert_eq!(frames_for_duration_ms(VAD_OFFLINE_HANGOVER_MS, 256), 29);
-        assert_eq!(frames_for_duration_ms(VAD_STREAMING_HANGOVER_MS, 256), 104);
-        assert_eq!(frames_for_duration_ms(VAD_ONSET_MS, 256), 4);
+    fn durations_round_up_to_whole_frames() {
+        assert_eq!(frames_for_duration_ms(450, 480), 15);
+        assert_eq!(frames_for_duration_ms(60, 480), 2);
+        assert_eq!(frames_for_duration_ms(450, 256), 29);
+        assert_eq!(frames_for_duration_ms(60, 256), 4);
     }
 }

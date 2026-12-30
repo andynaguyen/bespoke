@@ -213,20 +213,20 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn auto_submit_requires_setting_enabled() {
-        assert!(!should_send_auto_submit(false, PasteMethod::CtrlV));
-        assert!(!should_send_auto_submit(false, PasteMethod::Direct));
-    }
-
-    #[test]
-    fn auto_submit_skips_none_paste_method() {
-        assert!(!should_send_auto_submit(true, PasteMethod::None));
-    }
-
-    #[test]
-    fn auto_submit_runs_for_active_paste_methods() {
-        assert!(should_send_auto_submit(true, PasteMethod::CtrlV));
-        assert!(should_send_auto_submit(true, PasteMethod::Direct));
+    fn auto_submit_needs_the_setting_and_a_paste_method() {
+        for (enabled, method, expected) in [
+            (false, PasteMethod::CtrlV, false),
+            (false, PasteMethod::Direct, false),
+            (true, PasteMethod::None, false),
+            (true, PasteMethod::CtrlV, true),
+            (true, PasteMethod::Direct, true),
+        ] {
+            assert_eq!(
+                should_send_auto_submit(enabled, method),
+                expected,
+                "{enabled} {method:?}"
+            );
+        }
     }
 
     #[test]

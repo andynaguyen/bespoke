@@ -303,17 +303,46 @@ mod tests {
     }
 
     /// Records a gray screen that turns blue at 600 ms, with `marks` giving the marks at a time.
-    fn record_for(ms: u64, dir: &Path, marks: impl Fn(u64) -> Option<LiveMarks> + Send + 'static) {
+    /// Both count from when the encoder is running, because starting it can take longer than a mark
+    /// lasts on a busy Mac. Returns that moment in the video, in milliseconds.
+    fn record_for(
+        ms: u64,
+        dir: &Path,
+        marks: impl Fn(u64) -> Option<LiveMarks> + Send + 'static,
+    ) -> u64 {
         let started_at = Instant::now();
+        let has_frame = Arc::new(AtomicBool::new(false));
+        let thread_has_frame = Arc::clone(&has_frame);
+        let (running, wait_until_running) = std::sync::mpsc::channel();
+        let calls_with_frame = std::cell::Cell::new(0);
+        let running_at = std::cell::Cell::new(None);
         let live = LiveVideo::start(dir.to_path_buf(), started_at, move || {
-            marks(started_at.elapsed().as_millis() as u64)
+            let now = started_at.elapsed().as_millis() as u64;
+            if running_at.get().is_none() && thread_has_frame.load(Ordering::Acquire) {
+                // The first call with a frame comes before the encoder starts, the second after.
+                calls_with_frame.set(calls_with_frame.get() + 1);
+                if calls_with_frame.get() == 2 {
+                    running_at.set(Some(now));
+                    let _ = running.send(now);
+                }
+            }
+            marks(running_at.get().map_or(0, |at| now - at))
         })
         .unwrap();
         live.frames().set(screen(GRAY));
-        std::thread::sleep(Duration::from_millis(600));
+        has_frame.store(true, Ordering::Release);
+        let running_at = wait_until_running
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the encoder never started");
+        let sleep_until = |ms| {
+            let at = Duration::from_millis(running_at + ms);
+            std::thread::sleep(at.saturating_sub(started_at.elapsed()));
+        };
+        sleep_until(600);
         live.frames().set(screen(BLUE));
-        std::thread::sleep(Duration::from_millis(ms - 600));
+        sleep_until(ms);
         live.wait();
+        running_at
     }
 
     fn drawn(strokes: Vec<Stroke>) -> Option<LiveMarks> {
@@ -327,7 +356,7 @@ mod tests {
     #[test]
     fn the_live_video_shows_the_screen_and_the_marks_as_they_were() {
         let dir = tempfile::tempdir().unwrap();
-        record_for(1_500, dir.path(), |now| {
+        let start = record_for(1_500, dir.path(), |now| {
             drawn(if (300..1_000).contains(&now) {
                 vec![line(300)]
             } else if now < 300 {
@@ -342,9 +371,10 @@ mod tests {
         assert!(!dir.path().join(MARKED_VIDEO_PARTIAL).exists());
         let marked = dir.path().join(MARKED_VIDEO);
         let out = dir.path().join("copy.mp4");
-        crate::annotate::helper::copy_video(&marked, None, &out, 3_000).unwrap();
+        crate::annotate::helper::copy_video(&marked, None, &out, start + 3_000).unwrap();
         for movie in [marked, out] {
-            let frames = crate::annotate::helper::frames(&movie, &[100, 450, 800, 1_350]).unwrap();
+            let times = [100, 450, 800, 1_350].map(|ms| start + ms);
+            let frames = crate::annotate::helper::frames(&movie, &times).unwrap();
             let pixel = |frame: usize, y: f32| {
                 let frame = &frames[frame];
                 let at = (frame.height as f32 * y) as usize * frame.width as usize
@@ -374,17 +404,6 @@ mod tests {
         record_for(900, dir.path(), |now| {
             drawn(if now < 400 { vec![line(0)] } else { Vec::new() })
         });
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn a_recording_without_frames_leaves_no_live_video() {
-        let dir = tempfile::tempdir().unwrap();
-        LiveVideo::start(dir.path().to_path_buf(), Instant::now(), || {
-            drawn(Vec::new())
-        })
-        .unwrap()
-        .wait();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

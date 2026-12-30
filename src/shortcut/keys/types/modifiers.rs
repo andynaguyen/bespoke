@@ -225,22 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_unknown_modifier_fails() {
-        assert_eq!(Modifiers::parse_single("Unknown"), None);
-        assert_eq!(Modifiers::parse_single("Cmd+Shift"), None);
-    }
-
-    #[test]
-    fn modifiers_display() {
-        assert_eq!(format!("{}", Modifiers::CMD), "Cmd");
-        assert_eq!(format!("{}", Modifiers::SHIFT), "Shift");
-        assert_eq!(
-            format!("{}", Modifiers::CMD | Modifiers::SHIFT),
-            "Shift+Cmd"
-        );
-    }
-
-    #[test]
     fn modifiers_display_side_specific() {
         assert_eq!(format!("{}", Modifiers::CMD_LEFT), "CmdLeft");
         assert_eq!(format!("{}", Modifiers::CMD_RIGHT), "CmdRight");
@@ -266,6 +250,10 @@ mod tests {
         assert!(!hotkey.matches(Modifiers::CMD_RIGHT));
         assert!(hotkey.matches(Modifiers::CMD_LEFT | Modifiers::CMD_RIGHT));
         assert!(!hotkey.matches(Modifiers::empty()));
+
+        let hotkey = Modifiers::CTRL_RIGHT;
+        assert!(hotkey.matches(Modifiers::CTRL_RIGHT));
+        assert!(!hotkey.matches(Modifiers::CTRL_LEFT));
     }
 
     #[test]
@@ -285,12 +273,5 @@ mod tests {
 
         let hotkey = Modifiers::CMD;
         assert!(!hotkey.matches(Modifiers::CMD_LEFT | Modifiers::FN));
-    }
-
-    #[test]
-    fn matches_empty() {
-        let hotkey = Modifiers::empty();
-        assert!(hotkey.matches(Modifiers::empty()));
-        assert!(!hotkey.matches(Modifiers::CMD_LEFT));
     }
 }

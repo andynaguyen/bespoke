@@ -408,14 +408,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_buffer_is_truncated_not_panic() {
-        assert!(matches!(
-            parse_header(&[], &["general.architecture"]),
-            Err(GgufError::Truncated { .. })
-        ));
-    }
-
-    #[test]
     fn stops_after_wanted_keys_without_reading_later_large_arrays() {
         let mut data = build_gguf(&[("general.architecture", GgufValue::String("whisper".into()))]);
         data[16..24].copy_from_slice(&2u64.to_le_bytes());

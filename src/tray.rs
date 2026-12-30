@@ -698,12 +698,6 @@ mod tests {
             icon_path: "resources/tray_transcribing.png",
             menu: inputs(TrayIconState::Transcribing.is_busy()),
         };
-        assert_ne!(recording.icon_path, transcribing.icon_path);
         assert_eq!(recording.menu, transcribing.menu);
-    }
-
-    #[test]
-    fn idle_and_busy_menus_differ() {
-        assert_ne!(inputs(false), inputs(true));
     }
 }

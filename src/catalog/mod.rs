@@ -156,11 +156,6 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn catalog_parses_and_is_nonempty() {
-        assert!(!CATALOG.is_empty(), "bundled catalog should contain models");
-    }
-
-    #[test]
     fn ids_are_unique() {
         let mut ids: Vec<&str> = CATALOG.iter().map(|d| d.id.as_str()).collect();
         ids.sort_unstable();

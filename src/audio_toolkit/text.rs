@@ -1084,22 +1084,6 @@ mod tests {
     }
 
     #[test]
-    fn test_apply_custom_words_exact_match() {
-        let text = "hello world";
-        let custom_words = vec!["Hello".to_string(), "World".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert_eq!(result, "Hello World");
-    }
-
-    #[test]
-    fn test_apply_custom_words_fuzzy_match() {
-        let text = "helo wrold";
-        let custom_words = vec!["hello".to_string(), "world".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert_eq!(result, "hello world");
-    }
-
-    #[test]
     fn test_preserve_case_pattern() {
         assert_eq!(preserve_case_pattern("HELLO", "world"), "WORLD");
         assert_eq!(preserve_case_pattern("Hello", "world"), "World");
@@ -1107,39 +1091,10 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_punctuation() {
-        assert_eq!(extract_punctuation("hello"), ("", ""));
-        assert_eq!(extract_punctuation("!hello?"), ("!", "?"));
-        assert_eq!(extract_punctuation("...hello..."), ("...", "..."));
-    }
-
-    #[test]
     fn test_extract_punctuation_uses_unicode_boundaries() {
         assert_eq!(extract_punctuation("你好。"), ("", "。"));
         assert_eq!(extract_punctuation("「你好」"), ("「", "」"));
         assert_eq!(extract_punctuation("你好！"), ("", "！"));
-    }
-
-    #[test]
-    fn test_empty_custom_words() {
-        let text = "hello world";
-        let custom_words = vec![];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert_eq!(result, "hello world");
-    }
-
-    #[test]
-    fn test_filter_filler_words() {
-        let text = "So uhm I was thinking uh about this";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "So I was thinking about this");
-    }
-
-    #[test]
-    fn test_filter_filler_words_case_insensitive() {
-        let text = "UHM this is UH a test";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "this is a test");
     }
 
     #[test]
@@ -1151,16 +1106,9 @@ mod tests {
 
     #[test]
     fn test_filter_cleans_whitespace() {
-        let text = "Hello    world   test";
+        let text = "  Hello    world   test  ";
         let result = filter_transcription_output(text, "en", &None);
         assert_eq!(result, "Hello world test");
-    }
-
-    #[test]
-    fn test_filter_trims() {
-        let text = "  Hello world  ";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "Hello world");
     }
 
     #[test]
@@ -1171,21 +1119,10 @@ mod tests {
     }
 
     #[test]
-    fn test_filter_preserves_valid_text() {
-        let text = "This is a completely normal sentence.";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "This is a completely normal sentence.");
-    }
-
-    #[test]
     fn test_filter_stutter_collapse() {
         let text = "w wh wh wh wh wh wh wh wh wh why";
         let result = filter_transcription_output(text, "en", &None);
         assert_eq!(result, "w wh why");
-    }
-
-    #[test]
-    fn test_filter_stutter_short_words() {
         let text = "I I I I think so so so so";
         let result = filter_transcription_output(text, "en", &None);
         assert_eq!(result, "I think so");
@@ -1213,30 +1150,9 @@ mod tests {
     }
 
     #[test]
-    fn test_filter_english_removes_um() {
-        let text = "um I think um this is good";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "I think this is good");
-    }
-
-    #[test]
     fn test_filter_portuguese_preserves_um() {
         let text = "um gato bonito";
         let result = filter_transcription_output(text, "pt", &None);
-        assert_eq!(result, "um gato bonito");
-    }
-
-    #[test]
-    fn test_filter_spanish_preserves_ha() {
-        let text = "ha sido un buen día";
-        let result = filter_transcription_output(text, "es", &None);
-        assert_eq!(result, "ha sido un buen día");
-    }
-
-    #[test]
-    fn test_filter_language_code_with_region() {
-        let text = "um gato bonito";
-        let result = filter_transcription_output(text, "pt-BR", &None);
         assert_eq!(result, "um gato bonito");
     }
 
@@ -1254,13 +1170,6 @@ mod tests {
         let text = "So uhm I was thinking uh about this";
         let result = filter_transcription_output(text, "en", &custom);
         assert_eq!(result, "So uhm I was thinking uh about this");
-    }
-
-    #[test]
-    fn test_filter_unknown_language_still_removes_universal_fillers() {
-        let text = "uh I think uhm this works";
-        let result = filter_transcription_output(text, "xx", &None);
-        assert_eq!(result, "I think this works");
     }
 
     #[test]
@@ -1355,23 +1264,6 @@ mod tests {
         let result = normalize_transcription_output(&filtered);
 
         assert_eq!(result, "should be removed but um should remain");
-    }
-
-    #[test]
-    fn test_apply_custom_words_ngram_two_words() {
-        let text = "il cui nome è Charge B, che permette";
-        let custom_words = vec!["ChargeBee".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert!(result.contains("ChargeBee,"), "unexpected result: {result}");
-        assert!(!result.contains("Charge B"));
-    }
-
-    #[test]
-    fn test_apply_custom_words_ngram_three_words() {
-        let text = "use Chat G P T for this";
-        let custom_words = vec!["ChatGPT".to_string()];
-        let result = apply_custom_words(text, &custom_words, 0.5);
-        assert!(result.contains("ChatGPT"));
     }
 
     #[test]

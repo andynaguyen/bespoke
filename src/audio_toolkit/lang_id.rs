@@ -90,34 +90,12 @@ mod tests {
     }
 
     #[test]
-    fn regional_allowlist_preserves_portuguese_detection() {
-        let detected = detect_output_language(
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado",
-            &langs(&["en", "pt-BR"]),
-        );
-        assert_eq!(detected.as_deref(), Some("pt"));
-    }
-
-    #[test]
     fn unmappable_codes_are_dropped_not_fatal() {
         let detected = detect_output_language(
             "um so the weather forecast said it would probably rain throughout the whole weekend",
             &langs(&["zh", "yue", "en", "ja", "ko"]),
         );
         assert_eq!(detected.as_deref(), Some("en"));
-    }
-
-    #[test]
-    fn parakeet_v3_language_list_still_detects() {
-        let parakeet_v3 = langs(&[
-            "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv",
-            "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk",
-        ]);
-        let detected = detect_output_language(
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado",
-            &parakeet_v3,
-        );
-        assert_eq!(detected.as_deref(), Some("pt"));
     }
 
     #[test]

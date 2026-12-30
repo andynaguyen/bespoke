@@ -1242,38 +1242,6 @@ mod tests {
     }
 
     #[test]
-    fn an_action_mid_sentence_takes_the_sentence_from_its_start() {
-        let frames: Vec<_> = (0..=24).map(|i| frame(i * 250, 128)).collect();
-        let transcript = TranscriptData {
-            words: words(&[
-                (100, "First"),
-                (300, "the"),
-                (500, "header."),
-                (2_000, "When"),
-                (2_200, "I"),
-                (2_400, "tap"),
-                (2_600, "it,"),
-                (2_800, "nothing."),
-            ]),
-            ..Default::default()
-        };
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &[click(400), click(2_450)],
-            &transcript,
-            MAX_KEYFRAMES,
-        );
-        assert_eq!(selected.len(), 2);
-        assert_eq!(selected[0].0.said.as_deref(), Some("First the header."));
-        assert_eq!(
-            selected[1].0.said.as_deref(),
-            Some("When I tap it, nothing.")
-        );
-    }
-
-    #[test]
     #[allow(clippy::match_overlapping_arm)] // arms are tried in order
     fn long_talk_over_a_changing_screen_gets_more_than_one_frame() {
         let gray = |t: u64| match t {

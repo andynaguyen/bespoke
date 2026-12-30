@@ -633,15 +633,25 @@ mod tests {
     fn tap_disabled_pseudo_event_reconciles_modifiers() {
         let Some(tap) = create_test_tap() else { return };
 
+        let stale = Modifiers::CTRL_LEFT | Modifiers::SHIFT_RIGHT;
+        // Empty, unless someone is holding a modifier on the real keyboard.
+        let held = || {
+            let mut modifiers = stale;
+            let flags = CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState);
+            reconcile_modifiers(&mut modifiers, flags);
+            modifiers
+        };
         let ctx = make_ctx(&tap);
-        ctx.state.lock().unwrap().current_modifiers = Modifiers::CTRL_LEFT | Modifiers::SHIFT_RIGHT;
+        ctx.state.lock().unwrap().current_modifiers = stale;
 
+        let before = held();
         deliver_tap_disabled(&ctx, CGEventType::TapDisabledByTimeout);
+        let after = held();
 
-        assert_eq!(
-            ctx.state.lock().unwrap().current_modifiers,
-            Modifiers::empty(),
-            "stale modifiers must be reconciled away on tap-disable"
+        let current = ctx.state.lock().unwrap().current_modifiers;
+        assert!(
+            current == before || current == after,
+            "stale modifiers must be reconciled away on tap-disable, got {current:?}"
         );
     }
 }

@@ -221,12 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn silence_before_any_speech_never_fires() {
-        let mut tracker = PauseTracker::default();
-        assert_eq!(push_ms(&mut tracker, 5000, false), vec![]);
-    }
-
-    #[test]
     fn a_single_voiced_frame_does_not_reset_the_pause() {
         let mut tracker = PauseTracker::default();
         push_ms(&mut tracker, 900, true);

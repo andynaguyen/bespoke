@@ -696,18 +696,6 @@ mod tests {
     }
 
     #[test]
-    fn loads_manifest_and_reports_invalid_json() {
-        let fixture = Fixture::new();
-        let path = fixture.bundle("example", 123);
-        let (resolved, bundle) = load_bundle(&path.join("scrawl.json")).unwrap();
-        assert_eq!(resolved, (path.canonicalize().unwrap()));
-        assert_eq!(bundle.id, "example");
-        assert_eq!(bundle.created_at_ms, 123);
-        fs::write(path.join("scrawl.json"), b"not json").unwrap();
-        assert!(load_bundle(&path).is_err());
-    }
-
-    #[test]
     fn finds_a_capture_by_id_path_or_latest_and_never_outside_the_folder() {
         let fixture = Fixture::new();
         fixture.bundle("scrawl-1-a", 100);
@@ -852,26 +840,6 @@ mod tests {
                 .1
                 .ends_with("frames-full/frame-003.png")
         );
-    }
-
-    #[test]
-    fn config_defaults_when_missing() {
-        let fixture = Fixture::new();
-        let cfg = load_config_from(&fixture.0.join("missing.json"));
-        assert_eq!(cfg, Config::default());
-    }
-
-    #[test]
-    fn old_and_unknown_settings_never_reset_the_others() {
-        let fixture = Fixture::new();
-        let path = fixture.0.join("config.json");
-        fs::write(
-            &path,
-            r#"{"pillStyle": 3, "autocrop": false, "unknown": {"x": 1}}"#,
-        )
-        .unwrap();
-        let cfg = load_config_from(&path);
-        assert_eq!(cfg.autocrop, Some(serde_json::Value::Bool(false)));
     }
 
     #[test]

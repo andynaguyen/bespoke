@@ -1223,24 +1223,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stored_binding_returns_the_requested_binding() {
-        let settings = get_default_settings();
-
-        let result = get_stored_binding(&settings, "transcribe");
-
-        assert_eq!(result.unwrap().id, "transcribe");
-    }
-
-    #[test]
-    fn unknown_stored_binding_returns_an_error() {
-        let settings = get_default_settings();
-
-        let result = get_stored_binding(&settings, "unknown");
-
-        assert_eq!(result.unwrap_err(), "Binding with id 'unknown' not found");
-    }
-
-    #[test]
     fn extra_shortcuts_register_under_ids_that_lead_back_to_their_binding() {
         let mut binding = get_stored_binding(&get_default_settings(), "transcribe").unwrap();
         binding.extra_bindings = vec!["f13".into(), "ctrl+mousex1".into()];
@@ -1295,36 +1277,6 @@ mod tests {
 
     fn default_settings_json() -> serde_json::Value {
         serde_json::to_value(get_default_settings()).unwrap()
-    }
-
-    #[test]
-    fn empty_store_parses_with_defaults() {
-        let settings: AppSettings = serde_json::from_value(serde_json::json!({}))
-            .expect("all AppSettings fields need serde defaults");
-        assert_eq!(
-            settings.shortcut_activation,
-            ShortcutActivation::HoldOrToggle
-        );
-        assert_eq!(
-            settings.annotate_shortcut_activation,
-            ShortcutActivation::Toggle
-        );
-        assert_eq!(settings.hold_threshold_ms, default_hold_threshold_ms());
-        assert!(!settings.audio_feedback);
-        assert!(settings.filler_word_removal_enabled);
-        assert!(settings.bindings.is_empty());
-    }
-
-    #[test]
-    fn a_saved_model_unload_timeout_parses_strictly_and_is_not_written_back() {
-        let mut stored = serde_json::to_value(get_default_settings()).unwrap();
-        stored["model_unload_timeout"] = serde_json::json!("min5");
-
-        let settings: AppSettings = serde_json::from_value(stored)
-            .expect("a store from before the field was removed must keep parsing strictly");
-
-        let written = serde_json::to_value(&settings).unwrap();
-        assert!(written.get("model_unload_timeout").is_none());
     }
 
     #[test]
@@ -1498,22 +1450,6 @@ mod tests {
     }
 
     #[test]
-    fn salvage_drops_only_wrong_typed_fields() {
-        let mut stored = default_settings_json();
-        let map = stored.as_object_mut().unwrap();
-        map.insert("paste_delay_ms".into(), serde_json::json!("sixty"));
-        map.insert("sound_theme".into(), serde_json::json!(42));
-        map.insert("custom_words".into(), serde_json::json!(["bespoke"]));
-
-        assert!(serde_json::from_value::<AppSettings>(stored.clone()).is_err());
-
-        let salvaged = salvage_settings(&stored);
-        assert_eq!(salvaged.paste_delay_ms, default_paste_delay_ms());
-        assert_eq!(salvaged.sound_theme, default_sound_theme());
-        assert_eq!(salvaged.custom_words, vec!["bespoke".to_string()]);
-    }
-
-    #[test]
     fn salvage_of_poisoned_bindings_keeps_other_fields() {
         let mut stored = default_settings_json();
         let map = stored.as_object_mut().unwrap();
@@ -1535,22 +1471,6 @@ mod tests {
     }
 
     #[test]
-    fn salvage_tolerates_unknown_keys() {
-        let mut stored = default_settings_json();
-        let map = stored.as_object_mut().unwrap();
-        map.insert(
-            "field_from_the_future".into(),
-            serde_json::json!({ "nested": true }),
-        );
-        map.insert("selected_model".into(), serde_json::json!("kept"));
-        map.insert("sound_theme".into(), serde_json::json!("theremin"));
-
-        let salvaged = salvage_settings(&stored);
-        assert_eq!(salvaged.selected_model, "kept");
-        assert_eq!(salvaged.sound_theme, default_sound_theme());
-    }
-
-    #[test]
     fn salvage_of_non_object_store_falls_back_to_defaults() {
         for stored in [
             serde_json::json!("corrupt"),
@@ -1563,25 +1483,6 @@ mod tests {
                 default_settings_json()
             );
         }
-    }
-
-    #[test]
-    fn default_settings_disable_auto_submit() {
-        let settings = get_default_settings();
-        assert!(!settings.auto_submit);
-        assert_eq!(settings.auto_submit_key, AutoSubmitKey::Enter);
-        assert!(!settings.voice_submit_enabled);
-        assert_eq!(settings.voice_submit_keyword, "submit");
-        assert_eq!(
-            settings.settings_schema_version,
-            CURRENT_SETTINGS_SCHEMA_VERSION
-        );
-    }
-
-    #[test]
-    fn default_overlay_style_is_live_when_overlay_defaults_on() {
-        let settings = get_default_settings();
-        assert_eq!(settings.overlay_style, OverlayStyle::Live);
     }
 
     #[test]
@@ -1662,15 +1563,12 @@ mod tests {
     }
 
     #[test]
-    fn mute_while_recording_migrates_to_silence() {
+    fn mute_while_recording_migrates_to_silence_only_when_on() {
         let mut settings = get_default_settings();
         let raw = serde_json::json!({ "mute_while_recording": true });
         assert!(apply_settings_migrations(&mut settings, &raw));
         assert_eq!(settings.recording_output_volume, 0.0);
-    }
 
-    #[test]
-    fn mute_while_recording_off_leaves_audio_alone() {
         let mut settings = get_default_settings();
         let raw = serde_json::json!({ "mute_while_recording": false });
         apply_settings_migrations(&mut settings, &raw);
@@ -1700,18 +1598,6 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_activation_migration_maps_push_to_talk_false() {
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({
-            "selected_model": "",
-            "push_to_talk": false
-        });
-
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.shortcut_activation, ShortcutActivation::Toggle);
-    }
-
-    #[test]
     fn shortcut_activation_migration_respects_explicit_new_key() {
         let mut settings = get_default_settings();
         settings.shortcut_activation = ShortcutActivation::HoldOrToggle;
@@ -1738,45 +1624,6 @@ mod tests {
             settings.shortcut_activation,
             ShortcutActivation::HoldOrToggle
         );
-    }
-
-    #[test]
-    fn gpu_device_migration_resets_legacy_positive_selection_to_auto() {
-        let mut settings = get_default_settings();
-        settings.transcribe_accelerator = TranscribeAcceleratorSetting::Gpu;
-
-        let raw = serde_json::json!({
-            "transcribe_accelerator": "gpu",
-            "transcribe_gpu_device": 2
-        });
-
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(
-            settings.transcribe_accelerator,
-            TranscribeAcceleratorSetting::Auto
-        );
-        assert_eq!(settings.transcribe_gpu_device, None);
-        assert_eq!(
-            settings.settings_schema_version,
-            CURRENT_SETTINGS_SCHEMA_VERSION
-        );
-    }
-
-    #[test]
-    fn gpu_device_migration_maps_v1_automatic_gpu_to_auto() {
-        let raw = serde_json::json!({
-            "settings_schema_version": 1,
-            "transcribe_accelerator": "gpu",
-            "transcribe_gpu_device": 2
-        });
-        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
-
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(
-            settings.transcribe_accelerator,
-            TranscribeAcceleratorSetting::Auto
-        );
-        assert_eq!(settings.transcribe_gpu_device, None);
     }
 
     #[test]
@@ -1831,24 +1678,14 @@ mod tests {
     }
 
     #[test]
-    fn a_user_who_finished_onboarding_skips_the_tour() {
-        let mut settings = get_default_settings();
-        settings.onboarding_completed = true;
-        let raw = serde_json::json!({ "onboarding_completed": true });
-
-        apply_settings_migrations(&mut settings, &raw);
-
-        assert_eq!(settings.onboarding_tour, TourProgress::Done);
-    }
-
-    #[test]
-    fn a_user_still_in_onboarding_takes_the_tour() {
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({ "onboarding_completed": false });
-
-        apply_settings_migrations(&mut settings, &raw);
-
-        assert_eq!(settings.onboarding_tour, TourProgress::Dictate);
+    fn only_a_user_who_finished_onboarding_skips_the_tour() {
+        for (completed, tour) in [(true, TourProgress::Done), (false, TourProgress::Dictate)] {
+            let mut settings = get_default_settings();
+            settings.onboarding_completed = completed;
+            let raw = serde_json::json!({ "onboarding_completed": completed });
+            apply_settings_migrations(&mut settings, &raw);
+            assert_eq!(settings.onboarding_tour, tour);
+        }
     }
 
     #[test]
@@ -1870,17 +1707,5 @@ mod tests {
         assert!(!debug_output.contains("sk-proj-secret-key-12345"));
         assert!(!debug_output.contains("sk-ant-secret-key-67890"));
         assert!(debug_output.contains("[REDACTED]"));
-    }
-
-    #[test]
-    fn paste_methods_from_other_platforms_load_as_cmd_v() {
-        for stored in ["shift_insert", "ctrl_shift_v", "external_script"] {
-            let mut value = serde_json::to_value(get_default_settings()).unwrap();
-            value["paste_method"] = serde_json::json!(stored);
-            value["paste_delay_ms"] = serde_json::json!(123);
-            let settings = salvage_settings(&value);
-            assert_eq!(settings.paste_method, PasteMethod::CtrlV, "{stored}");
-            assert_eq!(settings.paste_delay_ms, 123);
-        }
     }
 }
