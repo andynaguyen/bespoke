@@ -211,7 +211,7 @@ fn spawn_waiter(pending: Arc<Mutex<MacPending>>, app_handle: AppHandle) {
     });
 }
 
-pub(super) fn run(
+pub(crate) fn try_reliable_paste(
     text: &str,
     app_handle: &AppHandle,
     enigo: &mut enigo::Enigo,

@@ -187,11 +187,7 @@ impl DictationSettings {
 
     fn refresh_channels(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let connected: Vec<&str> = store
-            .audio_devices
-            .iter()
-            .map(|d| d.name.as_str())
-            .collect();
+        let connected: Vec<&str> = store.audio_devices.iter().map(String::as_str).collect();
         let device = crate::managers::audio::first_connected(
             &store.settings.microphone_priority,
             &connected,

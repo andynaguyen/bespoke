@@ -15,9 +15,7 @@ use crate::settings::{
 use crate::shortcut;
 use crate::tray::{TrayIconState, set_tray_state};
 use crate::ui::overlay::OverlayState;
-use crate::utils::{
-    self, show_processing_overlay, show_recording_overlay, show_transcribing_overlay,
-};
+use crate::utils::{self, show_overlay_state};
 use crate::voice_submit::VoiceSubmit;
 use crate::writing_style::{apply_style, style_for_app};
 use ferrous_opencc::{OpenCC, config::BuiltinConfig};
@@ -540,8 +538,12 @@ impl ShortcutAction for TranscribeAction {
 
         let overlay_started = Instant::now();
         match settings.overlay_style {
-            OverlayStyle::Live if model_supports_streaming => utils::show_streaming_overlay(app),
-            OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
+            OverlayStyle::Live if model_supports_streaming => {
+                show_overlay_state(app, OverlayState::Streaming)
+            }
+            OverlayStyle::Live | OverlayStyle::Minimal => {
+                show_overlay_state(app, OverlayState::Recording)
+            }
             OverlayStyle::None => {}
         }
         debug!(
@@ -671,7 +673,7 @@ impl ShortcutAction for TranscribeAction {
         if use_streaming_overlay {
             tm.emit_stream_working(StreamWorkKind::Transcribing);
         } else {
-            show_transcribing_overlay(app);
+            show_overlay_state(app, OverlayState::Transcribing);
         }
 
         rm.restore_system_output();
@@ -792,7 +794,7 @@ impl ShortcutAction for TranscribeAction {
                                 if use_streaming_overlay {
                                     tm.emit_stream_working(StreamWorkKind::Polishing);
                                 } else {
-                                    show_processing_overlay(&ah);
+                                    show_overlay_state(&ah, OverlayState::Processing);
                                 }
                             }
                             let Some(processed) = complete_unless_cancelled(

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use env_filter::Builder as EnvFilterBuilder;
-use log::{LevelFilter, Log, Metadata, Record};
+use log::{Level, LevelFilter, Log, Metadata, Record};
 use serde::Serialize;
 
 use crate::app_handle::AppHandle;
@@ -25,19 +25,8 @@ pub struct LogEventPayload {
     pub level: u8,
 }
 
-fn level_filter_from_u8(value: u8) -> LevelFilter {
-    match value {
-        0 => LevelFilter::Off,
-        1 => LevelFilter::Error,
-        2 => LevelFilter::Warn,
-        3 => LevelFilter::Info,
-        4 => LevelFilter::Debug,
-        _ => LevelFilter::Trace,
-    }
-}
-
-fn file_level() -> LevelFilter {
-    level_filter_from_u8(FILE_LOG_LEVEL.load(Ordering::Relaxed))
+fn reaches_file(level: Level) -> bool {
+    level as u8 <= FILE_LOG_LEVEL.load(Ordering::Relaxed)
 }
 
 fn build_console_filter() -> env_filter::Filter {
@@ -109,7 +98,7 @@ thread_local! {
 
 impl Log for BespokeLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.console.enabled(metadata) || metadata.level() <= file_level()
+        self.console.enabled(metadata) || reaches_file(metadata.level())
     }
 
     fn log(&self, record: &Record) {
@@ -130,7 +119,7 @@ impl Log for BespokeLogger {
             }
         }
 
-        if record.level() <= file_level() {
+        if reaches_file(record.level()) {
             if let Ok(mut file) = self.file.lock() {
                 file.write_line(&line);
             }

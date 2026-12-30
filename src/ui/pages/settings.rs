@@ -427,7 +427,6 @@ impl SettingsDialog {
                             "settings.about.appDataDirectory.title",
                             "settings.about.appDataDirectory.description",
                             self.app_dir.clone(),
-                            crate::commands::open_app_data_dir,
                             true,
                             cx,
                         ))
@@ -435,7 +434,6 @@ impl SettingsDialog {
                             "settings.debug.logDirectory.title",
                             "settings.debug.logDirectory.description",
                             self.log_dir.clone(),
-                            crate::commands::open_log_dir,
                             false,
                             cx,
                         ))

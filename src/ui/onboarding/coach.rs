@@ -70,9 +70,7 @@ fn initialize_input() {
         if let Err(e) = crate::commands::initialize_enigo(app.clone()) {
             log::warn!("Failed to initialize after permission grant: {e}");
         }
-        if let Err(e) = crate::commands::initialize_shortcuts(app) {
-            log::warn!("Failed to initialize after permission grant: {e}");
-        }
+        crate::commands::initialize_shortcuts(app);
     });
 }
 

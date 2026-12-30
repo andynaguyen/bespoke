@@ -90,11 +90,7 @@ fn main() {
     }
 
     if headless_mode {
-        let code = headless::run(&app, &cli_args);
-        use std::io::Write;
-        let _ = std::io::stdout().flush();
-        let _ = std::io::stderr().flush();
-        std::process::exit(code);
+        std::process::exit(headless::run(&app, &cli_args));
     }
 
     let args: Vec<String> = std::env::args().collect();

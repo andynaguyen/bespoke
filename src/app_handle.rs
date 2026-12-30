@@ -251,20 +251,14 @@ pub enum BaseDirectory {
 }
 
 pub fn migrate_legacy_dirs() -> Vec<String> {
-    let mut bases = vec![
+    let bases = [
         dirs::data_dir(),
-        dirs::config_dir(),
         dirs::cache_dir(),
-        dirs::data_local_dir(),
+        dirs::home_dir().map(|home| home.join("Library/Logs")),
     ];
-    bases.push(dirs::home_dir().map(|home| home.join("Library/Logs")));
 
     let mut notes = Vec::new();
-    let mut seen = std::collections::HashSet::new();
     for base in bases.into_iter().flatten() {
-        if !seen.insert(base.clone()) {
-            continue;
-        }
         let legacy = base.join(LEGACY_IDENTIFIER);
         let current = base.join(APP_IDENTIFIER);
         if !legacy.is_dir() || current.exists() {
@@ -281,19 +275,10 @@ pub fn migrate_legacy_dirs() -> Vec<String> {
 fn resource_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let exe_dir = std::env::current_exe()
+        std::env::current_exe()
             .ok()
-            .and_then(|exe| exe.parent().map(Path::to_path_buf));
-        let mut candidates = Vec::new();
-        if let Some(exe_dir) = &exe_dir {
-            candidates.push(exe_dir.join("../Resources"));
-            candidates.push(exe_dir.to_path_buf());
-            candidates.push(exe_dir.join("../lib/Bespoke"));
-        }
-        candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-        candidates
-            .into_iter()
-            .find(|dir| dir.join("resources").is_dir())
+            .and_then(|exe| Some(exe.parent()?.join("../Resources")))
+            .filter(|dir| dir.join("resources").is_dir())
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
     })
 }

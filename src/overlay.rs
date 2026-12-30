@@ -9,7 +9,7 @@ const EMIT_THROTTLE_MS: u64 = 33;
 
 pub const MIC_LEVEL_EVENT: &str = "mic-level";
 
-fn show_overlay_state(app_handle: &AppHandle, state: OverlayState) {
+pub fn show_overlay_state(app_handle: &AppHandle, state: OverlayState) {
     let settings = settings::get_settings(app_handle);
     if settings.overlay_style == OverlayStyle::None {
         return;
@@ -24,22 +24,6 @@ pub fn emit_recording_ready(app_handle: &AppHandle) {
     }
 
     app_handle.with_ui(crate::ui::overlay::recording_ready);
-}
-
-pub fn show_recording_overlay(app_handle: &AppHandle) {
-    show_overlay_state(app_handle, OverlayState::Recording);
-}
-
-pub fn show_streaming_overlay(app_handle: &AppHandle) {
-    show_overlay_state(app_handle, OverlayState::Streaming);
-}
-
-pub fn show_transcribing_overlay(app_handle: &AppHandle) {
-    show_overlay_state(app_handle, OverlayState::Transcribing);
-}
-
-pub fn show_processing_overlay(app_handle: &AppHandle) {
-    show_overlay_state(app_handle, OverlayState::Processing);
 }
 
 pub fn show_result_overlay(app_handle: &AppHandle, state: OverlayState, cx: &mut gpui::App) {

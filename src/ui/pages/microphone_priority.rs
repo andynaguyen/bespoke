@@ -52,8 +52,8 @@ pub fn rows(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
     let connected: Vec<&str> = store
         .audio_devices
         .iter()
-        .filter(|d| !d.is_default)
-        .map(|d| d.name.as_str())
+        .map(String::as_str)
+        .filter(|name| *name != "Default")
         .collect();
     let priority = &s.microphone_priority;
     let in_use = first_connected(priority, &connected);

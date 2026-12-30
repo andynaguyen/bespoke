@@ -2,7 +2,6 @@ use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, rems};
 
 use crate::app_handle::AppHandle;
 use crate::audio_feedback::{SoundType, play_test_sound};
-use crate::commands::audio::AudioDevice;
 use crate::i18n::{t, t_with};
 use crate::settings::{
     AppSettings, AutoSubmitKey, ClipboardHandling, LogLevel, OverlayPosition, OverlayStyle,
@@ -166,16 +165,16 @@ fn activation_row(
         .into_any_element()
 }
 
-fn device_options(devices: &[AudioDevice]) -> Vec<DropdownOption> {
+fn device_options(devices: &[String]) -> Vec<DropdownOption> {
     devices
         .iter()
-        .map(|d| {
-            let label = if d.name == "Default" {
+        .map(|name| {
+            let label = if name == "Default" {
                 t("settings.sound.defaultDevice")
             } else {
-                d.name.clone().into()
+                name.clone().into()
             };
-            DropdownOption::new(d.name.clone(), label)
+            DropdownOption::new(name.clone(), label)
         })
         .collect()
 }
@@ -244,7 +243,7 @@ struct DeviceRow<'a> {
     description: &'static str,
     loading: &'static str,
     placeholder: &'static str,
-    devices: &'a [AudioDevice],
+    devices: &'a [String],
     selected: &'a Option<String>,
     disabled: bool,
     refresh: fn(&mut SettingsStore, &mut gpui::Context<SettingsStore>),
@@ -920,7 +919,6 @@ pub fn directory_row(
     title: &str,
     description: &str,
     path: Result<String, String>,
-    open: fn(AppHandle) -> Result<(), String>,
     error_replaces_row: bool,
     cx: &App,
 ) -> AnyElement {
@@ -939,10 +937,10 @@ pub fn directory_row(
     let body = match path {
         Ok(path) => crate::ui::components::path_display(
             SharedString::from(format!("open-{title}")),
-            path.into(),
+            path.clone().into(),
             move |_, _, _| {
-                if let Err(e) = open(AppHandle::global().clone()) {
-                    log::error!("{e}");
+                if let Err(e) = open::that_detached(&path) {
+                    log::error!("Failed to open {path}: {e}");
                 }
             },
             cx,

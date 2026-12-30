@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 mod macos;
 
-use macos as platform;
+pub(crate) use macos::try_reliable_paste;
 
 pub(crate) const QUIET_PERIOD: Duration = Duration::from_millis(200);
 
@@ -91,24 +91,6 @@ pub(crate) fn evaluate(state: &TxState, now: Instant) -> WaitDecision {
         return WaitDecision::Finish;
     }
     WaitDecision::KeepWaiting
-}
-
-pub(crate) fn try_reliable_paste(
-    text: &str,
-    app_handle: &crate::app_handle::AppHandle,
-    enigo: &mut enigo::Enigo,
-    auto_submit: bool,
-    auto_submit_key: crate::settings::AutoSubmitKey,
-    clipboard_handling: crate::settings::ClipboardHandling,
-) -> Result<bool, String> {
-    platform::run(
-        text,
-        app_handle,
-        enigo,
-        auto_submit,
-        auto_submit_key,
-        clipboard_handling,
-    )
 }
 
 #[cfg(test)]

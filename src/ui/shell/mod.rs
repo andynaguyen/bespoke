@@ -241,9 +241,7 @@ impl MainWindow {
             if let Err(e) = crate::commands::initialize_enigo(app.clone()) {
                 log::warn!("Failed to initialize: {e}");
             }
-            if let Err(e) = crate::commands::initialize_shortcuts(app) {
-                log::warn!("Failed to initialize: {e}");
-            }
+            crate::commands::initialize_shortcuts(app);
         });
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.refresh_audio_devices(cx);

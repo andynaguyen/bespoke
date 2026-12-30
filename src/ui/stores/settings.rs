@@ -5,7 +5,7 @@ use std::pin::Pin;
 use gpui::{App, AppContext, Context, Entity, Global, SharedString};
 
 use crate::app_handle::{AppEvent, AppHandle};
-use crate::commands::audio::{AudioDevice, CustomSounds};
+use crate::commands::audio::CustomSounds;
 use crate::settings::{self, AppSettings};
 use crate::ui::event_bus::event_bus;
 
@@ -15,8 +15,8 @@ pub struct SettingsStore {
     pub defaults: AppSettings,
     fetching: HashSet<SharedString>,
     writes: WriteQueue<Write>,
-    pub audio_devices: Vec<AudioDevice>,
-    pub output_devices: Vec<AudioDevice>,
+    pub audio_devices: Vec<String>,
+    pub output_devices: Vec<String>,
     pub custom_sounds: CustomSounds,
     pub post_process_models: HashMap<String, Vec<String>>,
 }
@@ -77,20 +77,12 @@ struct GlobalSettingsStore(Entity<SettingsStore>);
 
 impl Global for GlobalSettingsStore {}
 
-fn default_device() -> AudioDevice {
-    AudioDevice {
-        index: "default".into(),
-        name: "Default".into(),
-        is_default: true,
-    }
-}
-
-fn with_default_device(devices: Vec<AudioDevice>) -> Vec<AudioDevice> {
-    std::iter::once(default_device())
+fn with_default_device(devices: Vec<String>) -> Vec<String> {
+    std::iter::once("Default".to_string())
         .chain(
             devices
                 .into_iter()
-                .filter(|d| !d.name.eq_ignore_ascii_case("default")),
+                .filter(|name| !name.eq_ignore_ascii_case("default")),
         )
         .collect()
 }

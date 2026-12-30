@@ -4,7 +4,7 @@ use crate::audio_toolkit::audio::{
 };
 use crate::managers::audio::AudioRecordingManager;
 use crate::settings;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::sync::Arc;
 
 #[derive(Serialize, Clone, Copy, Default)]
@@ -26,13 +26,6 @@ pub fn check_custom_sounds(app: AppHandle) -> CustomSounds {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct AudioDevice {
-    pub index: String,
-    pub name: String,
-    pub is_default: bool,
-}
-
 pub async fn update_microphone_mode(app: AppHandle, always_on: bool) -> Result<(), String> {
     settings::update(&app, |settings| settings.always_on_microphone = always_on);
 
@@ -43,30 +36,17 @@ pub async fn update_microphone_mode(app: AppHandle, always_on: bool) -> Result<(
         .map_err(|e| format!("Failed to update microphone mode: {}", e))
 }
 
-pub async fn get_available_microphones() -> Result<Vec<AudioDevice>, String> {
+pub async fn get_available_microphones() -> Result<Vec<String>, String> {
     list_devices(list_input_devices, "Failed to list audio devices").await
 }
 
 async fn list_devices(
     list: fn() -> Result<Vec<CpalDeviceInfo>, Box<dyn std::error::Error>>,
     failure: &'static str,
-) -> Result<Vec<AudioDevice>, String> {
+) -> Result<Vec<String>, String> {
     tokio::task::spawn_blocking(move || {
         let devices = list().map_err(|e| format!("{failure}: {e}"))?;
-
-        let mut result = vec![AudioDevice {
-            index: "default".to_string(),
-            name: "Default".to_string(),
-            is_default: true,
-        }];
-
-        result.extend(devices.into_iter().map(|d| AudioDevice {
-            index: d.index,
-            name: d.name,
-            is_default: false,
-        }));
-
-        Ok::<_, String>(result)
+        Ok(devices.into_iter().map(|d| d.name).collect())
     })
     .await
     .map_err(|e| format!("audio task join failed: {}", e))?
@@ -82,7 +62,7 @@ pub async fn set_microphone_priority(app: AppHandle, priority: Vec<String>) -> R
         .map_err(|e| format!("Failed to update selected device: {}", e))
 }
 
-pub async fn get_available_output_devices() -> Result<Vec<AudioDevice>, String> {
+pub async fn get_available_output_devices() -> Result<Vec<String>, String> {
     list_devices(list_output_devices, "Failed to list output devices").await
 }
 
