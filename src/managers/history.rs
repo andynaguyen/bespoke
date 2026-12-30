@@ -340,6 +340,8 @@ impl HistoryManager {
         &self.recordings_dir
     }
 
+    /// Saves a dictation. Call `cleanup_old_entries` once the text is on its way to the front app,
+    /// because deleting many expired entries takes long enough to delay the paste.
     pub fn save_entry(
         &self,
         file_name: String,
@@ -392,8 +394,6 @@ impl HistoryManager {
         };
 
         debug!("Saved history entry with id {}", entry.id);
-
-        self.cleanup_old_entries()?;
 
         if let Err(e) = (HistoryUpdatePayload::Added {
             entry: entry.clone(),
@@ -471,15 +471,21 @@ impl HistoryManager {
             return Ok(0);
         }
 
-        let conn = self.get_connection()?;
+        // One transaction, because each commit syncs to disk. The rows go first, so a locked database
+        // or a full disk fails before any recording is gone. The commit goes last, so a crash leaves
+        // rows without a recording, which the next cleanup deletes. The other order would leave
+        // recordings that no row points to, and nothing would ever delete those.
+        let mut conn = self.get_connection()?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare("DELETE FROM transcription_history WHERE id = ?1")?;
+            for (id, _) in entries {
+                stmt.execute(params![id])?;
+            }
+        }
+
         let mut deleted_count = 0;
-
-        for (id, file_name) in entries {
-            conn.execute(
-                "DELETE FROM transcription_history WHERE id = ?1",
-                params![id],
-            )?;
-
+        for (_, file_name) in entries {
             let file_path = self.recordings_dir.join(file_name);
             if file_path.exists() {
                 if let Err(e) = fs::remove_file(&file_path) {
@@ -490,6 +496,7 @@ impl HistoryManager {
                 }
             }
         }
+        tx.commit()?;
 
         Ok(deleted_count)
     }
@@ -1117,5 +1124,221 @@ mod tests {
         assert_eq!(entry.timestamp, 200);
         assert_eq!(entry.transcription_text, "second");
         assert_eq!(entry.post_processed_text.as_deref(), Some("processed"));
+    }
+
+    /// A history in a temporary folder with one entry and one recording per timestamp.
+    fn manager_with(
+        timestamps: impl IntoIterator<Item = i64>,
+    ) -> (tempfile::TempDir, HistoryManager) {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let manager = HistoryManager {
+            app_handle: AppHandle::detached(),
+            recordings_dir: dir.path().join("recordings"),
+            db_path: dir.path().join("history.db"),
+        };
+        fs::create_dir(&manager.recordings_dir).expect("create recordings folder");
+        let mut conn = manager.get_connection().expect("open db");
+        migrations()
+            .to_latest(&mut conn)
+            .expect("migrate to latest");
+        for timestamp in timestamps {
+            insert_entry(&conn, timestamp, "text", None);
+            fs::write(recording(&manager, timestamp), "audio").expect("write recording");
+        }
+        (dir, manager)
+    }
+
+    fn recording(manager: &HistoryManager, timestamp: i64) -> PathBuf {
+        manager.get_audio_file_path(&format!("bespoke-{timestamp}.wav"))
+    }
+
+    fn rows(manager: &HistoryManager) -> Vec<String> {
+        manager
+            .get_connection()
+            .expect("open db")
+            .prepare("SELECT file_name FROM transcription_history ORDER BY file_name")
+            .expect("prepare")
+            .query_map([], |row| row.get(0))
+            .expect("query")
+            .collect::<rusqlite::Result<_>>()
+            .expect("rows")
+    }
+
+    fn files(manager: &HistoryManager) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&manager.recordings_dir)
+            .expect("read recordings")
+            .map(|file| file.expect("file").file_name().into_string().expect("name"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn names(timestamps: &[i64]) -> Vec<String> {
+        let mut names: Vec<String> = timestamps
+            .iter()
+            .map(|timestamp| format!("bespoke-{timestamp}.wav"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Write transactions the database has committed, from the change counter in its header.
+    fn commits(manager: &HistoryManager) -> u32 {
+        let header = fs::read(&manager.db_path).expect("read db");
+        u32::from_be_bytes(header[24..28].try_into().expect("four bytes"))
+    }
+
+    #[test]
+    fn cleanup_by_time_deletes_only_expired_entries_in_one_commit() {
+        use crate::settings::RecordingRetentionPeriod as Keep;
+        for (keep, days) in [(Keep::Days3, 3), (Keep::Weeks2, 14), (Keep::Months3, 90)] {
+            let cutoff = Utc::now().timestamp() - days * 86_400;
+            let kept = [cutoff + 60, cutoff + 3_600, cutoff + days * 86_400];
+            let expired = (1..=40).map(|i| cutoff - i * 60);
+            let (_dir, manager) = manager_with(expired.chain(kept));
+            let before = commits(&manager);
+
+            manager.cleanup_by_time(keep).expect("clean up");
+
+            assert_eq!(rows(&manager), names(&kept));
+            assert_eq!(files(&manager), names(&kept));
+            assert_eq!(commits(&manager), before + 1);
+        }
+    }
+
+    #[test]
+    fn cleanup_by_count_keeps_the_newest_entries() {
+        let (_dir, manager) = manager_with([500, 100, 400, 200, 300]);
+        manager.cleanup_by_count(5).expect("clean up");
+        assert_eq!(rows(&manager).len(), 5);
+
+        manager.cleanup_by_count(2).expect("clean up");
+        assert_eq!(rows(&manager), names(&[400, 500]));
+        assert_eq!(files(&manager), names(&[400, 500]));
+
+        manager.cleanup_by_count(0).expect("clean up");
+        assert!(rows(&manager).is_empty() && files(&manager).is_empty());
+    }
+
+    #[test]
+    fn cleanup_deletes_the_entry_of_a_missing_or_undeletable_recording() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, manager) = manager_with([100, 200, 300, 400]);
+        fs::remove_file(recording(&manager, 100)).expect("remove recording");
+        let lock = |flag: &str| {
+            let status = std::process::Command::new("/usr/bin/chflags")
+                .arg(flag)
+                .arg(recording(&manager, 200))
+                .status();
+            assert!(status.expect("run chflags").success());
+        };
+        lock("uchg");
+        manager.cleanup_by_count(1).expect("clean up");
+        lock("nouchg");
+        assert_eq!(rows(&manager), names(&[400]));
+        assert_eq!(files(&manager), names(&[200, 400]));
+
+        let read_only = |mode| {
+            fs::set_permissions(&manager.recordings_dir, fs::Permissions::from_mode(mode))
+                .expect("set permissions");
+        };
+        read_only(0o555);
+        manager.cleanup_by_count(0).expect("clean up");
+        read_only(0o755);
+        assert!(rows(&manager).is_empty());
+        assert_eq!(files(&manager), names(&[200, 400]));
+    }
+
+    /// A trigger stands in for a full or locked database that fails partway through the rows.
+    #[test]
+    fn cleanup_keeps_every_entry_and_recording_when_the_database_fails() {
+        let (_dir, manager) = manager_with([100, 200, 300, 400]);
+        let conn = manager.get_connection().expect("open db");
+        conn.execute_batch(
+            "CREATE TRIGGER fail BEFORE DELETE ON transcription_history WHEN old.timestamp = 100
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .expect("create trigger");
+
+        assert!(manager.cleanup_by_count(1).is_err());
+        assert_eq!(rows(&manager), names(&[100, 200, 300, 400]));
+        assert_eq!(files(&manager), names(&[100, 200, 300, 400]));
+
+        conn.execute_batch("DROP TRIGGER fail")
+            .expect("drop trigger");
+        manager.cleanup_by_count(1).expect("clean up");
+        assert_eq!(rows(&manager), names(&[400]));
+        assert_eq!(files(&manager), names(&[400]));
+    }
+
+    #[test]
+    fn cleanup_finishes_what_a_crash_before_its_commit_left() {
+        let (_dir, manager) = manager_with([100, 200, 300, 400]);
+        for timestamp in [100, 200, 300] {
+            fs::remove_file(recording(&manager, timestamp)).expect("remove recording");
+        }
+        manager.cleanup_by_count(1).expect("clean up");
+        assert_eq!(rows(&manager), names(&[400]));
+        assert_eq!(files(&manager), names(&[400]));
+    }
+
+    #[test]
+    fn save_entry_emits_the_entry_and_leaves_expired_ones_to_the_cleanup() {
+        let (_dir, manager) = manager_with(1..=20);
+        let added = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = std::sync::Arc::clone(&added);
+        manager
+            .app_handle
+            .listen(HistoryUpdatePayload::EVENT, move |event| {
+                heard.lock().unwrap().push(event.payload.clone());
+            });
+        let before = commits(&manager);
+
+        let entry = manager
+            .save_entry(
+                "new.wav".to_string(),
+                "hello".to_string(),
+                false,
+                None,
+                None,
+                &PasteTarget::default(),
+            )
+            .expect("save entry");
+
+        assert_eq!(commits(&manager), before + 1);
+        assert_eq!(rows(&manager).len(), 21);
+        assert_eq!(files(&manager).len(), 20);
+        let added = added.lock().unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0]["action"], "added");
+        assert_eq!(added[0]["entry"]["id"], entry.id);
+    }
+
+    #[test]
+    fn entries_saved_while_cleanup_runs_survive() {
+        let (_dir, manager) = manager_with(1..=300);
+        std::thread::scope(|scope| {
+            let cleanup = scope.spawn(|| {
+                manager.cleanup_by_time(crate::settings::RecordingRetentionPeriod::Days3)
+            });
+            for i in 0..20 {
+                let name = format!("new-{i:02}.wav");
+                fs::write(manager.get_audio_file_path(&name), "audio").expect("write recording");
+                manager
+                    .save_entry(
+                        name,
+                        "hello".to_string(),
+                        false,
+                        None,
+                        None,
+                        &PasteTarget::default(),
+                    )
+                    .expect("save entry");
+            }
+            cleanup.join().expect("cleanup thread").expect("clean up");
+        });
+        let new: Vec<String> = (0..20).map(|i| format!("new-{i:02}.wav")).collect();
+        assert_eq!(rows(&manager), new);
+        assert_eq!(files(&manager), new);
     }
 }
