@@ -15,7 +15,9 @@ To port an upstream commit, apply its `src/` changes at the same paths and repla
 
 - Mouse buttons 6 to 8: `Key::Mouse6` to `Key::Mouse8`, macOS button numbers 5 to 7.
 - Rust 2024: `unsafe extern` blocks, `unsafe` blocks inside `unsafe fn` bodies, and no `&` or `ref` in patterns that already borrow.
-- Removed because Bespoke never calls them: `HotkeyManager::new` (the manager always blocks its hotkeys), `get_hotkey`, `hotkey_count` and both `recv`s, `KeyboardListener::blocking_hotkeys`, `KeyEvent::changed_modifier`, `HotkeyId::as_u32`, `Hotkey::to_lowercase_string`, `open_accessibility_settings`, two error variants, and the serde derives.
+- Removed because Bespoke never calls them: `HotkeyManager::new` (the manager always blocks its hotkeys), `get_hotkey`, `hotkey_count` and both `recv`s, `KeyboardListener::blocking_hotkeys`, `KeyEvent::changed_modifier`, `HotkeyId::as_u32`, `Hotkey::to_lowercase_string`, `open_accessibility_settings`, two error variants, the `Display` impls of `Hotkey` and `Modifiers` (`Hotkey::to_handy_string` is the one format), and the serde derives.
+- Removed because no macOS event produces them: the keys `F21` to `F24`, `Pause`, `PlayPause`, `Stop`, `PrevTrack` and `NextTrack`, and the `0x3F` branch in the `FlagsChanged` arm of the macOS listener.
+- `platform/macos/permissions.rs` is gone. The listener calls `crate::ui::platform::accessibility_granted`.
 - Added `Key::is_mouse_button`, which Bespoke's callers use.
 - Dropped every listener and keycode table except `platform/macos`.
 - Left out: the README, `TESTING.md`, the examples and the integration tests in `tests/`, which need Accessibility and send synthetic key presses. The unit tests run with `cargo test`.

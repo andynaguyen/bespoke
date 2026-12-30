@@ -1,8 +1,3 @@
-//!
-//! # Platform Notes
-//!
-//! - **macOS**: Uses CGEventTap. Requires accessibility permissions.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -14,8 +9,6 @@ use crate::shortcut::keys::types::KeyEvent;
 
 pub use crate::shortcut::keys::platform::state::BlockingHotkeys;
 
-/// Platform-agnostic Keyboard Listener
-///
 /// Streams all keyboard events. Can optionally block events that match
 /// registered hotkeys.
 pub struct KeyboardListener {
@@ -72,8 +65,6 @@ impl KeyboardListener {
     }
 
     /// Non-blocking receive for key events
-    ///
-    /// Returns `Some(event)` if an event is available, `None` otherwise.
     pub fn try_recv(&self) -> Option<KeyEvent> {
         match self.event_receiver.try_recv() {
             Ok(event) => Some(event),

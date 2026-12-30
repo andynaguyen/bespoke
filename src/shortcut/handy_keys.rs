@@ -1,5 +1,5 @@
 use super::keys::{Hotkey, HotkeyId, HotkeyManager, HotkeyState, Key, KeyboardListener, Modifiers};
-use crate::app_handle::AppHandle;
+use crate::app_handle::{AppHandle, State};
 use log::{debug, error, info};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -322,8 +322,7 @@ impl HandyKeysState {
             if let Some(key_event) = event {
                 let modifiers = modifiers_to_strings(key_event.modifiers);
                 let key = key_event.key.map(|k| k.to_string().to_lowercase());
-                // Tauri's keyboard parser cannot read side-specific modifiers.
-                // Its macOS recorder still uses native events for extra mouse buttons.
+                // global-hotkey's parser rejects side-specific modifiers such as ctrl_left.
                 let hotkey_string = if get_settings(&app).keyboard_implementation
                     == settings::KeyboardImplementation::Tauri
                 {
@@ -436,15 +435,16 @@ pub fn is_mouse_shortcut(raw: &str) -> bool {
         .is_some_and(Key::is_mouse_button)
 }
 
-fn ensure_initialized(app: &AppHandle) -> Result<(), String> {
+fn ensure_initialized(app: &AppHandle) -> Result<State<HandyKeysState>, String> {
     static INITIALIZATION: Mutex<()> = Mutex::new(());
     let _guard = INITIALIZATION
         .lock()
         .map_err(|_| "Failed to lock shortcut listener initialization")?;
-    if app.try_state::<HandyKeysState>().is_none() {
-        app.manage(HandyKeysState::new(app.clone())?);
+    if let Some(state) = app.try_state() {
+        return Ok(state);
     }
-    Ok(())
+    app.manage(HandyKeysState::new(app.clone())?);
+    Ok(app.state())
 }
 
 pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
@@ -488,11 +488,7 @@ pub fn unregister_cancel_shortcut(app: &AppHandle) {
 
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
     validate_shortcut(&binding.current_binding)?;
-    ensure_initialized(app)?;
-    let state = app
-        .try_state::<HandyKeysState>()
-        .ok_or("HandyKeysState not initialized")?;
-    state.register(&binding)
+    ensure_initialized(app)?.register(&binding)
 }
 
 pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
@@ -505,7 +501,7 @@ pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<
 pub fn start_handy_keys_recording(app: AppHandle) -> Result<(), String> {
     // While Secure Input is active the tap receives no KeyDown/KeyUp, so the
     // recorder would silently capture just the modifier and overwrite the
-    // binding with it (issue #1578). Refuse instead; the frontend maps this
+    // binding with it (cjpais/Handy#1578). Refuse instead; the frontend maps this
     // marker to a localized explanation, and the noted impact makes the
     // warning banner appear with the full story.
     if crate::secure_input::is_enabled_now() {
@@ -513,10 +509,7 @@ pub fn start_handy_keys_recording(app: AppHandle) -> Result<(), String> {
         return Err("secure-input-active".into());
     }
 
-    ensure_initialized(&app)?;
-    let state = app
-        .try_state::<HandyKeysState>()
-        .ok_or("HandyKeysState not initialized")?;
+    let state = ensure_initialized(&app)?;
 
     super::suspend_all_shortcuts(&app);
 

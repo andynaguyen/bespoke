@@ -69,9 +69,7 @@ impl ManagerState {
     }
 }
 
-/// Platform-agnostic Hotkey Manager
-///
-/// This manager wraps a `KeyboardListener` and filters events against
+/// Wraps a `KeyboardListener` and filters events against
 /// registered hotkeys, emitting `HotkeyEvent`s when matches occur.
 ///
 /// Registered hotkeys are blocked from reaching other applications.
@@ -84,8 +82,6 @@ pub struct HotkeyManager {
 }
 
 impl HotkeyManager {
-    /// Create a new HotkeyManager with blocking support
-    ///
     /// On macOS, this will check for accessibility permissions and fail if not granted.
     /// Registered hotkeys will be blocked from reaching other applications.
     pub fn new_with_blocking() -> Result<Self> {
@@ -150,7 +146,8 @@ impl HotkeyManager {
             if existing == &hotkey {
                 return Err(Error::HotkeyAlreadyRegistered(format!(
                     "{} (id: {:?})",
-                    hotkey, id
+                    hotkey.to_handy_string(),
+                    id
                 )));
             }
         }
@@ -184,8 +181,6 @@ impl HotkeyManager {
     }
 
     /// Non-blocking receive for hotkey events
-    ///
-    /// Returns `Some(event)` if an event is available, `None` otherwise.
     pub fn try_recv(&self) -> Option<HotkeyEvent> {
         match self.event_receiver.try_recv() {
             Ok(event) => Some(event),
