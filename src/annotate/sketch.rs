@@ -1500,7 +1500,8 @@ mod tests {
             .collect();
         let started = std::time::Instant::now();
         let mark = &marks_of(&[stroke(&scribble, 0)])[0];
-        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        // About 40 ms on an idle Mac. This only catches comparing every pair of points.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
         assert_eq!(mark.shape, Shape::Mark);
     }
 

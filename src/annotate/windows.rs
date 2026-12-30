@@ -546,10 +546,12 @@ mod tests {
     fn logger_snapshots_at_start_and_right_after_a_request() {
         let request = Arc::new(AtomicBool::new(false));
         let logger = WindowLogger::start(frame(), Instant::now(), Arc::clone(&request));
-        thread::sleep(Duration::from_millis(150));
         request.store(true, Ordering::Release);
-        thread::sleep(Duration::from_millis(150));
-        assert!(!request.load(Ordering::Acquire), "the request was taken");
+        let started = Instant::now();
+        while request.load(Ordering::Acquire) {
+            assert!(started.elapsed() < Duration::from_secs(20), "never taken");
+            thread::sleep(Duration::from_millis(5));
+        }
         let log = logger.stop();
         assert!(log.snapshot_calls >= 2, "{} snapshots", log.snapshot_calls);
     }
