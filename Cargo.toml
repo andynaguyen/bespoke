@@ -45,7 +45,7 @@ anyhow = "1.0.95"
 bitflags = "2"
 rubato = "0.16.2"
 hound = "3.5.1"
-log = "0.4.25"
+log = { version = "0.4.25", features = ["serde"] }
 env_filter = "0.1.0"
 tokio = { version = "1.43.0", features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "io-util"] }
 vad-rs = { git = "https://github.com/cjpais/vad-rs", default-features = false }

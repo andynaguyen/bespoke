@@ -4,6 +4,7 @@ use gpui::{
     AnimationExt, App, Context, FontWeight, Hsla, ScrollHandle, Task, Window, div, prelude::*, px,
     rems,
 };
+use log::Level;
 
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::{t, t_with};
@@ -24,20 +25,9 @@ const MAX_LINES: usize = 1000;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
 
 struct LogLine {
-    level: u8,
+    level: Level,
     time: String,
     message: String,
-}
-
-fn level_tag(level: u8) -> &'static str {
-    match level {
-        1 => "TRACE",
-        2 => "DEBUG",
-        3 => "INFO",
-        4 => "WARN",
-        5 => "ERROR",
-        _ => "LOG",
-    }
 }
 
 pub struct DebugPage {
@@ -134,7 +124,7 @@ impl DebugPage {
         let text = self
             .logs
             .iter()
-            .map(|l| format!("{} {} {}", l.time, level_tag(l.level), l.message))
+            .map(|l| format!("{} {} {}", l.time, l.level.as_str(), l.message))
             .collect::<Vec<_>>()
             .join("\n");
         if AppHandle::global().clipboard().write_text(text).is_err() {
@@ -298,14 +288,14 @@ impl DebugPage {
     fn render_logs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let dark = p.is_dark;
-        let level_colors = |level: u8| -> (Hsla, Hsla) {
+        let level_colors = |level: Level| -> (Hsla, Hsla) {
             match level {
-                1 => (p.mid_gray, p.mid_gray),
-                2 => (
+                Level::Trace => (p.mid_gray, p.mid_gray),
+                Level::Debug => (
                     if dark { tw::sky_400() } else { tw::sky_600() },
                     p.text.a(0.8),
                 ),
-                3 => (
+                Level::Info => (
                     if dark {
                         tw::emerald_400()
                     } else {
@@ -313,7 +303,7 @@ impl DebugPage {
                     },
                     p.text,
                 ),
-                4 => (
+                Level::Warn => (
                     if dark {
                         tw::amber_400()
                     } else {
@@ -325,11 +315,10 @@ impl DebugPage {
                         tw::amber_700()
                     },
                 ),
-                5 => (
+                Level::Error => (
                     if dark { tw::red_400() } else { tw::red_600() },
                     if dark { tw::red_300() } else { tw::red_700() },
                 ),
-                _ => (p.mid_gray, p.text),
             }
         };
         let empty = self.logs.is_empty();
@@ -361,7 +350,7 @@ impl DebugPage {
                         .flex_shrink_0()
                         .w(rems(3.5))
                         .text_color(tag_color)
-                        .child(level_tag(line.level)),
+                        .child(line.level.as_str()),
                 )
                 .child(
                     div()

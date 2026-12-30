@@ -22,7 +22,7 @@ const MAX_FILE_SIZE: u64 = 500_000;
 #[derive(Clone, Debug, Serialize, serde::Deserialize)]
 pub struct LogEventPayload {
     pub message: String,
-    pub level: u8,
+    pub level: log::Level,
 }
 
 fn reaches_file(level: Level) -> bool {
@@ -127,18 +127,11 @@ impl Log for BespokeLogger {
             if LOG_STREAMING.load(Ordering::Relaxed) && !FORWARDING.get() {
                 FORWARDING.set(true);
                 if let Some(app) = AppHandle::try_global() {
-                    let level = match record.level() {
-                        log::Level::Trace => 1,
-                        log::Level::Debug => 2,
-                        log::Level::Info => 3,
-                        log::Level::Warn => 4,
-                        log::Level::Error => 5,
-                    };
                     let _ = app.emit(
                         LOG_EVENT,
                         LogEventPayload {
                             message: record.args().to_string(),
-                            level,
+                            level: record.level(),
                         },
                     );
                 }
