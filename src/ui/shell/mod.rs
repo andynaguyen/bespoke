@@ -720,9 +720,7 @@ impl Render for MainWindow {
             })
             .on_action(|_: &crate::ui::Minimize, window, _| window.minimize_window())
             .on_action(|_: &crate::ui::CloseWindow, window, cx| {
-                if crate::ui::hide_main_window(window, cx) {
-                    window.remove_window();
-                }
+                crate::ui::hide_main_window(window, cx);
             })
             .child(crate::ui::popup::frame_marker())
             .child(

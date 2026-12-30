@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, Bounds, Context, Div, Entity, Global, Pixels,
-    SharedString, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowKind, WindowOptions, canvas, div, prelude::*, px, size,
+    SharedString, Size, Window, canvas, div, point, prelude::*, px, size,
 };
 use gpui_component::Root;
 
 use super::glass::{GlassStyle, glass};
+use super::platform::capsule::CapsuleWindow;
+use super::platform::panel_options;
 use super::theme::palette;
 
 type Builder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -94,7 +95,7 @@ pub fn anchor(
 
 /// The window's bounds across all displays. GPUI's own start at the display the window is on.
 fn global_bounds(window: &Window) -> Bounds<Pixels> {
-    super::platform::capsule::CapsuleWindow::of(window)
+    CapsuleWindow::of(window)
         .and_then(|native| native.frame())
         .map_or_else(
             || window.bounds(),
@@ -157,7 +158,7 @@ impl Render for PopupView {
 
 struct Popup {
     view: Entity<PopupView>,
-    native: super::platform::capsule::CapsuleWindow,
+    native: CapsuleWindow,
     spec: Spec,
     anchor: Bounds<Pixels>,
     host: Bounds<Pixels>,
@@ -212,22 +213,14 @@ fn show(
         cx.notify();
     });
     if appearing {
-        {
-            let parent = super::main_window(cx).and_then(|handle| {
-                handle
-                    .update(cx, |_, window, _| {
-                        super::platform::capsule::CapsuleWindow::of(window)
-                    })
-                    .ok()
-                    .flatten()
-            });
-            if let (Some(parent), Some(popup)) = (parent, cx.global::<Popups>().entries.get(&id)) {
-                if spec.window == PopupWindow::UnrecordedOverlay {
-                    popup.native.show_over(&parent, cx);
-                    follow_main_window_visibility(id.clone(), cx);
-                } else {
-                    popup.native.show_attached(&parent, 0., false, cx);
-                }
+        let parent =
+            super::main_window(cx).and_then(|handle| CapsuleWindow::of_handle(&handle, cx));
+        if let (Some(parent), Some(popup)) = (parent, cx.global::<Popups>().entries.get(&id)) {
+            if spec.window == PopupWindow::UnrecordedOverlay {
+                popup.native.show_over(&parent, cx);
+                follow_main_window_visibility(id.clone(), cx);
+            } else {
+                popup.native.show_attached(&parent, 0., false, cx);
             }
         }
         // GPUI skips drawing a window that is ordered out, and the window
@@ -377,10 +370,7 @@ fn hide(id: &SharedString, cx: &mut App) {
         return;
     };
     popup.shown = false;
-    {
-        let native = popup.native.clone();
-        native.hide_detached(cx);
-    }
+    popup.native.clone().hide_detached(cx);
 }
 
 fn open(id: &SharedString, spec: Spec, cx: &mut App) -> Option<Popup> {
@@ -389,25 +379,12 @@ fn open(id: &SharedString, spec: Spec, cx: &mut App) -> Option<Popup> {
         content: None,
         width: None,
     });
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(START_SIZE.0), px(START_SIZE.1)),
-        ))),
-        titlebar: None,
-        focus: false,
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
-    };
+    let bounds = Bounds::new(
+        point(px(0.), px(0.)),
+        size(px(START_SIZE.0), px(START_SIZE.1)),
+    );
     let root = view.clone();
-    let window = match cx.open_window(options, move |window, cx| {
+    let window = match cx.open_window(panel_options(bounds), move |window, cx| {
         super::platform::prepare_overlay_window(window);
         cx.new(|cx| Root::new(root, window, cx))
     }) {
@@ -417,21 +394,14 @@ fn open(id: &SharedString, spec: Spec, cx: &mut App) -> Option<Popup> {
             return None;
         }
     };
-    let native = window
-        .update(cx, |_, window, _| {
-            super::platform::capsule::CapsuleWindow::of(window)
-        })
-        .ok()
-        .flatten()?;
-    {
-        native.set_ignores_mouse(!spec.interactive);
-        if spec.window == PopupWindow::UnrecordedOverlay {
-            native.make_borderless(cx);
-        }
-        if let Some(radius) = spec.frame_radius {
-            native.set_shadow(true);
-            native.set_corner_radius(points(radius));
-        }
+    let native = CapsuleWindow::of_handle(&window, cx)?;
+    native.set_ignores_mouse(!spec.interactive);
+    if spec.window == PopupWindow::UnrecordedOverlay {
+        native.make_borderless(cx);
+    }
+    if let Some(radius) = spec.frame_radius {
+        native.set_shadow(true);
+        native.set_corner_radius(points(radius));
     }
     Some(Popup {
         view,
@@ -449,8 +419,8 @@ fn open(id: &SharedString, spec: Spec, cx: &mut App) -> Option<Popup> {
 #[derive(Clone)]
 pub struct DialogWindow {
     handle: AnyWindowHandle,
-    native: super::platform::capsule::CapsuleWindow,
-    parent: super::platform::capsule::CapsuleWindow,
+    native: CapsuleWindow,
+    parent: CapsuleWindow,
     frame: Rc<Cell<Bounds<Pixels>>>,
 }
 
@@ -492,22 +462,8 @@ impl DialogWindow {
         cx: &mut App,
     ) -> Option<Self> {
         let frame = host.bounds();
-        let parent = super::platform::capsule::CapsuleWindow::of(host)?;
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(frame)),
-            titlebar: None,
-            focus: false,
-            show: false,
-            kind: WindowKind::PopUp,
-            is_movable: false,
-            is_resizable: false,
-            is_minimizable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-            window_decorations: Some(WindowDecorations::Client),
-            ..Default::default()
-        };
-        let handle = match cx.open_window(options, move |window, cx| {
+        let parent = CapsuleWindow::of(host)?;
+        let handle = match cx.open_window(panel_options(frame), move |window, cx| {
             let view = build(window, cx);
             let host = cx.new(|_| DialogHost { view });
             cx.new(|cx| Root::new(host, window, cx))
@@ -518,16 +474,9 @@ impl DialogWindow {
                 return None;
             }
         };
-        let native = handle
-            .update(cx, |_, window, _| {
-                super::platform::capsule::CapsuleWindow::of(window)
-            })
-            .ok()
-            .flatten()?;
-        {
-            native.set_corner_radius(points(super::theme::radius::WINDOW));
-            native.show_attached(&parent, 1., true, cx);
-        }
+        let native = CapsuleWindow::of_handle(&handle, cx)?;
+        native.set_corner_radius(points(super::theme::radius::WINDOW));
+        native.show_attached(&parent, 1., true, cx);
         Some(Self {
             handle: handle.into(),
             native,

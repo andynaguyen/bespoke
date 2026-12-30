@@ -7,8 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
-    WindowOptions, div, prelude::*, px, size,
+    WindowHandle, div, point, prelude::*, px, size,
 };
 
 use self::stage::{Stage, open_stage};
@@ -16,17 +15,18 @@ use super::hub::{Ending, Phase, Snapshot};
 use super::permissions::{Decision, Question};
 use super::{HUB, control};
 use crate::annotate::audio::MIC_LEVEL_EVENT;
-use crate::annotate::capsule::{EDGE_GAP, PAD_BOTTOM, PAD_TOP, PAD_X, capsule_origin};
+use crate::annotate::capsule::{EDGE_GAP, capsule_origin};
 use crate::annotate::capture::{self, annotate_log};
 use crate::annotate::laser_overlay::MetalLaserOverlay;
 use crate::annotate::screens::{self, Rect};
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::{t, t_count, t_with};
 use crate::settings::{OverlayPosition, get_settings};
-use crate::ui::capsule::{self, ChipKind, Colors};
+use crate::ui::capsule::{self, ChipKind, Colors, PAD_BOTTOM, PAD_TOP, PAD_X, POLL};
 use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
+use crate::ui::platform::{open_panel, panel_options};
 
 const BAR_W: f32 = 900.;
 const BAR_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
@@ -36,7 +36,6 @@ const WORDS_LINGER: Duration = Duration::from_millis(1_800);
 const USING_LINGER: Duration = Duration::from_secs(2);
 const AGENT_CHARS: usize = 18;
 const APP_CHARS: usize = 28;
-const POLL: Duration = Duration::from_millis(33);
 
 pub fn open(session: u64, cx: &mut App) {
     let bar = cx.new(|cx| Bar::new(HUB.snapshot(), cx));
@@ -107,36 +106,14 @@ fn open_window<V: Render>(
     [width, height]: [f32; 2],
     cx: &mut App,
 ) -> Option<WindowHandle<V>> {
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(width), px(height)),
-        ))),
-        titlebar: None,
-        focus: false,
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
-    };
-    cx.open_window(options, move |window, _| {
-        crate::ui::platform::prepare_overlay_window(window);
-        view
-    })
-    .inspect_err(|error| log::error!("Couldn't open the session's window: {error}"))
-    .ok()
+    let bounds = Bounds::new(point(px(0.), px(0.)), size(px(width), px(height)));
+    open_panel(panel_options(bounds), view, cx)
+        .inspect_err(|error| log::error!("Couldn't open the session's window: {error}"))
+        .ok()
 }
 
 fn float_click_through<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<CapsuleWindow> {
-    let window = handle
-        .update(cx, |_, window, _| CapsuleWindow::of(window))
-        .ok()
-        .flatten()?;
+    let window = CapsuleWindow::of_handle(handle, cx)?;
     window.float();
     window.make_borderless(cx);
     window.set_ignores_mouse(true);

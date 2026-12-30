@@ -8,7 +8,7 @@ use gpui::{
 use super::RowDirection;
 use super::{Typography, x_button};
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
-use crate::ui::theme::{Alpha, palette, radius};
+use crate::ui::theme::{palette, radius};
 
 type CloseHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 

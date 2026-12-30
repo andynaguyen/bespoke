@@ -184,7 +184,10 @@ pub fn open_main_window(show: bool, cx: &mut App) {
     };
 
     let handle = cx.open_window(options, |window, cx| {
-        window.on_window_should_close(cx, hide_main_window);
+        window.on_window_should_close(cx, |window, cx| {
+            hide_main_window(window, cx);
+            false
+        });
         platform::prepare_main_window(window);
         let view = cx.new(|cx| MainWindow::new(window, cx));
         cx.global_mut::<MainWindowSlot>().view = Some(view.clone());
@@ -201,27 +204,19 @@ pub fn open_main_window(show: bool, cx: &mut App) {
     }
 }
 
-pub fn hide_main_window(window: &mut gpui::Window, cx: &mut App) -> bool {
+/// Hides the main window, and the Dock icon with it when the menu bar icon shows.
+pub fn hide_main_window(window: &mut gpui::Window, cx: &mut App) {
     hover_card::hide(cx);
-    let hidden = platform::hide_window(window, cx);
-    if !hidden {
-        let slot = cx.global_mut::<MainWindowSlot>();
-        slot.handle = None;
-        slot.view = None;
-    }
+    platform::hide_window(window, cx);
 
-    {
-        let app = AppHandle::global();
-        let settings = crate::settings::get_settings(app);
-        let tray_visible = settings.show_tray_icon && !app.state::<CliArgs>().no_tray;
-        if tray_visible {
-            cx.foreground_executor()
-                .spawn(async { platform::set_activation_policy_regular(false) })
-                .detach();
-        }
+    let app = AppHandle::global();
+    let settings = crate::settings::get_settings(app);
+    let tray_visible = settings.show_tray_icon && !app.state::<CliArgs>().no_tray;
+    if tray_visible {
+        cx.foreground_executor()
+            .spawn(async { platform::set_activation_policy_regular(false) })
+            .detach();
     }
-
-    !hidden
 }
 
 pub fn show_main_window(cx: &mut App) {

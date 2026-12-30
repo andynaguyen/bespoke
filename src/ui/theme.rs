@@ -29,8 +29,6 @@ pub struct Palette {
     pub error: Hsla,
     pub mid_gray: Hsla,
     pub log_surface: Hsla,
-    pub glass: Hsla,
-    pub glass_clear: Hsla,
 }
 
 impl Palette {
@@ -54,8 +52,6 @@ impl Palette {
             error: hex(0xdc2626),
             mid_gray: hex(0x86868b),
             log_surface: mix(background, gpui::black(), 0.04),
-            glass: rgba(0xf5f5f8e6).into(),
-            glass_clear: rgba(0xf5f5f8cc).into(),
         }
     }
 
@@ -79,8 +75,6 @@ impl Palette {
             error: hex(0xf87171),
             mid_gray: hex(0x98989f),
             log_surface: mix(background, gpui::black(), 0.3),
-            glass: rgba(0x2a2a30e6).into(),
-            glass_clear: rgba(0x1e1e24cc).into(),
         }
     }
 }

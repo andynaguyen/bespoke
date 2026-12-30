@@ -219,13 +219,23 @@ pub fn width_tracker<T: 'static>(
     entity: WeakEntity<T>,
     slot: impl FnOnce(&mut T) -> &mut Pixels + 'static,
 ) -> impl IntoElement {
+    measure_tracker(entity, slot, |bounds| bounds.size.width)
+}
+
+/// [`width_tracker`] for whatever `measure` reads from the parent's bounds.
+pub fn measure_tracker<T: 'static, M: PartialEq + 'static>(
+    entity: WeakEntity<T>,
+    slot: impl FnOnce(&mut T) -> &mut M + 'static,
+    measure: fn(Bounds<Pixels>) -> M,
+) -> impl IntoElement {
     canvas(
         move |bounds, _, cx| {
             let changed = entity
                 .update(cx, |this, _| {
-                    let width = slot(this);
-                    let changed = *width != bounds.size.width;
-                    *width = bounds.size.width;
+                    let measured = measure(bounds);
+                    let slot = slot(this);
+                    let changed = *slot != measured;
+                    *slot = measured;
                     changed
                 })
                 .unwrap_or(false);

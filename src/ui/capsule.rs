@@ -20,6 +20,13 @@ pub const KEYCAP: f32 = 16.;
 pub const DIVIDER_W: f32 = 9.;
 pub const METER_BARS: usize = 5;
 
+/// Margins that keep the surface's shadow inside the window.
+pub const PAD_X: f32 = 18.;
+pub const PAD_TOP: f32 = 10.;
+pub const PAD_BOTTOM: f32 = 18.;
+/// How often a capsule checks where the pointer is.
+pub const POLL: Duration = Duration::from_millis(33);
+
 const METER_BAR_W: f32 = 3.;
 const METER_GAP: f32 = 2.;
 pub const METER_W: f32 = METER_BARS as f32 * METER_BAR_W + (METER_BARS - 1) as f32 * METER_GAP;

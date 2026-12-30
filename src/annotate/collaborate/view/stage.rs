@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt, App, Context, Entity, FontWeight, SharedString, Window, WindowHandle,
-    canvas, div, prelude::*, px,
+    div, prelude::*, px,
 };
 
 use super::super::hub::Snapshot;
@@ -13,6 +13,7 @@ use crate::annotate::capture;
 use crate::app_handle::AppHandle;
 use crate::settings::{OverlayPosition, get_settings};
 use crate::ui::capsule::{self, Colors};
+use crate::ui::components::measure_tracker;
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
 use crate::ui::theme::Alpha;
 
@@ -194,7 +195,6 @@ impl Render for Stage {
             Some(step) => format!("{} · {step}", self.snapshot.agent),
             None => self.snapshot.agent.clone(),
         };
-        let measured = cx.entity().downgrade();
         let fade = |el: gpui::Div, id: &str| {
             el.with_animation(
                 SharedString::from(format!("collaborate-{id}-{}", caption.number)),
@@ -244,22 +244,11 @@ impl Render for Stage {
                             .child(caption.text.clone()),
                     ),
             )
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
-                        let _ = measured.update(cx, |this, cx| {
-                            if this.card_size != Some(size) {
-                                this.card_size = Some(size);
-                                cx.notify();
-                            }
-                        });
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            );
+            .child(measure_tracker(
+                cx.entity().downgrade(),
+                |this| &mut this.card_size,
+                |bounds| Some([f32::from(bounds.size.width), f32::from(bounds.size.height)]),
+            ));
         // A light line around the colored one, so the ring shows on any page. No shadow: GPUI
         // fills it in under the element, which would tint what the ring points at.
         let ring = layout.ring.map(|[x, y, w, h]| {

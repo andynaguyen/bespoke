@@ -1,12 +1,8 @@
 use gpui::Window;
 
-// `hide_window` hides a window without destroying it, so its views keep
-// their state. It returns false when the platform cannot hide windows (the
-// caller closes the window instead). The native call runs on the next
-// main-thread turn: AppKit notifies GPUI synchronously when key status
-// changes, and GPUI cannot handle that while the caller holds the app.
-// `show_window` shows a hidden window and gives it focus.
-pub use imp::{hide_window, is_window_visible, show_window};
+pub use imp::{
+    hide_window, is_window_visible, ns_view, ns_window, open_panel, panel_options, show_window,
+};
 
 pub fn prepare_overlay_window(window: &Window) {
     imp::prepare_overlay_window(window);
@@ -34,36 +30,77 @@ pub use imp::{
 pub use imp::capsule;
 
 mod imp {
-    use gpui::Window;
+    use gpui::{
+        App, Bounds, Entity, Pixels, Render, Window, WindowBackgroundAppearance, WindowBounds,
+        WindowDecorations, WindowHandle, WindowKind, WindowOptions,
+    };
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
-    use objc2::{MainThreadMarker, msg_send, sel};
+    use objc2::{MainThreadMarker, class, msg_send, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
-        NSApplicationActivationPolicy, NSEvent, NSScreen, NSView, NSWindow,
+        NSApplicationActivationPolicy, NSEvent, NSScreen, NSUserInterfaceItemIdentification,
+        NSView, NSWindow, NSWindowButton,
     };
     use objc2_foundation::{NSDictionary, NSNumber, NSPoint, NSRect, NSString};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+    /// GPUI's content view. It lives as long as its window, so drop the reference with the window.
+    pub fn ns_view(window: &Window) -> Option<&'static NSView> {
         let handle = HasWindowHandle::window_handle(window).ok()?;
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
             return None;
         };
-        // SAFETY: GPUI hands out its live content view; it outlives this call.
-        let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-        view.window()
+        // SAFETY: GPUI hands out its live content view.
+        Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
     }
 
-    pub fn hide_window(window: &Window, cx: &gpui::App) -> bool {
+    pub fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+        ns_view(window)?.window()
+    }
+
+    /// A transparent panel at `bounds` with no title bar. It opens hidden.
+    pub fn panel_options(bounds: Bounds<Pixels>) -> WindowOptions {
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: None,
+            focus: false,
+            show: false,
+            kind: WindowKind::PopUp,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            window_background: WindowBackgroundAppearance::Transparent,
+            app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
+            window_decorations: Some(WindowDecorations::Client),
+            ..Default::default()
+        }
+    }
+
+    /// Opens a window that never takes the keys and has no shadow.
+    pub fn open_panel<V: Render>(
+        options: WindowOptions,
+        view: Entity<V>,
+        cx: &mut App,
+    ) -> gpui::Result<WindowHandle<V>> {
+        cx.open_window(options, move |window, _| {
+            prepare_overlay_window(window);
+            view
+        })
+    }
+
+    /// Hides a window without destroying it, so its views keep their state. The native call runs
+    /// on the next main-thread turn: AppKit notifies GPUI synchronously when key status changes,
+    /// and GPUI cannot handle that while the caller holds the app.
+    pub fn hide_window(window: &Window, cx: &App) {
         if let Some(ns_window) = ns_window(window) {
             cx.foreground_executor()
                 .spawn(async move { ns_window.orderOut(None) })
                 .detach();
         }
-        true
     }
 
+    /// Shows a hidden window and gives it focus, on the next main-thread turn.
     pub fn show_window(window: &Window, cx: &gpui::App) {
         let ns_window = ns_window(window);
         cx.foreground_executor()
@@ -90,20 +127,8 @@ mod imp {
         if !crate::ui::glass::native_available() {
             return;
         }
-        let Some(ns_window) = ns_window(window) else {
-            return;
-        };
-        let radius = f64::from(f32::from(crate::ui::theme::radius::WINDOW));
-        // AppKit has no public setter for a window's corner radius. Check
-        // the private one exists, so a later macOS falls back to its own.
-        // SAFETY: `_setCornerRadius:` takes a CGFloat and returns nothing.
-        unsafe {
-            let responds: bool =
-                msg_send![&*ns_window, respondsToSelector: sel!(_setCornerRadius:)];
-            if responds {
-                let _: () = msg_send![&*ns_window, _setCornerRadius: radius];
-                ns_window.invalidateShadow();
-            }
+        if let Some(window) = capsule::CapsuleWindow::of(window) {
+            window.set_corner_radius(f64::from(f32::from(crate::ui::theme::radius::WINDOW)));
         }
     }
 
@@ -112,24 +137,20 @@ mod imp {
             return;
         };
         ns_window.setHasShadow(false);
-        unsafe {
-            let identifier = NSString::from_str(OVERLAY_IDENTIFIER);
-            let _: () = msg_send![&*ns_window, setIdentifier: &*identifier];
-        }
-        for kind in 0isize..3 {
-            // SAFETY: `standardWindowButton:` returns an autoreleased NSButton
-            // or nil; `setHidden:` takes a BOOL.
-            unsafe {
-                let button: *mut AnyObject = msg_send![&*ns_window, standardWindowButton: kind];
-                if !button.is_null() {
-                    let _: () = msg_send![button, setHidden: true];
-                }
+        ns_window.setIdentifier(Some(&NSString::from_str(OVERLAY_IDENTIFIER)));
+        for kind in [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ] {
+            if let Some(button) = ns_window.standardWindowButton(kind) {
+                button.setHidden(true);
             }
         }
     }
 
     pub mod capsule {
-        use gpui::Window;
+        use gpui::{App, Render, Window, WindowHandle};
         use objc2::MainThreadMarker;
         use objc2::rc::Retained;
         use objc2_app_kit::{
@@ -150,6 +171,13 @@ mod imp {
         impl CapsuleWindow {
             pub fn of(window: &Window) -> Option<Self> {
                 super::ns_window(window).map(Self)
+            }
+
+            pub fn of_handle<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<Self> {
+                handle
+                    .update(cx, |_, window, _| Self::of(window))
+                    .ok()
+                    .flatten()
             }
 
             pub fn float(&self) -> u32 {
@@ -211,6 +239,8 @@ mod imp {
                 self.0.setHasShadow(shadow);
             }
 
+            /// AppKit has no public setter for a window's corner radius. This checks that the
+            /// private one exists, so a later macOS falls back to its own.
             pub fn set_corner_radius(&self, radius: f64) {
                 // SAFETY: checked with respondsToSelector; takes a CGFloat.
                 unsafe {
@@ -365,22 +395,20 @@ mod imp {
         };
         let app = NSApplication::sharedApplication(mtm);
         let title = NSString::from_str(title);
-        unsafe {
-            let menu: *mut AnyObject = msg_send![&*app, windowsMenu];
-            if menu.is_null() {
-                return;
-            }
-            let _: () = msg_send![menu, setTitle: &*title];
-            let parent: *mut AnyObject = msg_send![menu, supermenu];
-            if parent.is_null() {
-                return;
-            }
-            let index: isize = msg_send![parent, indexOfItemWithSubmenu: menu];
-            if index < 0 {
-                return;
-            }
-            let item: *mut AnyObject = msg_send![parent, itemAtIndex: index];
-            let _: () = msg_send![item, setTitle: &*title];
+        let Some(menu) = app.windowsMenu() else {
+            return;
+        };
+        menu.setTitle(&title);
+        // SAFETY: AppKit keeps the menu bar, the parent, while the app runs.
+        let Some(parent) = (unsafe { menu.supermenu() }) else {
+            return;
+        };
+        // `itemAtIndex` raises an exception for an index it doesn't have.
+        let index = parent.indexOfItemWithSubmenu(Some(&menu));
+        if index >= 0
+            && let Some(item) = parent.itemAtIndex(index)
+        {
+            item.setTitle(&title);
         }
     }
 
@@ -635,10 +663,6 @@ mod imp {
         }
     }
 
-    fn capture_device_class() -> Option<&'static AnyClass> {
-        AnyClass::get(c"AVCaptureDevice")
-    }
-
     fn audio_media_type() -> Retained<NSString> {
         NSString::from_str("soun")
     }
@@ -648,22 +672,15 @@ mod imp {
     }
 
     /// `AVAuthorizationStatus` for audio: 0 not determined, 1 restricted, 2 denied, 3 granted.
-    /// -1 when AVFoundation is missing.
     pub fn microphone_authorization() -> isize {
-        let Some(class) = capture_device_class() else {
-            return -1;
-        };
         let media_type = audio_media_type();
         // SAFETY: class method returning an NSInteger status.
-        unsafe { msg_send![class, authorizationStatusForMediaType: &*media_type] }
+        unsafe { msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: &*media_type] }
     }
 
     /// Shows the microphone permission prompt (only the first time; later
     /// calls return immediately with the stored answer).
     pub fn request_microphone() {
-        let Some(class) = capture_device_class() else {
-            return;
-        };
         let media_type = audio_media_type();
         let handler = block2::RcBlock::new(|granted: Bool| {
             log::info!(
@@ -674,7 +691,7 @@ mod imp {
         // SAFETY: the completion handler is a `void (^)(BOOL)` block.
         unsafe {
             let _: () = msg_send![
-                class,
+                class!(AVCaptureDevice),
                 requestAccessForMediaType: &*media_type,
                 completionHandler: &*handler
             ];

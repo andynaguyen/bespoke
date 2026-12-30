@@ -9,27 +9,23 @@ use crate::annotate::capsule_link::{
 use crate::annotate::coordinator::SelectionMode;
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, FontWeight, Pixels, SharedString,
-    Subscription, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowKind, WindowOptions, div, prelude::*, px, size,
+    Subscription, Task, Window, div, point, prelude::*, px, size,
 };
 
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::t;
 use crate::settings::{OverlayPosition, get_settings};
-use crate::ui::capsule::{self, ChipKind, Colors, Fold};
+use crate::ui::capsule::{self, ChipKind, Colors, Fold, PAD_BOTTOM, PAD_TOP, PAD_X, POLL};
 use crate::ui::clay::keycap;
 use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
+use crate::ui::platform::{open_panel, panel_options};
 use crate::ui::theme::{Alpha, mix};
 
 const WINDOW_W: f32 = 720.;
-pub(super) const PAD_X: f32 = 18.;
-pub(super) const PAD_TOP: f32 = 10.;
-pub(super) const PAD_BOTTOM: f32 = 18.;
 const WINDOW_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
 pub(super) const EDGE_GAP: f64 = 12.;
-const POLL: Duration = Duration::from_millis(33);
 const PASTE_DRAG: f64 = 24.;
 
 #[cfg(debug_assertions)]
@@ -101,38 +97,15 @@ fn open_window(link: CapsuleLink, cx: &mut App) {
         excluded_window_ids,
     } = link;
     let view = cx.new(|cx| AnnotateCapsule::new(actions, Arc::clone(&state), cx));
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(WINDOW_W), px(WINDOW_H)),
-        ))),
-        titlebar: None,
-        focus: false,
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
-    };
-    let root = view.clone();
-    let handle = match cx.open_window(options, move |window, _| {
-        crate::ui::platform::prepare_overlay_window(window);
-        root
-    }) {
+    let bounds = Bounds::new(point(px(0.), px(0.)), size(px(WINDOW_W), px(WINDOW_H)));
+    let handle = match open_panel(panel_options(bounds), view.clone(), cx) {
         Ok(handle) => handle,
         Err(e) => {
             log::error!("Failed to open Annotate's capsule: {e}");
             return;
         }
     };
-    let native = handle
-        .update(cx, |_, window, _| CapsuleWindow::of(window))
-        .ok()
-        .flatten();
+    let native = CapsuleWindow::of_handle(&handle, cx);
     if let Some(native) = &native {
         let number = native.float();
         native.set_ignores_mouse(true);

@@ -2,11 +2,12 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, App, Bounds, Context, Entity, FontWeight, Global, Pixels, Point,
-    SharedString, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowKind, WindowOptions, div, ease_out_quint, prelude::*, px, size,
+    SharedString, Size, Window, div, ease_out_quint, point, prelude::*, px, size,
 };
 
 use super::glass::{GlassStyle, glass};
+use super::platform::capsule::CapsuleWindow;
+use super::platform::{open_panel, panel_options};
 use super::theme::{Alpha, palette};
 
 const WINDOW_W: f32 = 300.;
@@ -111,7 +112,7 @@ impl Render for HoverCardView {
 
 struct HoverCard {
     view: Entity<HoverCardView>,
-    native: Option<super::platform::capsule::CapsuleWindow>,
+    native: Option<CapsuleWindow>,
     showing: Option<(Card, Point<Pixels>)>,
     size: Size<Pixels>,
 }
@@ -129,9 +130,6 @@ impl HoverCard {
 }
 
 fn fit(size: Size<Pixels>, cx: &mut App) {
-    if !cx.has_global::<HoverCard>() {
-        return;
-    }
     let state = cx.global_mut::<HoverCard>();
     if state.size == size {
         return;
@@ -208,40 +206,15 @@ fn open(cx: &mut App) -> bool {
         card: None,
         shown: 0,
     });
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(WINDOW_W), px(WINDOW_H)),
-        ))),
-        titlebar: None,
-        focus: false,
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
-    };
-    let root = view.clone();
-    let window = match cx.open_window(options, move |window, _| {
-        super::platform::prepare_overlay_window(window);
-        root
-    }) {
+    let bounds = Bounds::new(point(px(0.), px(0.)), size(px(WINDOW_W), px(WINDOW_H)));
+    let window = match open_panel(panel_options(bounds), view.clone(), cx) {
         Ok(window) => window,
         Err(e) => {
             log::error!("Failed to open the hover card: {e}");
             return false;
         }
     };
-    let native = window
-        .update(cx, |_, window, _| {
-            super::platform::capsule::CapsuleWindow::of(window)
-        })
-        .ok()
-        .flatten();
+    let native = CapsuleWindow::of_handle(&window, cx);
     if let Some(native) = &native {
         native.set_ignores_mouse(true);
         native.set_shadow(true);

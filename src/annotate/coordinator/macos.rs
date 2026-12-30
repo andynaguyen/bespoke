@@ -1,10 +1,12 @@
 use gpui::{App, Window};
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSApplication, NSColor, NSStatusWindowLevel, NSView, NSWindow, NSWindowButton,
+    NSApplication, NSColor, NSStatusWindowLevel, NSWindow, NSWindowButton,
     NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::MainThreadMarker;
+
+use crate::ui::platform::ns_window;
 
 pub(super) fn display_at(
     frame: [f32; 4],
@@ -135,17 +137,6 @@ pub(super) fn configure_picker_window(window: &mut Window, frame: [f64; 4]) -> O
 }
 
 static PICKER_WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
-fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let handle = HasWindowHandle::window_handle(window).ok()?;
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return None;
-    };
-    // SAFETY: GPUI hands out its live content view; it outlives this call.
-    let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    view.window()
-}
 
 fn find_picker_ns_window() -> Option<Retained<NSWindow>> {
     let number = PICKER_WINDOW.load(std::sync::atomic::Ordering::Acquire);

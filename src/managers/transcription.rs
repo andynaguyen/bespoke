@@ -52,7 +52,7 @@ pub struct ModelStateEvent {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct StreamTextEvent {
     pub committed: String,
     pub tentative: String,

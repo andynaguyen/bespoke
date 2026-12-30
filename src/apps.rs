@@ -43,9 +43,8 @@ pub fn installed_apps() -> Vec<AppInfo> {
 }
 
 pub fn icon_png(bundle_id: &str, pixels: f64) -> Option<Vec<u8>> {
-    use objc2::AnyThread;
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
-    use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
     let workspace = NSWorkspace::sharedWorkspace();
     let url = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
@@ -54,7 +53,16 @@ pub fn icon_png(bundle_id: &str, pixels: f64) -> Option<Vec<u8>> {
     let mut rect = NSRect::new(NSPoint::new(0., 0.), NSSize::new(pixels, pixels));
     // SAFETY: `rect` outlives the call, and no context or hints are passed.
     let cg_image = unsafe { image.CGImageForProposedRect_context_hints(&mut rect, None, None) }?;
-    let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg_image);
+    png(&cg_image)
+}
+
+/// `image` as PNG data.
+pub fn png(image: &objc2_core_graphics::CGImage) -> Option<Vec<u8>> {
+    use objc2::AnyThread;
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::NSDictionary;
+
+    let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image);
     // SAFETY: an empty properties dictionary is valid for PNG.
     let data = unsafe {
         rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
