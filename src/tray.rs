@@ -294,10 +294,6 @@ fn load_tray_icon(
     Icon::from_rgba(image.into_raw(), width, height).map_err(|e| e.to_string())
 }
 
-pub fn tray_tooltip() -> String {
-    title_label()
-}
-
 fn title_label() -> String {
     if cfg!(debug_assertions) {
         "Bespoke (Dev)".to_string()
@@ -468,7 +464,7 @@ pub fn create_tray(app: &AppHandle) {
 
     let builder = TrayIconBuilder::new()
         .with_icon(icon)
-        .with_tooltip(tray_tooltip())
+        .with_tooltip(title_label())
         .with_icon_as_template(true)
         .with_menu_on_left_click(true);
     let tray = match builder.build() {

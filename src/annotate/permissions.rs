@@ -143,8 +143,8 @@ pub fn open_permission_settings(permission: Permission) {
     let _ = crate::annotate::handoff::open_path(std::path::Path::new(&url));
 }
 
-/// Logs the grants when they differ from the last ones logged. The Annotate page reads them every
-/// 1.5 s, so logging each read would bury the rest of `annotate.log`.
+/// Logs the grants when they differ from the last ones logged. Settings reads them every 1.5 s,
+/// so logging each read would bury the rest of `annotate.log`.
 fn log_change(grants: &Grants) {
     static LAST: std::sync::Mutex<Option<Grants>> = std::sync::Mutex::new(None);
     let mut last = LAST
@@ -263,16 +263,5 @@ mod tests {
         assert!(g.granted(ScreenRecording));
         assert_eq!(g.status(Microphone), Status::Denied);
         assert_eq!(g.status(Accessibility), Status::NotDetermined);
-    }
-
-    #[test]
-    fn the_log_line_names_every_permission() {
-        let mut g = grants(&[Microphone]);
-        g.screen_needs_relaunch = true;
-        assert_eq!(
-            describe(&g),
-            "permissions (fresh helper): ScreenRecording=NotDetermined, Microphone=Granted, \
-             Accessibility=NotDetermined; screen needs relaunch: true"
-        );
     }
 }

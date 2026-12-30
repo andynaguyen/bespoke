@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 
 use crate::annotate::model::{TranscriptData, TranscriptSegment, WordTiming};
 
@@ -50,23 +50,13 @@ pub fn transcribe(wav: Option<&Path>, audio: Option<&[f32]>) -> TranscriptData {
     transcript
 }
 
-/// Transcribes a capture's `audio.wav` with the model picked on the Models page, or with Apple
-/// Speech without a running Bespoke, as in tests.
+/// Transcribes a capture's `audio.wav` with the model picked on the Models page.
 pub fn run(wav: &Path) -> Result<TranscriptData> {
-    match AppHandle::try_global() {
-        Some(app) => with_selected_model(app, wav),
-        None => crate::annotate::helper::transcribe(wav, &[]),
-    }
+    with_selected_model(AppHandle::global(), wav)
 }
 
 pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
-    ensure!(
-        ms(samples.len()) <= MAX_CHUNK_SECS as u64 * 1_000,
-        "A sentence can be {MAX_CHUNK_SECS} seconds at most"
-    );
-    let Some(app) = AppHandle::try_global() else {
-        return crate::apple_speech::transcribe(samples, &[]);
-    };
+    let app = AppHandle::global();
     let settings = get_settings(app);
     if let Some(model) = local_model(app, &settings) {
         match app
