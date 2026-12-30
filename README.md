@@ -32,7 +32,7 @@ On first launch Bespoke asks for two permissions:
 - **Microphone**, to record you.
 - **Accessibility**, for the global shortcut and to paste into the app in front.
 
-Then pick a transcription model. Bespoke downloads it from Hugging Face, and transcription runs offline after that. Annotate also asks for Screen Recording the first time you use it.
+A guided tour asks for them, downloads a transcription model from Hugging Face, and has you try a dictation. Transcription runs offline after the download. The tour then asks for Screen Recording, for Annotate, and has you try a capture.
 
 ### Build from source
 
@@ -51,11 +51,12 @@ scripts/install-local.sh
 
 Hold `⌥Space` and talk, then let go. Bespoke transcribes what you said and pastes it into the app in front. Tap `⌥Space` instead to start recording, and tap it again to stop. Change the shortcut, or make it hold-only or tap-only, in Settings.
 
-The Dictate page has three tabs:
+The Dictate page has two tabs:
 
-- **Dictionary.** Words are names and terms Bespoke gets wrong. A replacement writes your text whenever you say a phrase, like your email address for "my email".
 - **Style.** How much capitalization and punctuation each app gets. Apps without a rule get Formal.
 - **History.** Each transcription, with its recording.
+
+The Dictionary page holds words and replacements. Words are names and terms Bespoke gets wrong. A replacement writes your text whenever you say a phrase, like your email address for "my email".
 
 Post-processing is off by default. Turn it on to send each transcript, never the audio, to an OpenAI-compatible API with a prompt of your choice.
 
@@ -68,7 +69,7 @@ Annotate is [Scrawl](https://github.com/kitlangton/scrawl) inside Bespoke. It re
 - `⌥⇧V` pastes the capture's contact sheet and `summary.md` into the app in front.
 - **Export Video**, on an open capture, saves one MP4 with your voice as its sound and your marks drawn on the picture. It needs the capture's recording, which Bespoke deletes after 7 days by default. Exporting takes about a second, because Bespoke encodes the video while you record. A 1440p capture uses up to about 70 MB more per minute for this, and less when the screen is still. To save the space and the encoding work, turn off **Prepare Videos While Recording** in Settings > Annotate > History. Exports then take longer.
 
-The Annotate page holds both shortcuts, the microphone, and how long Bespoke keeps captures. The MCP page turns on Agent Access, an MCP server that lets Claude Code and Codex read your captures, and shows the setup to copy.
+The Annotate page lists your captures. Settings > Annotate holds both shortcuts and how long Bespoke keeps captures, and Settings > Sound the microphone. The MCP page turns on Agent Access, an MCP server that lets Claude Code and Codex read your captures, and shows the setup to copy.
 
 ### Command line
 
@@ -83,7 +84,7 @@ A second `bespoke` launch sends its flags to the running app, so you can bind th
 
 ### Triage an issue
 
-Settings > System > Triage an Issue, also in the menu bar menu, starts a coding agent on your Mac to investigate a problem. Bespoke writes its version, permissions, key settings and the paths to its logs into a new folder, then opens Claude (the Claude app), Claude Code (a terminal window) or Codex with a prompt pointing there. Copy Prompt puts that prompt on the clipboard for any other agent. Send the prompt, and the agent asks what went wrong. The agent follows [`.github/triage/PLAYBOOK.md`](.github/triage/PLAYBOOK.md): it reads the logs, checks the source for your version and the open issues, and can draft a GitHub issue. It asks before it changes anything or posts.
+Triage an Issue, behind the bug button at the foot of the sidebar and in the menu bar menu, starts a coding agent on your Mac to investigate a problem. Bespoke writes its version, permissions, key settings and the paths to its logs into a new folder, then opens Claude (the Claude app), Claude Code (a terminal window) or Codex with a prompt pointing there. Copy Prompt puts that prompt on the clipboard for any other agent. Send the prompt, and the agent asks what went wrong. The agent follows [`.github/triage/PLAYBOOK.md`](.github/triage/PLAYBOOK.md): it reads the logs, checks the source for your version and the open issues, and can draft a GitHub issue. It asks before it changes anything or posts.
 
 ## Data
 

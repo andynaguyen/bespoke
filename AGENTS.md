@@ -14,7 +14,7 @@ cargo clippy
 cargo fmt
 scripts/install-local.sh     # release build, signed Bespoke.app in /Applications
 scripts/install-release.sh   # replace it with the latest GitHub release (or pass a tag)
-npm run build-release        # the zip you share, with Sparkle, in dist/<version>/ (scripts/release.sh)
+scripts/release.sh           # the zip you share, with Sparkle, in dist/<version>/
 ```
 
 If cmake fails on an old policy version, prefix the command with `CMAKE_POLICY_VERSION_MINIMUM=3.5`.
@@ -35,7 +35,7 @@ The Silero VAD model (`resources/models/silero_vad_v4.onnx`) is checked in, so a
 - `audio_toolkit/` - Low-level audio:
   - `audio/` - Device enumeration, recording, resampling
   - `vad/` - Voice activity detection (Silero, Earshot)
-- `commands/` - Functions the UI calls into the backend (audio, history, models, transcription)
+- `commands/` - Functions the UI calls into the backend (audio, history, models, log level and folders)
 - `actions.rs`, `transcription_coordinator.rs` - Start, stop, and cancel a dictation
 - `annotate.rs`, `annotate/` - Annotate (macOS only): screen, voice and ink capture, started from Scrawl (`docs/annotate-upstream.md` maps each file to upstream, for porting later upstream commits). `annotate.rs` starts it, forwards its record and paste bindings, and hands the key tap its cancel binding (`annotate_cancel`, never a global shortcut). `annotate/hold.rs` turns record presses into actions for the Shortcut Behavior setting (`annotate_shortcut_activation`): Toggle keeps hold for the target switcher, and Hold and Auto record on press and decide on release. `annotate/coordinator.rs` runs a recording: the picker, the capsule's state and finishing a capture. `annotate/capture.rs` and `capture/macos.rs` record the screen (ScreenCaptureKit), the key tap and mouse monitor; `audio.rs` the microphone, with dictation's `audio_toolkit::AudioRecorder`; `sketch.rs` and `laser_overlay.rs` the ink and laser. `bundle.rs` builds a capture from `keyframes.rs`, `autocrop.rs` and `render.rs` (the contact sheet), and `model.rs` is its format. `handoff.rs` copies and pastes captures and reads `config.json`, and `retention.rs` deletes old ones. The rest of Bespoke calls these modules directly, and they call back into `annotate.rs` when a capture finishes or is cancelled and to open Settings. `annotate/capsule.rs` draws the capsule with `ui::capsule` through `capsule_link.rs`, and `ui/pages/captures.rs` lists captures. `helper.rs` runs the Swift helper in `swift/annotate-helper/` (Apple Speech, frames from the recording, video export, the permission panel), which `build.rs` builds
 - `annotate/export.rs` - Export Video on the Captures page: one MP4 of the recording with the ink, pins, laser and clicks drawn on it and the narration as its sound. Bespoke draws the marks with `render.rs` and pipes them to the helper's `export-video` (`Export.swift`), which blends them and checks for a change 30 times a second. It encodes a frame only when the screen or the marks changed, because the hardware encoder takes most of an export's time (about 130 fps for 1440p H.264 on an M4 Pro). Ink stays solid until ⇧ was let go (`Stroke::shift_released_at`), then fades as it did live (`sketch::ink_opacity`). `ui/stores/exports.rs` holds running exports, because the sidebar rebuilds the Captures page
@@ -113,7 +113,7 @@ Flags are defined in `cli.rs`. They are runtime overrides and never change persi
 | `--list-models` | List model ids and exit |
 | `--repeat <N>` | Repeat `--transcribe-file` N times |
 | `--json` | Print `--transcribe-file` and `--list-models` results as JSON |
-| `--triage` | Write a triage session and print the prompt and agent links, then exit. Records no permissions or settings, because a terminal's process doesn't hold Bespoke's grants |
+| `--triage` | Write a triage session and print the prompt and agent links, then exit. `context.md` then has no permission or setting lines, because a terminal's process doesn't hold Bespoke's grants, and `settings.json` is still written |
 
 The remote-control flags work through `single_instance.rs`: the second instance sends its arguments to the running one and exits.
 
@@ -127,7 +127,7 @@ Bespoke supports macOS only, and a build for another OS fails at compile time.
 
 ## Data location
 
-Settings, history, recordings, and downloaded models live in `~/Library/Application Support/com.andynguyen.bespoke`. Annotate keeps its captures, `config.json` and the Agent Access token (`mcp-token`) in its `annotate/` folder and logs to `annotate.log`. Logs go to `~/Library/Logs/com.andynguyen.bespoke`. On first launch, Bespoke moves data from the old `com.pais.handy` folders. When `settings_store.json` can't be read in full, the first write moves it to `settings_store.damaged-<n>.json`, which still holds the API keys.
+Settings, history and recordings live in `~/Library/Application Support/com.andynguyen.bespoke`. Catalog models download to the Hugging Face cache, `~/.cache/huggingface/hub`, and `models/` in the data folder holds custom models, older downloads and downloads from the mirror. Annotate keeps its captures, `config.json` and the Agent Access token (`mcp-token`) in its `annotate/` folder and logs to `annotate.log`. Logs go to `~/Library/Logs/com.andynguyen.bespoke`. On first launch, Bespoke moves data from the old `com.pais.handy` folders. When `settings_store.json` can't be read in full, the first write moves it to `settings_store.damaged-<n>.json`, which still holds the API keys.
 
 ## Commits
 

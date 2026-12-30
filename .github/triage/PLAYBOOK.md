@@ -89,8 +89,8 @@ Work from evidence, not assumption. In rough order of value:
   Read the permission lines in the context file.
   - Dictation needs Microphone, and Accessibility for global shortcuts and pasting.
   - Annotate needs Screen Recording, Microphone and Accessibility. With one off, its
-    shortcut starts nothing and opens the Annotate page instead, and its Record
-    button does nothing. `annotate.log` then has `Shortcut held back: a required
+    shortcut and its Record button start nothing and open Settings > System instead,
+    with a toast that names the permission. `annotate.log` then has `Shortcut held back: a required
     permission is off`, or `Not recording: [...] off` naming the permission.
   - A Screen Recording grant reaches a running app only after it relaunches. When
     the context file says the helper sees Screen Recording granted but the app does
@@ -105,8 +105,10 @@ Work from evidence, not assumption. In rough order of value:
   fields and some apps), stops global shortcuts. `bespoke.log` warns about Secure
   Input. The Debug page (`Cmd+Shift+D` turns on debug mode) has a keyboard
   diagnostic that shows whether key events reach Bespoke.
-- **Models.** Transcription models live in the models folder. A missing or partial
-  download shows up in `bespoke.log` when the model loads.
+- **Models.** Catalog models download to the Hugging Face cache,
+  `~/.cache/huggingface/hub`. The models folder holds custom models, older downloads
+  and downloads from the mirror. A missing or partial download shows up in
+  `bespoke.log` when the model loads.
 - **Settings.** The context file names a settings copy in the session folder. It
   holds every setting, with the post-processing API keys replaced by `[REDACTED]`.
   Read that copy. Do not open `settings_store.json` in the app data folder: it holds

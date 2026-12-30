@@ -5,18 +5,12 @@ description = "Bespoke"
 authors = ["Andy Nguyen"]
 edition = "2024"
 license = "MIT"
-default-run = "bespoke"
 
 [profile.dev]
-incremental = true
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = 0
-
-[[bin]]
-name = "bespoke"
-path = "src/main.rs"
 
 [dependencies]
 # UI. `runtime_shaders` compiles the Metal shaders at launch instead of at build
@@ -63,18 +57,13 @@ chrono = { version = "0.4", features = ["unstable-locales"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.10"
 transcribe-rs = { version = "0.3.8", features = ["onnx"] }
-transcribe-cpp = { version = "0.6.0", default-features = false }
 ferrous-opencc = "0.2.3"
 clap = { version = "4", features = ["derive"] }
 hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downloads", features = [
   "tokio",
 ] }
-
-[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 signal-hook = "0.3"
-
-[target.'cfg(target_os = "macos")'.dependencies]
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
 base64 = "0.22"
 getrandom = "0.3"

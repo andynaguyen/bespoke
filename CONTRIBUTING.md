@@ -65,7 +65,7 @@ Handle errors explicitly. Production code avoids `unwrap`. Give public APIs doc 
 | `src/app_handle.rs` | App state, events, data paths, and the settings store |
 | `src/managers/` | Audio recording, model downloads, transcription, and history |
 | `src/audio_toolkit/` | Device enumeration, recording, resampling, and voice activity detection |
-| `src/shortcut/` | Global shortcuts: the event-tap listener in `keys/`, from `handy-keys`, and the `global-hotkey` backend |
+| `src/shortcut/` | Global shortcuts: the event-tap listener in `keys/`, from `handy-keys`, and the `global-hotkey` backend. `docs/handy-keys-upstream.md` maps `keys/` to upstream |
 | `src/annotate.rs`, `src/annotate/`, `swift/annotate-helper/` | Annotate: screen, voice and ink capture, started from Scrawl. `docs/annotate-upstream.md` maps it to upstream |
 | `src/overlay.rs`, `src/ui/overlay.rs` | The recording overlay: backend entry points, then the window and view |
 | `src/tray.rs` | The menu bar icon and menu |
@@ -76,10 +76,6 @@ Handle errors explicitly. Production code avoids `unwrap`. Give public APIs doc 
 | `src/ui/components/` | Buttons, toggles, sliders, dropdowns, dialogs, and other controls |
 | `src/ui/onboarding/` | First-run screens: the guided tour, the model picker and the permissions screen for returning users |
 | `src/ui/stores/` | Shared UI state as GPUI entities |
-
-Backend code emits events with `AppHandle::emit`. The UI receives them on the GPUI main thread through `ui::event_bus`, and views subscribe with `cx.subscribe(&event_bus(cx), ...)`. Async backend work runs on the tokio runtime in `runtime.rs`, and GPUI tasks await it with `runtime::run`.
-
-`src/shortcut/keys/` started as the `handy-keys` crate. `docs/handy-keys-upstream.md` maps it to upstream.
 
 ## Translations
 
@@ -96,7 +92,7 @@ BESPOKE_DEV_THEME=dark \
 cargo run
 ```
 
-Pages are sidebar sections, `settings:<page>` for a page of the Settings dialog (the ids in `SettingsSection::id`, like `general` or `dictate-history`), `dictate:<tab>`, `stats:<tab>`, `onboarding:accessibility|model`, `onboarding:coach-<state>` for a screen of the guided tour (see `CoachPreview::parse`; `coach-record-live-1800` holds the Annotate practice's circle demo 1800 ms into its loop), `overlay:<state>` (see `ui::overlay::dev_preview`), `capsule:<form>` for Annotate's capsule (see `annotate::capsule::dev_preview`), `collaborate:<form>` for a Collaborate session's bar or caption (see `dev_preview` in `annotate/collaborate/view.rs`), and `annotate:latest`, which opens the newest capture. `scrawl:choose` opens Annotate's picker and captures the whole main display, which needs the Screen Recording permission. An `@<px>` suffix scrolls the page first. `#<n>` presses Tab n times with focus rings shown, and focus carries over between pages. `!<key>` then presses a key, so `settings:appearance#12!down` opens the language menu. `toast:error|info|warning` shows a sample toast over the current page, `dialog:entry` opens the dictionary's Add replacement dialog, `dialog:word` its Add word dialog, and `dialog:triage` the Triage an Issue dialog. `BESPOKE_DEV_TAKE=<text>` fills the Dictionary page's Try it panel as if a model heard that text, and `BESPOKE_DEV_TAKE_PICK=<n>` picks its nth word to teach. Captures include the main window's popups and dialog windows. `BESPOKE_DEV_LANGUAGE=ar` renders in another language, which checks right-to-left layout. A window capture has nothing behind its glass, so glass looks flat in it. `BESPOKE_DEV_BACKDROP=<png>` fills each window behind its glass with an image, and `BESPOKE_DEV_DESKTOP=1` keeps what is on screen behind the window in the capture. `BESPOKE_DEV_SLIDE=0.5` holds every segmented control's thumb halfway through its slide from the first option to the selected one. `BESPOKE_DEV_UPDATE=1.1.0` shows the sidebar's update card for that version. Snapshots work on macOS only, and they keep working with the screen locked.
+Pages are sidebar sections, `settings:<page>` for a page of the Settings dialog (the ids in `SettingsSection::id`, like `general` or `dictate-history`), `dictate:<tab>`, `stats:<tab>`, `onboarding:accessibility|model`, `onboarding:coach-<state>` for a screen of the guided tour (see `CoachPreview::parse`; `coach-record-live-1800` holds the Annotate practice's circle demo 1800 ms into its loop), `overlay:<state>` (see `ui::overlay::dev_preview`), `capsule:<form>` for Annotate's capsule (see `annotate::capsule::dev_preview`), `collaborate:<form>` for a Collaborate session's bar or caption (see `dev_preview` in `annotate/collaborate/view/preview.rs`), and `annotate:latest`, which opens the newest capture. `scrawl:choose` opens Annotate's picker and captures the whole main display, which needs the Screen Recording permission. An `@<px>` suffix scrolls the page first. `#<n>` presses Tab n times with focus rings shown, and focus carries over between pages. `!<key>` then presses a key, so `settings:appearance#12!down` opens the language menu. `toast:error|info|warning` shows a sample toast over the current page, `dialog:entry` opens the dictionary's Add replacement dialog, `dialog:word` its Add word dialog, and `dialog:triage` the Triage an Issue dialog. `BESPOKE_DEV_TAKE=<text>` fills the Dictionary page's Try it panel as if a model heard that text, and `BESPOKE_DEV_TAKE_PICK=<n>` picks its nth word to teach. Captures include the main window's popups and dialog windows. `BESPOKE_DEV_LANGUAGE=ar` renders in another language, which checks right-to-left layout. A window capture has nothing behind its glass, so glass looks flat in it. `BESPOKE_DEV_BACKDROP=<png>` fills each window behind its glass with an image, and `BESPOKE_DEV_DESKTOP=1` keeps what is on screen behind the window in the capture. `BESPOKE_DEV_SLIDE=0.5` holds every segmented control's thumb halfway through its slide from the first option to the selected one. `BESPOKE_DEV_UPDATE=1.1.0` shows the sidebar's update card for that version. Snapshots work on macOS only, and they keep working with the screen locked.
 
 Snapshots read your real settings, history and captures. Check them for private text before you attach them to a pull request.
 
@@ -122,7 +118,7 @@ The UI sets a 15px root size, so GPUI's rem-based helpers (`p_4`, `gap_3`, `roun
 Maintainers publish releases. Bump `version` in `Cargo.toml`, add `release-notes/<version>.md`, push, then run:
 
 ```bash
-npm run build-release -- --publish
+scripts/release.sh --publish
 ```
 
 `scripts/release.sh` builds a release with Sparkle embedded, zips `Bespoke.app` into `dist/<version>/`, signs the zip with the Sparkle key in the login keychain, and writes `appcast.xml`. `--publish` creates release `v<version>` on GitHub with both files. Installed copies read the appcast from the latest release, so this repo must stay public.

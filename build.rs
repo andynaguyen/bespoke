@@ -30,11 +30,7 @@ fn build_annotate_helper() {
         .filter(|path| path.extension().is_some_and(|ext| ext == "swift"))
         .collect();
     sources.sort();
-    for source in &sources {
-        println!("cargo:rerun-if-changed={}", source.display());
-    }
     let plist = helper_dir.join("Info.plist");
-    println!("cargo:rerun-if-changed={}", plist.display());
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     // OUT_DIR is `<profile>/build/bespoke-<hash>/out` through Cargo 1.99 and
     // `<profile>/build/bespoke/<hash>/out` from 1.100, so find `build` by name.
@@ -109,53 +105,17 @@ fn build_live_video() {
 }
 
 /// screencapturekit's Swift bridge needs the Swift runtime, which macOS ships in
-/// `/usr/lib/swift`. Debug builds also look in Xcode's toolchain for its back-deployment
-/// libraries.
+/// `/usr/lib/swift`.
 fn link_swift_runtime() {
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
-    if std::env::var("PROFILE").as_deref() == Ok("debug") {
-        link_build_machine_xcode_runtime_in_debug_builds();
-    }
-}
-
-fn link_build_machine_xcode_runtime_in_debug_builds() {
-    use std::process::Command;
-
-    if let Ok(output) = Command::new("xcode-select").arg("-p").output()
-        && output.status.success()
-        && let Ok(developer_dir) = String::from_utf8(output.stdout)
-    {
-        for runtime in ["swift-5.5/macosx", "swift/macosx"] {
-            let swift_runtime = format!(
-                "{}/Toolchains/XcodeDefault.xctoolchain/usr/lib/{runtime}",
-                developer_dir.trim()
-            );
-            println!("cargo:rustc-link-arg=-Wl,-rpath,{swift_runtime}");
-        }
-    }
 }
 
 fn embed_assets() {
     let assets_dir = manifest_dir().join("assets");
     println!("cargo:rerun-if-changed={}", assets_dir.display());
 
-    let mut files = Vec::new();
-    collect_files(&assets_dir, &mut files);
-    files.sort();
-
     let mut out = String::from("pub static ASSETS: &[(&str, &[u8])] = &[\n");
-    for (_, path) in &files {
-        let rel = path
-            .strip_prefix(&assets_dir)
-            .expect("asset under assets/")
-            .to_string_lossy()
-            .replace('\\', "/");
-        out.push_str(&format!(
-            "    ({:?}, include_bytes!({:?})),\n",
-            rel,
-            path.canonicalize().expect("canonical asset path")
-        ));
-    }
+    out.push_str(&embedded_files(&assets_dir, ""));
     out.push_str("];\n");
     write_out("assets.rs", &out);
 }
@@ -177,7 +137,6 @@ fn embed_locales() {
 
     let mut out = String::from("pub static LOCALES: &[(&str, &str)] = &[\n");
     for (code, path) in &entries {
-        println!("cargo:rerun-if-changed={}", path.display());
         out.push_str(&format!(
             "    ({:?}, include_str!({:?})),\n",
             code,
@@ -211,10 +170,6 @@ fn embed_release_notes() {
         .unwrap_or_default();
     notes.sort();
 
-    let mut images: Vec<(String, PathBuf)> = Vec::new();
-    collect_files(&images_dir, &mut images);
-    images.sort();
-
     let mut out = String::from("pub static RELEASE_NOTES: &[(&str, &str)] = &[\n");
     for (version, path) in &notes {
         out.push_str(&format!(
@@ -224,23 +179,31 @@ fn embed_release_notes() {
         ));
     }
     out.push_str("];\n\npub static RELEASE_NOTE_IMAGES: &[(&str, &[u8])] = &[\n");
-    for (_, path) in &images {
-        let rel = path
-            .strip_prefix(&images_dir)
-            .expect("image under release-notes")
-            .to_string_lossy()
-            .replace('\\', "/");
-        out.push_str(&format!(
-            "    ({:?}, include_bytes!({:?})),\n",
-            format!("/release-notes/images/{rel}"),
-            path.canonicalize().expect("canonical image path")
-        ));
-    }
+    out.push_str(&embedded_files(&images_dir, "/release-notes/images/"));
     out.push_str("];\n");
     write_out("release_notes.rs", &out);
 }
 
-fn collect_files(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+/// A `(name, include_bytes!(path))` line for each file under `root`, named `prefix` plus its path
+/// in `root`.
+fn embedded_files(root: &Path, prefix: &str) -> String {
+    let mut files = Vec::new();
+    collect_files(root, &mut files);
+    files.sort();
+    files
+        .iter()
+        .map(|path| {
+            let rel = path.strip_prefix(root).expect("file under its root");
+            format!(
+                "    ({:?}, include_bytes!({:?})),\n",
+                format!("{prefix}{}", rel.display()),
+                path.canonicalize().expect("canonical file path")
+            )
+        })
+        .collect()
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -249,7 +212,7 @@ fn collect_files(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
         if path.is_dir() {
             collect_files(&path, out);
         } else {
-            out.push((path.to_string_lossy().to_string(), path));
+            out.push(path);
         }
     }
 }
@@ -276,42 +239,16 @@ fn build_apple_intelligence_bridge() {
     println!("cargo:rerun-if-changed={REAL_SWIFT_FILE}");
     println!("cargo:rerun-if-changed={STUB_SWIFT_FILE}");
     println!("cargo:rerun-if-changed={BRIDGE_HEADER}");
-    for name in ["BESPOKE_FORCE_AI_STUB", "SDKROOT", "SWIFTC"] {
-        println!("cargo:rerun-if-env-changed={name}");
-    }
+    println!("cargo:rerun-if-env-changed=BESPOKE_FORCE_AI_STUB");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
     let object_path = out_dir.join("apple_intelligence.o");
     let static_lib_path = out_dir.join("libapple_intelligence.a");
 
-    // SDKROOT/SWIFTC env-var overrides let non-Xcode toolchains (e.g. nixpkgs
-    // with apple-sdk_* + standalone swift) bypass xcrun, which is Xcode-only.
-    let sdk_path = env::var("SDKROOT").unwrap_or_else(|_| {
-        String::from_utf8(
-            Command::new("xcrun")
-                .args(["--sdk", "macosx", "--show-sdk-path"])
-                .output()
-                .expect("Failed to locate macOS SDK")
-                .stdout,
-        )
-        .expect("SDK path is not valid UTF-8")
-        .trim()
-        .to_string()
-    });
-
-    let framework_path =
-        Path::new(&sdk_path).join("System/Library/Frameworks/FoundationModels.framework");
+    let sdk_path = xcrun(&["--sdk", "macosx", "--show-sdk-path"]);
     let force_stub = env::var("BESPOKE_FORCE_AI_STUB").as_deref() == Ok("1");
 
-    // Auto-detect a Command-Line-Tools-only toolchain. The CLT SDK contains
-    // FoundationModels.framework, so the `framework_path.exists()` check alone
-    // wrongly selects the real Swift path, which then fails to compile because
-    // the CLT `swiftc` has no FoundationModelsMacros plugin (full Xcode only).
-    // Detecting this lets a plain `cargo build` / `tauri dev` succeed without the
-    // manual flag. Skipped when SWIFTC is overridden: that signals a custom
-    // toolchain (e.g. the nixpkgs standalone-swift path supported above) whose
-    // capabilities can't be inferred from `xcode-select`.
-    let command_line_tools_only = env::var("SWIFTC").is_err() && is_command_line_tools_only();
+    let command_line_tools_only = is_command_line_tools_only();
     if command_line_tools_only && !force_stub {
         println!(
             "cargo:warning=Command Line Tools-only toolchain detected; Apple Intelligence \
@@ -321,36 +258,17 @@ fn build_apple_intelligence_bridge() {
         );
     }
 
-    let has_foundation_models = framework_path.exists() && !force_stub && !command_line_tools_only;
+    let has_foundation_models = !force_stub && !command_line_tools_only;
 
     let source_file = if has_foundation_models {
         println!("cargo:warning=Building with Apple Intelligence support.");
         REAL_SWIFT_FILE
     } else {
-        if framework_path.exists() {
-            println!("cargo:warning=Building Apple Intelligence with stubs.");
-        } else {
-            println!("cargo:warning=Apple Intelligence SDK not found. Building with stubs.");
-        }
+        println!("cargo:warning=Building Apple Intelligence with stubs.");
         STUB_SWIFT_FILE
     };
 
-    if !Path::new(source_file).exists() {
-        panic!("Source file {} is missing!", source_file);
-    }
-
-    let swiftc_path = env::var("SWIFTC").unwrap_or_else(|_| {
-        String::from_utf8(
-            Command::new("xcrun")
-                .args(["--find", "swiftc"])
-                .output()
-                .expect("Failed to locate swiftc")
-                .stdout,
-        )
-        .expect("swiftc path is not valid UTF-8")
-        .trim()
-        .to_string()
-    });
+    let swiftc_path = xcrun(&["--find", "swiftc"]);
 
     let toolchain_swift_lib = Path::new(&swiftc_path)
         .parent()
@@ -361,14 +279,8 @@ fn build_apple_intelligence_bridge() {
 
     let status = Command::new(&swiftc_path)
         .args([
-            // Without this flag swiftc treats single-file input as script
-            // mode and emits its own `_main` symbol into the .o, which can
-            // win the link against Rust's main under some linkers (e.g.
-            // open-source ld64 used in nixpkgs' Darwin stdenv), producing a
-            // binary whose main() is a 5-instruction no-op that returns 0.
-            // `-parse-as-library` keeps the compilation in library mode so
-            // no `_main` is emitted. See:
-            //   https://forums.swift.org/t/main-in-a-single-swift-file/63079
+            // Without it swiftc emits a `_main` for a single file, which can win the link against
+            // Rust's `main`.
             "-parse-as-library",
             "-target",
             "arm64-apple-macosx11.0",
@@ -424,16 +336,22 @@ fn build_apple_intelligence_bridge() {
     }
 }
 
-/// Returns true when the active developer directory is the standalone Command
-/// Line Tools rather than a full Xcode install.
-///
-/// `xcode-select -p` prints the active developer dir; the CLT install resolves
-/// to a path ending in `CommandLineTools` (e.g. `/Library/Developer/CommandLineTools`),
-/// whereas full Xcode resolves under `Xcode.app`. A CLT-only toolchain ships
-/// FoundationModels.framework in its SDK but a `swiftc` without the
-/// FoundationModelsMacros plugin, so the Apple Intelligence Swift path cannot
-/// compile (issue #1448). On any error we conservatively return false so the
-/// existing SDK-presence check decides.
+/// Runs `xcrun` and returns the path it prints.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn xcrun(args: &[&str]) -> String {
+    let output = std::process::Command::new("xcrun")
+        .args(args)
+        .output()
+        .unwrap_or_else(|e| panic!("Failed to run xcrun {args:?}: {e}"));
+    String::from_utf8(output.stdout)
+        .expect("xcrun printed a path that is not UTF-8")
+        .trim()
+        .to_string()
+}
+
+/// Whether the active developer directory is the standalone Command Line Tools. Their SDK has
+/// FoundationModels, but their `swiftc` lacks the FoundationModelsMacros plugin that
+/// `apple_intelligence.swift` needs. Returns false on an error.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn is_command_line_tools_only() -> bool {
     use std::process::Command;
