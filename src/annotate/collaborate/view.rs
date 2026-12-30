@@ -1,7 +1,3 @@
-//! Draws a Collaborate session in two windows. The stage covers the display and lets every click
-//! through: it shows the caption and the ring around the element it points at. The bar sits
-//! where Annotate's capsule does and holds the live transcript, Mute and End.
-
 #[cfg(debug_assertions)]
 mod preview;
 mod stage;
@@ -32,30 +28,23 @@ use crate::ui::components::icon;
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 
-/// Wide enough for the longest question and its four buttons. The clear part lets clicks through.
 const BAR_W: f32 = 900.;
 const BAR_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
 const LINE_W: f32 = 340.;
-/// The newest characters of the live transcript that fit `LINE_W`.
 const LINE_CHARS: usize = 50;
-/// How long the last words stay on the bar.
 const WORDS_LINGER: Duration = Duration::from_millis(1_800);
-/// How long the bar names the app the agent used, because a click takes a tenth of that.
 const USING_LINGER: Duration = Duration::from_secs(2);
-/// The question shortens each name on its own. The agent picks its name, and a long one would
-/// push the app's off the bar.
 const AGENT_CHARS: usize = 18;
 const APP_CHARS: usize = 28;
 const POLL: Duration = Duration::from_millis(33);
 
-/// Opens the bar with the invitation to `session`, on the display under the pointer.
 pub fn open(session: u64, cx: &mut App) {
     let bar = cx.new(|cx| Bar::new(HUB.snapshot(), cx));
     let Some(handle) = open_window(bar.clone(), [BAR_W, BAR_H], cx) else {
         super::end(Ending::Timeout);
         return;
     };
-    let window = float(&handle, cx);
+    let window = float_click_through(&handle, cx);
     bar.update(cx, |bar, cx| {
         bar.window = window;
         bar.place(cx);
@@ -143,8 +132,7 @@ fn open_window<V: Render>(
     .ok()
 }
 
-/// Puts the window over other apps and full-screen spaces, letting clicks through.
-fn float<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<CapsuleWindow> {
+fn float_click_through<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<CapsuleWindow> {
     let window = handle
         .update(cx, |_, window, _| CapsuleWindow::of(window))
         .ok()
@@ -155,18 +143,15 @@ fn float<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<CapsuleWin
     Some(window)
 }
 
-/// The display a session runs on, in global points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Display {
     frame: Rect,
-    /// Without the menu bar and the Dock.
     visible: Rect,
 }
 
 struct Bar {
     window: Option<CapsuleWindow>,
     snapshot: Snapshot,
-    /// Set once the session starts.
     display: Option<Display>,
     ink: Option<MetalLaserOverlay>,
     card: Bounds<Pixels>,
@@ -241,13 +226,11 @@ impl Bar {
     fn close(&mut self, cx: &mut Context<Self>) {
         self.poll = None;
         self.ink = None;
-        // The next session's bar can be up already.
         if HUB.lock().phase == Phase::Idle {
             capsule::spot(cx).update(cx, |spot, cx| spot.set_annotate_showing(false, cx));
         }
     }
 
-    /// Takes clicks only while the pointer is on the bar, and drops old words from it.
     fn tick(&mut self, cx: &mut Context<Self>) {
         for until in [&mut self.words_until, &mut self.using_until] {
             if until.is_some_and(|until| Instant::now() >= until) {
@@ -274,7 +257,6 @@ impl Bar {
         cx.notify();
     }
 
-    /// Starts the session on the display the bar is on, and opens the ink over it.
     fn accept(&mut self, cx: &mut Context<Self>) {
         let Some([x, y, w, h]) = self.window.as_ref().and_then(CapsuleWindow::frame) else {
             return;
@@ -341,7 +323,6 @@ impl Bar {
         ]
     }
 
-    /// Asks whether the agent may use an app. End stays, so a no to everything is one click.
     fn question(&self, question: &Question, c: &Colors) -> Vec<AnyElement> {
         let text = t_with(
             "annotate.collaborate.mayControl",
@@ -370,7 +351,7 @@ impl Bar {
                 Decision::DontAllow,
             ),
         ];
-        if question.can_save {
+        if question.can_always_allow {
             row.push(answer(
                 "collaborate-always",
                 ChipKind::Plain,
@@ -427,7 +408,6 @@ impl Bar {
     }
 }
 
-/// `text` on one line, with an ellipsis when it's longer than `most` characters.
 fn shorten(text: &str, most: usize) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() <= most {
@@ -437,7 +417,6 @@ fn shorten(text: &str, most: usize) -> String {
     format!("{}…", start.trim_end())
 }
 
-/// The apps the agent may use without asking: the first two by name, then how many more.
 fn always(snapshot: &Snapshot) -> Option<SharedString> {
     let apps = &snapshot.always;
     let mut names = apps
@@ -455,8 +434,6 @@ fn always(snapshot: &Snapshot) -> Option<SharedString> {
     Some(t_with("annotate.collaborate.canUse", &[("apps", &names)]))
 }
 
-/// The bar's line of text, and whether to show it at full strength: the user's own words, and
-/// the app the agent uses.
 fn line(snapshot: &Snapshot, lingering: bool, using: bool) -> (SharedString, bool) {
     let agent: (&str, &dyn std::fmt::Display) = ("agent", &snapshot.agent);
     if (snapshot.speaking || lingering) && !snapshot.words.is_empty() {
@@ -490,7 +467,6 @@ fn line(snapshot: &Snapshot, lingering: bool, using: bool) -> (SharedString, boo
     (status, false)
 }
 
-/// The end of a long sentence, cut at a word, because the newest words are the ones to check.
 fn newest(words: &str) -> String {
     let count = words.chars().count();
     if count <= LINE_CHARS {

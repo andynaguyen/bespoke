@@ -1,6 +1,3 @@
-//! Turns the ink of a session into marks the agent can read: the shape, the element under
-//! it, and a picture of the screen around it.
-
 use std::sync::PoisonError;
 
 use super::ax;
@@ -11,15 +8,12 @@ use crate::annotate::render::{draw_ink, encode_png};
 use crate::annotate::screens::Rect;
 use crate::annotate::sketch::marks_of;
 
-/// A mark is finished once nothing has been drawn for this long.
 const SETTLE_MS: u64 = 600;
-/// The picture shows this much around the mark, in points.
 const MARGIN: f64 = 140.0;
 const MIN_PICTURE: [f64; 2] = [520.0, 340.0];
 
 #[derive(Default)]
 pub struct Pen {
-    /// How many of the session's strokes are already marks.
     done: usize,
 }
 
@@ -29,7 +23,6 @@ pub struct Drawn {
 }
 
 impl Pen {
-    /// When the ink that isn't a mark yet began.
     pub fn drawing_since(&self, telemetry: &SharedCaptureTelemetry) -> Option<u64> {
         let live = live_ink(telemetry);
         let strokes = telemetry
@@ -53,7 +46,6 @@ impl Pen {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        // ⌘Z takes a stroke back.
         self.done = self.done.min(strokes.len());
         let new = &strokes[self.done..];
         let Some(last) = new.last() else {
@@ -133,7 +125,6 @@ fn describe(
     match mark.shape {
         Shape::Circle => format!("circled {}", inside(region).unwrap_or_else(area)),
         Shape::Mark => format!("scribbled on {}", inside(region).unwrap_or_else(area)),
-        // The words are above the line.
         Shape::Underline => format!("underlined {}", spot([center[0], y - 8.0])),
         Shape::Arrow => {
             let (from, to) = ends();
@@ -194,8 +185,6 @@ fn draw(frame: &mut RgbaFrame, strokes: &[Stroke]) {
     }
 }
 
-/// The pixels to show for a mark: its box with a margin, at least `MIN_PICTURE` points, moved
-/// back inside the screen where it sticks out.
 fn crop_box([x0, y0, x1, y1]: [f32; 4], size: [f64; 2], per_point: f64) -> [u32; 4] {
     let span = |a: f32, b: f32, extent: f64, least: f64| {
         let (a, b) = (f64::from(a) * extent, f64::from(b) * extent);

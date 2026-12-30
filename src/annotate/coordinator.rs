@@ -366,7 +366,7 @@ impl Coordinator {
     }
 
     pub fn press_shortcut(&mut self, cx: &mut Context<Self>) {
-        if !crate::annotate::collaborate::make_way() {
+        if !crate::annotate::collaborate::allow_recording() {
             annotate_log("Shortcut held back: a Collaborate session is running");
             return;
         }
@@ -1104,7 +1104,9 @@ impl Coordinator {
     }
 
     fn open_picker(&mut self, mode: Option<SelectionMode>, hold: bool, cx: &mut Context<Self>) {
-        if self.is_recording() || self.is_processing() || !crate::annotate::collaborate::make_way()
+        if self.is_recording()
+            || self.is_processing()
+            || !crate::annotate::collaborate::allow_recording()
         {
             return;
         }
@@ -1207,7 +1209,9 @@ impl Coordinator {
     }
 
     pub fn start_recording_with_target(&mut self, target: TargetInfo, cx: &mut Context<Self>) {
-        if self.is_recording() || self.is_processing() || !crate::annotate::collaborate::make_way()
+        if self.is_recording()
+            || self.is_processing()
+            || !crate::annotate::collaborate::allow_recording()
         {
             return;
         }

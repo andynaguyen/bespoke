@@ -47,7 +47,6 @@ pub struct McpPage {
     status: mcp::Status,
     control: cua::Status,
     tailscale: Option<Ipv4Addr>,
-    /// The Allowed Apps board, while agents can use apps.
     apps: Option<Entity<AccessBoard>>,
     _poll: Task<()>,
 }

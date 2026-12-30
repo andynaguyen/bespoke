@@ -1,16 +1,3 @@
-//! Collaborate: a coding agent shows someone the feature it built, one caption at a time, and
-//! they answer by talking and drawing on the screen. The agent drives it through the MCP tools
-//! in `collaborate/tools.rs`. Bespoke shows its words beside the element it names, and listens
-//! the whole time, so nobody holds a key or presses send.
-//!
-//! - `ears.rs` cuts the microphone into sentences and transcribes them.
-//! - `marks.rs` turns ink into marks, with the element under each and a picture of it.
-//! - `compose.rs` joins the two into messages.
-//! - `ax.rs` and `find.rs` find the element a caption points at.
-//! - `control.rs` lets the agent click and type in apps, and `permissions.rs` holds which ones.
-//! - `view.rs` draws the captions and the bar.
-//! - `hub.rs` holds the state they share.
-
 mod ax;
 mod compose;
 pub mod control;
@@ -42,14 +29,10 @@ const TICK: Duration = Duration::from_millis(40);
 
 static HUB: LazyLock<Hub> = LazyLock::new(Hub::new);
 
-/// Whether Annotate may record. It can't during a session, because both use the same ink. An
-/// invitation nobody has answered goes away.
-pub fn make_way() -> bool {
+pub fn allow_recording() -> bool {
     HUB.withdraw()
 }
 
-/// Asks the user whether to start, on the bar, and returns the session's number. `Err` says why
-/// it can't ask now. `local` is whether the agent is on this Mac, so it can use apps.
 fn invite(title: &str, agent: &str, app: Option<String>, local: bool) -> Result<u64, String> {
     let handle = AppHandle::try_global().ok_or("Bespoke isn't running")?;
     let telemetry = capture::telemetry().ok_or("Annotate hasn't started")?;
@@ -86,8 +69,6 @@ fn is_running() -> bool {
     HUB.lock().phase == Phase::Live
 }
 
-/// Starts the invited session on the display `target`: the ink, the microphone, and the
-/// thread that joins them.
 fn accept(target: TargetInfo) {
     let Some(telemetry) = capture::telemetry() else {
         return;
@@ -149,7 +130,6 @@ fn end(ending: Ending) {
     wrap_up(HUB.finish(ending), ending);
 }
 
-/// Cleans up after what ended, if anything did.
 fn wrap_up(ended: Option<Phase>, ending: Ending) {
     let Some(was) = ended else {
         return;
@@ -160,12 +140,10 @@ fn wrap_up(ended: Option<Phase>, ending: Ending) {
     {
         telemetry.finish_session();
     }
-    std::thread::spawn(ax::restore);
+    std::thread::spawn(ax::restore_manual_accessibility);
     crate::runtime::spawn(control::stop());
 }
 
-/// Follows caption `number`'s element while the caption is up, and finds it again when the page
-/// draws it anew. Each search reads the app's whole window, so they get further apart.
 fn follow(
     session: u64,
     number: usize,

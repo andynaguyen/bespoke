@@ -1,11 +1,3 @@
-//! Control Apps: an opt-in download of Cua Driver (https://github.com/trycua/cua), which reads,
-//! clicks and types in other apps in the background. A coding agent uses it during a Collaborate
-//! session, through the tools in `collaborate/control.rs`.
-//!
-//! `VERSION` is pinned, because a new release could change what the driver sends or allows. To
-//! update it, change the version and both releases' hashes, then run the ignored tests in
-//! `cua/driver.rs` with `BESPOKE_TEST_CUA=<path to cua-driver>`.
-
 pub mod driver;
 
 use std::io::Write as _;
@@ -26,16 +18,15 @@ const VERSION: &str = "0.88.2";
 #[cfg(target_arch = "aarch64")]
 const RELEASE: Release = Release {
     platform: "darwin-arm64",
-    archive: "b2e87d3e1b4a32b979f76921d0b0be7e481e11c4e4c5b5896c424345d90698d8",
+    archive_sha256: "b2e87d3e1b4a32b979f76921d0b0be7e481e11c4e4c5b5896c424345d90698d8",
     cdhash: "45096709ec253e6db25068975849779c22080498",
 };
 #[cfg(not(target_arch = "aarch64"))]
 const RELEASE: Release = Release {
     platform: "darwin-x86_64",
-    archive: "e941f47420143ead96a05ba0645806d6b791ceb13b650209b53534af46c08814",
+    archive_sha256: "e941f47420143ead96a05ba0645806d6b791ceb13b650209b53534af46c08814",
     cdhash: "f1d933831a554cb32845f8a508dd0ef5f846f33b",
 };
-/// Cua AI, Inc.'s Developer ID.
 const SIGNED_BY_CUA: &str = "anchor apple generic and identifier \"cua-driver\" and \
      certificate leaf[subject.OU] = \"YCK386LBJ7\"";
 const BINARY: &str = "cua-driver";
@@ -44,9 +35,7 @@ const STALLED: Duration = Duration::from_secs(60);
 
 struct Release {
     platform: &'static str,
-    /// The archive's SHA-256.
-    archive: &'static str,
-    /// The driver's CDHash, from `codesign -dvvv cua-driver`.
+    archive_sha256: &'static str,
     cdhash: &'static str,
 }
 
@@ -57,7 +46,6 @@ static FILES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Off,
-    /// The percentage so far.
     Downloading(u8),
     Ready,
     Failed(String),
@@ -75,8 +63,6 @@ pub fn set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Downloads the driver when Control Apps is on and this version isn't here yet. Deletes it when
-/// it's off.
 pub fn sync(app: &AppHandle) {
     static SETUP: OnceLock<tokio::sync::Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
     let app = app.clone();
@@ -123,7 +109,6 @@ pub fn sync(app: &AppHandle) {
     });
 }
 
-/// The driver to run and the folder for its state, once Control Apps is on and downloaded.
 pub fn ready() -> Option<(PathBuf, PathBuf)> {
     if status() != Status::Ready {
         return None;
@@ -147,7 +132,8 @@ async fn install(folder: PathBuf) -> Result<()> {
          cua-driver-rs-{VERSION}-{platform}-binary.tar.gz"
     );
     let archive = download(&url).await?;
-    crate::runtime::spawn_blocking(move || unpack(&archive, RELEASE.archive, &folder)).await?
+    crate::runtime::spawn_blocking(move || unpack(&archive, RELEASE.archive_sha256, &folder))
+        .await?
 }
 
 async fn download(url: &str) -> Result<Vec<u8>> {
@@ -175,8 +161,6 @@ async fn download(url: &str) -> Result<Vec<u8>> {
     Ok(archive)
 }
 
-/// Checks the archive, then puts its driver in `folder` in one move, so a driver that's there is
-/// always whole.
 fn unpack(archive: &[u8], sha256: &str, folder: &Path) -> Result<()> {
     ensure!(
         format!("{:x}", Sha256::digest(archive)) == sha256,
@@ -198,8 +182,9 @@ fn unpack(archive: &[u8], sha256: &str, folder: &Path) -> Result<()> {
         .spawn()
         .context("Couldn't start tar")?;
     if let Some(mut stdin) = tar.stdin.take() {
-        // tar stops reading once it has the driver, so a broken pipe is fine. Its status tells.
-        let _ = stdin.write_all(archive);
+        stdin
+            .write_all(archive)
+            .context("Couldn't unpack the download")?;
     }
     ensure!(tar.wait()?.success(), "Couldn't unpack the download");
     check_signature(&staging.join(BINARY))?;
@@ -237,7 +222,6 @@ pub fn check_signature(binary: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// A gzipped tar with `contents` as its `cua-driver`.
     fn archive(contents: &[u8]) -> Vec<u8> {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(BINARY), contents).unwrap();
@@ -253,14 +237,13 @@ mod tests {
     #[test]
     fn a_download_that_changed_is_refused() {
         let folder = tempfile::tempdir().unwrap();
-        let error = unpack(b"not it", RELEASE.archive, folder.path()).unwrap_err();
+        let error = unpack(b"not it", RELEASE.archive_sha256, folder.path()).unwrap_err();
         assert!(error.to_string().contains("checksum"), "{error}");
         assert!(!binary_in(folder.path()).exists());
     }
 
     #[test]
     fn a_driver_cua_did_not_sign_is_refused() {
-        // Signed by Apple, so valid, and still not Cua's.
         let archive = archive(&std::fs::read("/usr/bin/true").unwrap());
         let sha256 = format!("{:x}", Sha256::digest(&archive));
         let folder = tempfile::tempdir().unwrap();
@@ -272,7 +255,6 @@ mod tests {
         assert!(!binary_in(folder.path()).exists());
     }
 
-    /// Downloads the pinned release for this Mac.
     #[tokio::test]
     #[ignore = "downloads 17 MB"]
     async fn the_pinned_release_installs() {

@@ -51,8 +51,6 @@ pub fn scripted() -> bool {
     path().is_some()
 }
 
-/// The script's audio in real time, with silence between turns. A script that can't be read
-/// plays silence, so a typo never opens the real microphone.
 pub fn microphone() -> Option<mpsc::Receiver<Vec<f32>>> {
     let script = std::fs::read(path()?)
         .map_err(anyhow::Error::from)
@@ -121,7 +119,6 @@ fn draw(ink: Vec<Ink>) {
         }
         if let Some([x0, y0, x1, y1]) = ink.arrow {
             let (dx, dy) = (x1 - x0, y1 - y0);
-            // The shaft, then back and out again for the two barbs.
             let path = [
                 [x0, y0],
                 [x1, y1],
@@ -176,7 +173,6 @@ fn stroke(telemetry: &Arc<SharedCaptureTelemetry>, at: impl Fn(f64) -> [f64; 2])
         std::thread::sleep(Duration::from_millis(STROKE_MS / POINTS));
     }
     ink.shift_released_at = Some(telemetry.elapsed_ms());
-    // Joins the strokes before it leaves the live ink, as `drawing_since` reads them.
     telemetry
         .strokes
         .lock()

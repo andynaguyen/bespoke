@@ -167,7 +167,10 @@ async fn an_app_needs_a_yes_each_session() {
     let now = Instant::now;
     assert_eq!(hub.permit(session, &safari, now()).await, Permit::Waiting);
     let question = hub.snapshot().asking.unwrap();
-    assert_eq!((question.app.as_str(), question.can_save), ("App 7", true));
+    assert_eq!(
+        (question.app.as_str(), question.can_always_allow),
+        ("App 7", true)
+    );
     assert_eq!(hub.decide(7, Decision::Allow), None);
     assert_eq!(hub.snapshot().asking, None);
     assert_eq!(hub.permit(session, &safari, now()).await, Permit::Allowed);
@@ -215,27 +218,27 @@ async fn words_delivered_by_a_caption_stop_queued_actions_too() {
     let safari = wanted(7, "com.apple.Safari");
     hub.permit(session, &safari, Instant::now()).await;
     hub.decide(7, Decision::Allow);
-    let objection = || hub.objection(session, &safari, true);
+    let objection = || hub.objection(session, &safari, Use::Act);
     assert_eq!(objection(), None);
 
     hub.caption(session, "I'll press Pay now", None, None);
     hub.hear(session, Heard::Began);
-    assert_eq!(objection(), Some(Objection::Unanswered), "mid-sentence");
+    assert_eq!(objection(), Some(Objection::UserFirst), "mid-sentence");
     assert_eq!(
-        hub.objection(session, &safari, false),
+        hub.objection(session, &safari, Use::Read),
         None,
         "reading is fine"
     );
     hub.hear(session, Heard::Nothing);
     say(&hub, session, "No, stop.");
-    assert_eq!(objection(), Some(Objection::Unanswered), "unread");
+    assert_eq!(objection(), Some(Objection::UserFirst), "unread");
     assert_eq!(
         hub.next_messages(session, soon(10), soon(10)).await.len(),
         1
     );
     assert_eq!(
         objection(),
-        Some(Objection::Unanswered),
+        Some(Objection::UserFirst),
         "read, not answered"
     );
     hub.caption(session, "Okay, I won't.", None, None);

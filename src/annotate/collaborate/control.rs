@@ -1,18 +1,3 @@
-//! Lets the agent of a Collaborate session use the apps it shows, with Control Apps on
-//! (`annotate/cua.rs`). The driver runs only while the session does, and these limits hold
-//! for every call:
-//!
-//! - The user allows each app on the bar first, unless Allowed Apps on the MCP page has a rule for
-//!   it (`rules`). The invitation lists the apps they always allow, so pressing Start agrees to
-//!   those. One they never allow is refused without a question. Bespoke itself is always refused,
-//!   or an agent could press Allow.
-//! - Input waits for the user. Something they said or drew goes to the agent before it acts, and
-//!   it can't act again until it answers. It can't act in an app they're clicking or typing in.
-//!   `objection` checks all of this once more right before anything is sent.
-//! - Input goes only to a window that still shows what the agent last read there.
-//! - Only the arguments listed here reach the driver, so an agent can't pick another window or
-//!   use the driver's other tools.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -23,25 +8,21 @@ use objc2_app_kit::NSWorkspace;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
-use super::hub::{Interruption, Objection, Permit, Phase};
+use super::hub::{Interruption, Objection, Permit, Phase, Use};
 use super::permissions::{Decision, Wanted};
-use super::tools::{over, report, string, text};
+use super::tools::{CALL_LIMIT, over, report, string, text};
 use super::{HUB, ax};
 use crate::annotate::cua::{self, driver::Answer, driver::Driver};
 use crate::app_handle::{APP_IDENTIFIER, AppHandle};
 use crate::settings::{self, AppAccess, AppRule, AppSettings, get_settings};
 
-/// MCP clients give up on a call after about a minute.
-const LONGEST: Duration = Duration::from_secs(50);
-/// How long the user's hands must be off an app before the agent uses it.
-const QUIET: Duration = Duration::from_millis(1_500);
-const WAIT_FOR_QUIET: Duration = Duration::from_secs(8);
+const HANDS_OFF_FOR: Duration = Duration::from_millis(1_500);
+const WAIT_FOR_HANDS_OFF: Duration = Duration::from_secs(8);
 const SMALLEST_WINDOW: f64 = 100.0;
 
 struct Running {
     session: u64,
     driver: Driver,
-    /// The window last read in each app, by pid. Input goes to that one.
     windows: HashMap<i32, Window>,
 }
 
@@ -50,7 +31,6 @@ fn running() -> &'static Mutex<Option<Running>> {
     RUNNING.get_or_init(Mutex::default)
 }
 
-/// Stops the driver, once a call in progress returns. The end of the session cuts one short.
 pub async fn stop() {
     running().lock().await.take();
 }
@@ -65,13 +45,34 @@ struct Window {
 struct Tool {
     name: &'static str,
     title: &'static str,
-    /// The driver's name for it.
     driver: &'static str,
+    in_front: InFront,
     description: &'static str,
     arguments: fn() -> Vec<Argument>,
 }
 
-/// An argument's name, the driver's name for it, its schema, and whether it's required.
+/// Whether to send input to an app in front the usual way, when the driver can't send it in the
+/// background. Browsers and Electron apps drop background scrolling and keys. A click sent that
+/// way lands on the topmost window, which can be Bespoke's own bar, and a shortcut can reach macOS.
+#[derive(Clone, Copy, PartialEq)]
+enum InFront {
+    Never,
+    Always,
+    PlainKeys,
+}
+
+impl InFront {
+    fn allows(self, arguments: &Map<String, Value>) -> bool {
+        match self {
+            Self::Never => false,
+            Self::Always => true,
+            Self::PlainKeys => arguments["key"]
+                .as_str()
+                .is_some_and(|key| key.chars().count() == 1 || !key.contains('+')),
+        }
+    }
+}
+
 type Argument = (&'static str, &'static str, Value, bool);
 
 const READ: &str = "read_app";
@@ -89,6 +90,7 @@ const TOOLS: [Tool; 6] = [
         name: READ,
         title: "Read app",
         driver: "get_window_state",
+        in_front: InFront::Never,
         description: "Look at an app's front window during a Collaborate session: its elements, numbered, and a picture. The user allows each app first. Call it before you click or type, and again after, to see what changed.",
         arguments: || {
             vec![(
@@ -103,6 +105,7 @@ const TOOLS: [Tool; 6] = [
         name: "click",
         title: "Click",
         driver: "click",
+        in_front: InFront::Never,
         description: "Click in an app during a Collaborate session, without moving the user's pointer. Pass `element`, or `x` and `y`. If the user spoke first, it returns what they said and doesn't click.",
         arguments: || {
             vec![
@@ -128,6 +131,7 @@ const TOOLS: [Tool; 6] = [
         name: "type_text",
         title: "Type text",
         driver: "type_text",
+        in_front: InFront::Always,
         description: "Type into an app during a Collaborate session, at `element` or in the field that has focus. If the user spoke first, it returns what they said and doesn't type.",
         arguments: || {
             vec![
@@ -140,6 +144,7 @@ const TOOLS: [Tool; 6] = [
         name: "set_value",
         title: "Set value",
         driver: "set_value",
+        in_front: InFront::Never,
         description: "Replace what a field holds, or choose an option of a menu by its title, in an app during a Collaborate session.",
         arguments: || {
             vec![
@@ -152,6 +157,7 @@ const TOOLS: [Tool; 6] = [
         name: "press_key",
         title: "Press key",
         driver: "press_key",
+        in_front: InFront::PlainKeys,
         description: "Press a key or a shortcut in an app during a Collaborate session.",
         arguments: || {
             vec![
@@ -169,6 +175,7 @@ const TOOLS: [Tool; 6] = [
         name: "scroll",
         title: "Scroll",
         driver: "scroll",
+        in_front: InFront::Always,
         description: "Scroll in an app during a Collaborate session, at `element` or at `x` and `y`.",
         arguments: || {
             vec![
@@ -192,7 +199,6 @@ const TOOLS: [Tool; 6] = [
     },
 ];
 
-/// The tools an agent on this Mac gets, while Control Apps is on and downloaded.
 pub fn list() -> Vec<Value> {
     if cua::ready().is_none() {
         return Vec::new();
@@ -226,8 +232,6 @@ fn describe(tool: &Tool) -> Value {
     })
 }
 
-/// Runs one of these tools, or returns `None` when `name` isn't one. `local` is whether the
-/// agent connected from this Mac.
 pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<Vec<Value>>> {
     let tool = TOOLS.iter().find(|tool| tool.name == name)?;
     Some(if local {
@@ -247,7 +251,7 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
         );
     };
     let app = string(arguments, "app").ok_or_else(|| anyhow!("Pass the `app`."))?;
-    let passed = pass(tool, arguments)?;
+    let passed = driver_arguments(tool, arguments)?;
     let live = {
         let state = HUB.lock();
         (state.phase == Phase::Live).then_some(state.session)
@@ -261,7 +265,10 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     let app = &wanted.name;
     ensure!(!is_bespoke(&wanted), "Bespoke can't be controlled.");
     ensure!(!is_blocked(&wanted), blocked(app));
-    match HUB.permit(session, &wanted, Instant::now() + LONGEST).await {
+    match HUB
+        .permit(session, &wanted, Instant::now() + CALL_LIMIT)
+        .await
+    {
         Permit::Allowed => {}
         Permit::Refused => bail!(
             "They don't want you to use {app}. Don't ask again unless they bring it up. Ask them \
@@ -292,10 +299,6 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
         () = HUB.done(session) => None,
         outcome = turn.take(&mut running, (&binary, &state), passed) => Some(outcome),
     };
-    // A driver that failed or was cut off mid-answer can't be asked again.
-    if !matches!(outcome, Some(Ok(_))) {
-        *running = None;
-    }
     drop(running);
     let Some(answer) = outcome else {
         return over().await;
@@ -312,14 +315,12 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     Ok(answer.content)
 }
 
-/// Whether an app is Bespoke, this copy or another.
 fn is_bespoke(app: &Wanted) -> bool {
     app.pid == std::process::id() as i32 || app.id.as_deref() == Some(APP_IDENTIFIER)
 }
 
-/// Whether the user never lets agents use the app.
 pub fn is_blocked(wanted: &Wanted) -> bool {
-    AppHandle::try_global().is_some_and(|app| never(&rules(&get_settings(app)), wanted))
+    AppHandle::try_global().is_some_and(|app| never(&effective_rules(&get_settings(app)), wanted))
 }
 
 fn never(rules: &[AppRule], wanted: &Wanted) -> bool {
@@ -377,44 +378,37 @@ const ASK_EVERY_TIME: [&str; 36] = [
     "org.electerm.",
 ];
 
-/// Whether the user can always allow the app `id`.
-pub fn can_save(id: &str) -> bool {
+pub fn can_always_allow(id: &str) -> bool {
     let id = id.to_lowercase();
     id != APP_IDENTIFIER && !ASK_EVERY_TIME.iter().any(|start| id.starts_with(start))
 }
 
-/// The saved apps an agent on this Mac may use without asking, while Control Apps works.
 pub fn always_allowed() -> Vec<AppRule> {
     let Some(app) = AppHandle::try_global().filter(|_| cua::ready().is_some()) else {
         return Vec::new();
     };
-    let mut saved = rules(&get_settings(app));
+    let mut saved = effective_rules(&get_settings(app));
     saved.retain(|rule| rule.access == AppAccess::Always);
     saved
 }
 
-/// The rules that count. Bespoke never has one, and an app that can't be always allowed asks,
-/// whatever the settings file says.
-pub fn rules(settings: &AppSettings) -> Vec<AppRule> {
+pub fn effective_rules(settings: &AppSettings) -> Vec<AppRule> {
     let mut rules = settings.annotate_app_rules.clone();
     rules.retain(|rule| rule.id != APP_IDENTIFIER);
     for rule in &mut rules {
-        if rule.access == AppAccess::Always && !can_save(&rule.id) {
+        if rule.access == AppAccess::Always && !can_always_allow(&rule.id) {
             rule.access = AppAccess::Ask;
         }
     }
     rules
 }
 
-/// Puts `rule` in `rules`, in place of the one its app had, by name.
 pub fn put(rules: &mut Vec<AppRule>, rule: AppRule) {
     rules.retain(|other| other.id != rule.id);
     rules.push(rule);
     rules.sort_by_key(|rule| rule.name.to_lowercase());
 }
 
-/// Saves `rule`. A live session follows it, except that an app the user now always allows
-/// skips the question only from the next one, whose invitation lists it.
 pub fn set_rule(app: &AppHandle, rule: AppRule) {
     let (id, access) = (rule.id.clone(), rule.access);
     settings::update(app, |settings| put(&mut settings.annotate_app_rules, rule));
@@ -425,7 +419,6 @@ pub fn set_rule(app: &AppHandle, rule: AppRule) {
     }
 }
 
-/// Takes the user's answer about the app `pid`, and saves the app when they always allow it.
 pub fn decide(pid: i32, decision: Decision) {
     let (Some(saved), Some(app)) = (HUB.decide(pid, decision), AppHandle::try_global()) else {
         return;
@@ -436,7 +429,6 @@ pub fn decide(pid: i32, decision: Decision) {
     }
 }
 
-/// Drops the app's rule, so the bar asks about it again, in a live session too.
 pub fn remove(app: &AppHandle, id: &str) {
     settings::update(app, |settings| {
         settings.annotate_app_rules.retain(|rule| rule.id != id);
@@ -444,8 +436,7 @@ pub fn remove(app: &AppHandle, id: &str) {
     HUB.revoke(id);
 }
 
-/// The driver's arguments, from the ones the agent passed. Leaves out what isn't listed.
-fn pass(tool: &Tool, arguments: &Value) -> Result<Map<String, Value>> {
+fn driver_arguments(tool: &Tool, arguments: &Value) -> Result<Map<String, Value>> {
     let mut passed = Map::new();
     for (name, driver, _, needed) in (tool.arguments)() {
         match arguments.get(name).filter(|value| !value.is_null()) {
@@ -463,7 +454,6 @@ fn pass(tool: &Tool, arguments: &Value) -> Result<Map<String, Value>> {
     Ok(passed)
 }
 
-/// One call of a tool, for an app the user allows.
 struct Turn<'a> {
     tool: &'a Tool,
     session: u64,
@@ -471,11 +461,18 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
-    fn acts(&self) -> bool {
-        self.tool.name != READ
+    fn how(&self) -> Use {
+        if self.tool.name == READ {
+            Use::Read
+        } else {
+            Use::Act
+        }
     }
 
-    /// Waits for the user, then runs the tool. `Err` when the driver failed.
+    fn acts(&self) -> bool {
+        self.how() == Use::Act
+    }
+
     async fn take(
         &self,
         running: &mut Option<Running>,
@@ -487,7 +484,10 @@ impl Turn<'_> {
         {
             return Ok(said);
         }
-        if running.as_ref().is_none_or(|it| it.session != self.session) {
+        if running
+            .as_ref()
+            .is_none_or(|it| it.session != self.session || it.driver.is_broken())
+        {
             *running = None;
         }
         let running = match running {
@@ -499,18 +499,17 @@ impl Turn<'_> {
             }),
         };
         if self.acts() {
-            quiet(self.wanted.pid).await;
+            wait_for_hands_off(self.wanted.pid).await;
         }
         self.send(running, arguments).await
     }
 
-    /// What the user said or drew that the agent hasn't heard. Lets them finish a sentence.
     async fn heard_first(&self) -> Option<Answer> {
-        let late = Instant::now() + LONGEST;
+        let late = Instant::now() + CALL_LIMIT;
         let why = match HUB.interruption(self.session, late).await {
             Interruption::None => return None,
             Interruption::Busy | Interruption::Unanswered => {
-                return Some(self.refuse(Objection::Unanswered));
+                return Some(self.refuse(Objection::UserFirst));
             }
             Interruption::Said(messages) => messages,
         };
@@ -526,7 +525,6 @@ impl Turn<'_> {
         })
     }
 
-    /// Why nothing may be sent this moment, if anything stands in the way.
     fn objection(&self) -> Option<Answer> {
         let app = &self.wanted.name;
         if cua::ready().is_none() {
@@ -535,7 +533,7 @@ impl Turn<'_> {
         if is_blocked(self.wanted) {
             return Some(refuse(blocked(app)));
         }
-        if let Some(objection) = HUB.objection(self.session, self.wanted, self.acts()) {
+        if let Some(objection) = HUB.objection(self.session, self.wanted, self.how()) {
             return Some(self.refuse(objection));
         }
         (self.acts() && !hands_off(self.wanted.pid)).then(|| {
@@ -554,7 +552,7 @@ impl Turn<'_> {
                 "{tool} did nothing, because they took back your permission to use {app}. Call it \
                  again to ask."
             ),
-            Objection::Unanswered => format!(
+            Objection::UserFirst => format!(
                 "{tool} did nothing. They said or drew something, and you haven't answered. Call \
                  `wait_for_user` to hear them, or answer with `show`, before you go on."
             ),
@@ -571,7 +569,6 @@ impl Turn<'_> {
         let Some(shown) = shown else {
             return Ok(refuse(format!("{app} has no window open on this screen.")));
         };
-        // A read that fails leaves nothing to act on.
         let read = if self.acts() {
             running.windows.get(pid).cloned()
         } else {
@@ -595,7 +592,7 @@ impl Turn<'_> {
             return Ok(objection);
         }
         HUB.using(self.session, app);
-        let retry = front_retry(self.tool, &arguments);
+        let retry = self.tool.in_front.allows(&arguments);
         arguments.insert("pid".into(), (*pid).into());
         arguments.insert("window_id".into(), shown.id.into());
         arguments.insert("session".into(), "collaborate".into());
@@ -621,20 +618,6 @@ impl Turn<'_> {
     }
 }
 
-/// Whether to send input the usual way when the driver can't send it in the background, for an
-/// app that's in front already. Browsers and Electron apps drop background scrolling and keys.
-/// A click would go to whatever is on top at that point, which can be Bespoke's bar, and a
-/// shortcut to macOS or another app that listens for it.
-fn front_retry(tool: &Tool, arguments: &Map<String, Value>) -> bool {
-    match tool.name {
-        "scroll" | "type_text" => true,
-        "press_key" => arguments["key"]
-            .as_str()
-            .is_some_and(|key| key.chars().count() == 1 || !key.contains('+')),
-        _ => false,
-    }
-}
-
 impl Running {
     async fn front_window(&mut self, pid: i32, app: &str) -> Result<Option<Window>> {
         let listed = self
@@ -646,7 +629,6 @@ impl Running {
     }
 }
 
-/// The window in front that isn't a menu, a tooltip or a small panel.
 fn front_window(windows: &Value) -> Option<Window> {
     let window = windows
         .as_array()?
@@ -678,23 +660,18 @@ fn front_pid() -> Option<i32> {
         .map(|app| app.processIdentifier())
 }
 
-/// Waits a while for the user's hands to be off the app `pid`.
-async fn quiet(pid: i32) {
-    let until = Instant::now() + WAIT_FOR_QUIET;
+async fn wait_for_hands_off(pid: i32) {
+    let until = Instant::now() + WAIT_FOR_HANDS_OFF;
     while !hands_off(pid) && Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
-/// Whether the user isn't clicking or typing in the app `pid`. One that isn't in front has
-/// nobody typing in it. Input the driver sent can count too, which only makes the next wait.
 fn hands_off(pid: i32) -> bool {
-    front_pid() != Some(pid) || last_input() >= QUIET
+    front_pid() != Some(pid) || since_click_key_or_scroll() >= HANDS_OFF_FOR
 }
 
-/// How long ago someone last clicked, typed or scrolled. Moving the pointer and holding ⇧ don't
-/// count, because that's how they draw.
-fn last_input() -> Duration {
+fn since_click_key_or_scroll() -> Duration {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
@@ -723,7 +700,7 @@ mod tests {
 
     #[test]
     fn only_listed_arguments_reach_the_driver() {
-        let passed = pass(
+        let passed = driver_arguments(
             tool("click"),
             &json!({"app": "Safari", "element": "s1:2", "pid": 1, "window_id": 9,
                 "scope": "desktop", "delivery_mode": "foreground"}),
@@ -734,11 +711,11 @@ mod tests {
 
     #[test]
     fn a_click_needs_a_place() {
-        let click = |arguments| pass(tool("click"), &arguments).is_ok();
+        let click = |arguments| driver_arguments(tool("click"), &arguments).is_ok();
         assert!(!click(json!({"app": "Safari"})));
         assert!(!click(json!({"x": 4})));
         assert!(click(json!({"x": 4, "y": 5})));
-        assert!(pass(tool("type_text"), &json!({"element": "s1:2"})).is_err());
+        assert!(driver_arguments(tool("type_text"), &json!({"element": "s1:2"})).is_err());
     }
 
     #[test]
@@ -761,7 +738,8 @@ mod tests {
     fn only_harmless_input_is_sent_again_in_front() {
         let retry = |name: &str, arguments: Value| {
             let tool = tool(name);
-            front_retry(tool, &pass(tool, &arguments).unwrap())
+            tool.in_front
+                .allows(&driver_arguments(tool, &arguments).unwrap())
         };
         assert!(retry("scroll", json!({"direction": "down"})));
         assert!(retry("type_text", json!({"text": "hi"})));
@@ -793,10 +771,10 @@ mod tests {
             "org.keepassxc.keepassxc",
             "in.sinew.Enpass-Desktop",
         ] {
-            assert!(!can_save(id), "{id}");
+            assert!(!can_always_allow(id), "{id}");
         }
-        assert!(can_save("com.apple.Safari"));
-        assert!(can_save("com.tinyspeck.slackmacgap"));
+        assert!(can_always_allow("com.apple.Safari"));
+        assert!(can_always_allow("com.tinyspeck.slackmacgap"));
     }
 
     fn rule(id: &str, name: &str, access: AppAccess) -> AppRule {
@@ -834,7 +812,7 @@ mod tests {
             rule("com.apple.Terminal", "Terminal", AppAccess::Ask),
             rule("com.1password.1password", "1Password", AppAccess::Never),
         ];
-        assert_eq!(rules(&settings), expected);
+        assert_eq!(effective_rules(&settings), expected);
     }
 
     #[test]

@@ -12,7 +12,6 @@ use super::rows::set;
 
 const SETTING: &str = "annotate_app_rules";
 
-/// Allowed Apps, on the MCP page: which apps a Collaborate session's agent may use.
 pub type AccessBoard = AppBoard<AppAccess>;
 
 impl Column for AppAccess {
@@ -111,7 +110,7 @@ impl Column for AppAccess {
             };
             (app, rule.access)
         };
-        control::rules(SettingsStore::get(cx))
+        control::effective_rules(SettingsStore::get(cx))
             .into_iter()
             .map(place)
             .collect()
@@ -154,6 +153,7 @@ impl Column for AppAccess {
     }
 
     fn refuses(self, app: &BoardApp) -> Option<SharedString> {
-        (self == Self::Always && !control::can_save(&app.bundle_id)).then(|| t("mcp.apps.refused"))
+        (self == Self::Always && !control::can_always_allow(&app.bundle_id))
+            .then(|| t("mcp.apps.refused"))
     }
 }

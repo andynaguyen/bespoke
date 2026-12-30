@@ -234,13 +234,10 @@ impl OpenMicrophone {
             .map_err(|e| anyhow!("Could not start the microphone: {e}"))
     }
 
-    /// Whether the device went away, as when a headset is unplugged.
     pub fn lost(&self) -> bool {
         self.0.needs_reopen()
     }
 
-    /// Drops what the recorder has kept so far, which grows by 64 KB a second, and goes on
-    /// listening.
     pub fn forget(&self) -> Result<()> {
         self.0
             .stop()

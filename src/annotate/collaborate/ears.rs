@@ -1,6 +1,3 @@
-//! Listens for a whole session: cuts the microphone's audio into sentences at pauses and
-//! transcribes each one, with a rough transcript every 0.6 seconds while someone speaks.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -21,45 +18,30 @@ const SAMPLES_PER_MS: usize = 16;
 const VAD_THRESHOLD: f32 = 0.5;
 const ONSET_MS: u64 = 60;
 const PREFILL_MS: u64 = 450;
-/// The pause that ends a sentence.
 const PAUSE_MS: u64 = 750;
-/// The pause after which the rough transcript covers every word so far. Unless the speaker goes
-/// on, it becomes the sentence's transcript, so the agent doesn't wait for another one.
 const LULL_MS: usize = 220;
-/// Audio kept after the last word.
 const TAIL_MS: usize = 300;
 const MIN_VOICED_MS: usize = 160;
 const MAX_SENTENCE: usize = transcribe::MAX_CHUNK_SECS * 1_000 * SAMPLES_PER_MS;
 const PARTIAL_EVERY: Duration = Duration::from_millis(600);
 const POLL: Duration = Duration::from_millis(50);
 const FORGET_AFTER: Duration = Duration::from_secs(60);
-/// How long to wait before trying a microphone that wouldn't open again.
 const REOPEN_AFTER: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
 pub enum Heard {
-    /// Someone started a sentence.
     Began,
-    /// The sentence so far.
     Partial(String),
-    /// The sentence ended. `Said`, `Nothing` or `Lost` follows.
     Ended,
     Said(Utterance),
-    /// The sentence held no words.
     Nothing,
-    /// The sentence that began at `t0` couldn't be transcribed.
-    Lost {
-        t0: u64,
-        why: String,
-    },
-    /// The microphone opened.
+    Lost { t0: u64, why: String },
     Ready,
     Failed(String),
 }
 
 pub enum Source {
     Microphone,
-    /// 16 kHz samples from the test driver.
     #[cfg(debug_assertions)]
     Script(mpsc::Receiver<Vec<f32>>),
 }
@@ -130,7 +112,6 @@ struct Listener {
 }
 
 impl Listener {
-    /// Listens until it's stopped, then ends the sentence someone was in.
     fn run(&self, source: Source) -> Result<()> {
         let mut segmenter = Segmenter::new(detector()?);
         let result = self.listen(&mut segmenter, source);
@@ -239,7 +220,6 @@ impl Listener {
     }
 }
 
-/// Dictation has the microphone, and what's said into it isn't meant for the agent.
 fn dictating() -> bool {
     AppHandle::try_global()
         .and_then(|app| app.try_state::<Arc<AudioRecordingManager>>())
@@ -261,7 +241,6 @@ fn detector() -> Result<Box<dyn VoiceActivityDetector>> {
 struct Sentence {
     id: u64,
     samples: Vec<f32>,
-    /// Where the last voiced frame ends.
     voiced_end: usize,
     voiced: usize,
 }
@@ -343,7 +322,6 @@ impl Segmenter {
         Ok(cuts)
     }
 
-    /// Ends the sentence now, as when the microphone is muted halfway through it.
     fn cut_off(&mut self) -> Option<Cut> {
         self.waiting.clear();
         self.vad.reset();
@@ -357,8 +335,6 @@ struct Job {
     last: bool,
 }
 
-/// Transcribes jobs in order until their sender is gone. A rough transcript with a newer job
-/// behind it is skipped, and one that already covers every word serves as the last one.
 fn transcribe_all(
     jobs: &mpsc::Receiver<Job>,
     clock: Instant,
@@ -448,7 +424,6 @@ mod tests {
     use crate::audio_toolkit::vad::VadFrame;
     use std::cell::RefCell;
 
-    /// Hears a frame as speech when its first sample isn't 0.
     struct Loud;
 
     impl VoiceActivityDetector for Loud {
@@ -491,7 +466,6 @@ mod tests {
         }
         assert_eq!((began, ended.len()), (1, 1));
         let sentence = &ended[0];
-        // One frame of prefill, the 20 voiced ones, and the 10 of the pause.
         assert_eq!(sentence.samples.len(), 31 * 256);
         assert_eq!(sentence.voiced_end, 21 * 256);
         assert!(segmenter.current().is_none());
@@ -524,7 +498,6 @@ mod tests {
         let heard = RefCell::new(Vec::new());
         let calls = RefCell::new(0);
         std::thread::scope(|scope| {
-            // One at a time, so none is skipped for the one behind it.
             let (next, turn) = mpsc::channel::<()>();
             scope.spawn(move || {
                 for job in jobs {

@@ -1,5 +1,3 @@
-//! Sample bars and captions for dev snapshots.
-
 use super::super::hub::Caption;
 use super::*;
 
@@ -8,13 +6,10 @@ struct Shown(Option<gpui::AnyWindowHandle>);
 
 impl gpui::Global for Shown {}
 
-/// The window the last `dev_preview` opened, for `ui::dev_snapshot`.
 pub fn window_handle(cx: &App) -> Option<gpui::AnyWindowHandle> {
     cx.try_global::<Shown>().and_then(|shown| shown.0)
 }
 
-/// Opens the bar or the stage with sample content: `invite`, `listening`, `speaking`,
-/// `unread`, `working`, `muted`, `caption`, `caption-edge` or `caption-alone`.
 pub fn dev_preview(form: &str, cx: &mut App) {
     let live = Snapshot {
         phase: Phase::Live,
@@ -58,7 +53,7 @@ pub fn dev_preview(form: &str, cx: &mut App) {
             asking: Some(Question {
                 app: "Safari".into(),
                 pid: 1,
-                can_save: true,
+                can_always_allow: true,
             }),
             ..live
         },
@@ -67,7 +62,7 @@ pub fn dev_preview(form: &str, cx: &mut App) {
             asking: Some(Question {
                 app: "Adobe Lightroom Classic Quarterly Edition".into(),
                 pid: 1,
-                can_save: true,
+                can_always_allow: true,
             }),
             ..live
         },
@@ -75,7 +70,7 @@ pub fn dev_preview(form: &str, cx: &mut App) {
             asking: Some(Question {
                 app: "1Password".into(),
                 pid: 1,
-                can_save: false,
+                can_always_allow: false,
             }),
             ..live
         },
@@ -122,7 +117,7 @@ pub fn dev_preview(form: &str, cx: &mut App) {
     } else {
         let bar = cx.new(|cx| Bar::new(snapshot, cx));
         open_window(bar.clone(), [BAR_W, BAR_H], cx).map(|handle| {
-            let window = float(&handle, cx);
+            let window = float_click_through(&handle, cx);
             bar.update(cx, |bar, cx| {
                 bar.levels = [0.2, 0.8, 0.5, 0.9, 0.4];
                 bar.window = window;

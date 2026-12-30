@@ -1,5 +1,3 @@
-//! The MCP tools an agent runs a Collaborate session with.
-
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -13,10 +11,9 @@ use super::{HUB, ax, control};
 use crate::annotate::screens::Rect;
 
 /// MCP clients give up on a call after about a minute.
-const LONGEST: Duration = Duration::from_secs(50);
+pub(super) const CALL_LIMIT: Duration = Duration::from_secs(50);
 const DEFAULT_WAIT: u64 = 45;
 const MAX_WAIT: u64 = 45;
-/// A message that waited this long says so, because the screen may have changed since.
 const STALE: Duration = Duration::from_secs(8);
 
 pub fn list() -> Vec<Value> {
@@ -92,8 +89,6 @@ pub fn list() -> Vec<Value> {
     ]
 }
 
-/// Runs a Collaborate tool, or returns `None` when `name` isn't one.
-/// `local` is whether the agent connected from this Mac.
 pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<Vec<Value>>> {
     Some(match name {
         "start_collaboration" => start(arguments, local).await,
@@ -109,7 +104,7 @@ async fn start(arguments: &Value, local: bool) -> Result<Vec<Value>> {
     let agent = string(arguments, "agent").unwrap_or_else(|| "Your agent".into());
     let session = super::invite(&title, &agent, string(arguments, "app"), local)
         .map_err(|why| anyhow!(why))?;
-    match HUB.answer(session, Instant::now() + LONGEST).await {
+    match HUB.answer(session, Instant::now() + CALL_LIMIT).await {
         Phase::Live => Ok(vec![text(started())]),
         Phase::Invited => Ok(vec![text(
             "They haven't answered yet. The invitation is still up. Call start_collaboration \
@@ -203,7 +198,6 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
     Ok(content)
 }
 
-/// The element a caption points at.
 struct Target {
     app: Wanted,
     followed: ax::Followed,
@@ -211,7 +205,6 @@ struct Target {
     name: String,
 }
 
-/// Finds a caption's element, in any app but one the user never lets agents use.
 fn look_up(app: Option<&str>, query: &Query) -> Result<Target, String> {
     let app = ax::running_app(app)?;
     if control::is_blocked(&app) {
@@ -259,18 +252,19 @@ async fn end() -> Result<Vec<Value>> {
     Ok(content)
 }
 
-/// What the user said that the agent hasn't read, once the session is over.
 async fn last_words() -> Vec<Message> {
     let session = HUB.lock().session;
     let now = Instant::now();
-    HUB.next_messages(session, now, now + LONGEST).await
+    HUB.next_messages(session, now, now + CALL_LIMIT).await
 }
 
-/// What the user says within `wait`, with a note when they ended the session.
 async fn answer(session: u64, wait: Duration) -> Vec<Value> {
     let now = Instant::now();
-    // Someone in the middle of a sentence gets to finish it, unless the caller didn't wait.
-    let late = if wait.is_zero() { now } else { now + LONGEST };
+    let late = if wait.is_zero() {
+        now
+    } else {
+        now + CALL_LIMIT
+    };
     let messages = HUB.next_messages(session, now + wait, late).await;
     let mut content: Vec<Value> = messages.iter().flat_map(report).collect();
     let state = HUB.lock();
@@ -284,8 +278,6 @@ async fn answer(session: u64, wait: Duration) -> Vec<Value> {
     content
 }
 
-/// The answer to a call that needs a live session when there is none. Ending is the user's
-/// choice, so it isn't an error. Calling before starting is.
 pub(super) async fn over() -> Result<Vec<Value>> {
     let (phase, why) = {
         let state = HUB.lock();
@@ -315,8 +307,6 @@ fn ending(ending: Option<Ending>) -> &'static str {
     }
 }
 
-/// A message for the agent: the words with a number at each mark, then what each mark is, with
-/// its picture.
 pub(super) fn report(message: &Message) -> Vec<Value> {
     let Message {
         said,

@@ -52,7 +52,6 @@ pub fn status() -> Status {
     STATUS.lock().clone()
 }
 
-/// `PORT`, or `BESPOKE_DEV_MCP_PORT` in a debug build, so it can run beside the installed app.
 fn port() -> u16 {
     #[cfg(debug_assertions)]
     if let Some(port) = std::env::var("BESPOKE_DEV_MCP_PORT")
@@ -309,7 +308,6 @@ struct Service {
 }
 
 impl Service {
-    /// `local` is whether the request came from this Mac.
     async fn handle(&self, request: Request<Incoming>, local: bool) -> Response<Full<Bytes>> {
         if request.uri().path() != "/mcp" {
             return empty(StatusCode::NOT_FOUND);

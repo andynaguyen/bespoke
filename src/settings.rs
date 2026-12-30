@@ -221,17 +221,14 @@ pub enum TourProgress {
     Done,
 }
 
-/// What a Collaborate session's agent may do with an app.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AppAccess {
-    /// The bar asks once per session, as it does for an app without a rule.
     Ask,
     Always,
     Never,
 }
 
-/// The access an app has. `id` is its bundle ID, and the name is for showing.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct AppRule {
     pub id: String,
@@ -476,11 +473,7 @@ pub struct AppSettings {
     pub overlay_style: OverlayStyle,
     pub annotate_mcp_reach: McpReach,
     pub annotate_prepare_videos: bool,
-    /// Lets agents on this Mac click and type during a Collaborate session, with a
-    /// downloaded driver.
     pub annotate_control_apps: bool,
-    /// What a Collaborate session's agent may do with each app.
-    /// `collaborate::control::rules` reads it.
     pub annotate_app_rules: Vec<AppRule>,
 }
 
@@ -1619,13 +1612,11 @@ mod tests {
         assert!(apply_settings_migrations(&mut settings, &raw));
         assert_eq!(settings.annotate_app_rules, std::slice::from_ref(&slack));
 
-        // Another field that can't be read doesn't lose it.
         raw["sound_theme"] = "theremin".into();
         let mut settings = salvage_settings(&raw);
         apply_settings_migrations(&mut settings, &raw);
         assert_eq!(settings.annotate_app_rules, [slack]);
 
-        // Once the rules are stored, the old list is ignored.
         raw["annotate_app_rules"] = serde_json::json!([]);
         let mut settings = salvage_settings(&raw);
         apply_settings_migrations(&mut settings, &raw);

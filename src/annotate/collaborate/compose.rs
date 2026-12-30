@@ -1,14 +1,7 @@
-//! Joins what someone said with what they drew while saying it. Every time is in milliseconds
-//! on the session's clock, `SharedCaptureTelemetry::elapsed_ms`.
-
 use crate::annotate::model::WordTiming;
 
-/// A mark drawn this long after the last word still belongs to it.
 const TRAILING_MARK_MS: u64 = 400;
-/// How long a mark waits for words before it goes to the agent alone.
 const LONE_MARK_MS: u64 = 2_500;
-/// People start a word a moment after the pen, so a word that begins this soon after the mark
-/// still counts as the one it points at.
 const WORD_LEAD_MS: u64 = 250;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -16,7 +9,6 @@ pub struct Utterance {
     pub t0: u64,
     pub t1: u64,
     pub text: String,
-    /// Timed from the start of the utterance.
     pub words: Vec<WordTiming>,
 }
 
@@ -24,7 +16,6 @@ pub struct Utterance {
 pub struct SeenMark {
     pub t0: u64,
     pub t1: u64,
-    /// What it is and what it's on, like `circled the button "Apply" (#apply)`.
     pub description: String,
     pub png: Option<Vec<u8>>,
 }
@@ -32,7 +23,6 @@ pub struct SeenMark {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Said {
     pub t0: u64,
-    /// The words, with `[1]` after the word each mark was drawn at. Empty for marks alone.
     pub text: String,
     pub marks: Vec<SeenMark>,
 }
@@ -43,13 +33,12 @@ pub struct Composer {
     marks: Vec<SeenMark>,
 }
 
-/// What the microphone and the pen are doing now.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Now {
     pub ms: u64,
-    /// Someone is speaking, or their last words are still being transcribed.
+    /// The session ended, so no words can follow a mark.
+    pub over: bool,
     pub hearing: bool,
-    /// When the ink that isn't a finished mark yet began.
     pub drawing_since: Option<u64>,
 }
 
@@ -62,12 +51,10 @@ impl Composer {
         self.marks.push(mark);
     }
 
-    /// Whether marks wait for words, or to go to the agent alone.
     pub fn has_marks(&self) -> bool {
         !self.marks.is_empty()
     }
 
-    /// Takes the messages that are complete at `now`.
     pub fn take(&mut self, now: Now) -> Vec<Said> {
         let mut out = Vec::new();
         while let Some(utterance) = self.utterances.first() {
@@ -84,7 +71,7 @@ impl Composer {
         }
         let idle = !now.hearing && now.drawing_since.is_none();
         let newest = self.marks.iter().map(|mark| mark.t1).max();
-        if idle && newest.is_some_and(|t1| now.ms >= t1 + LONE_MARK_MS) {
+        if idle && newest.is_some_and(|t1| now.over || now.ms >= t1 + LONE_MARK_MS) {
             let marks = std::mem::take(&mut self.marks);
             out.push(Said {
                 t0: marks.first().map_or(now.ms, |mark| mark.t0),
@@ -199,6 +186,7 @@ mod tests {
     fn at(ms: u64) -> Now {
         Now {
             ms,
+            over: false,
             ..Now::default()
         }
     }
@@ -232,6 +220,7 @@ mod tests {
         composer.heard(move_it());
         let drawing = Now {
             ms: 12_500,
+            over: false,
             hearing: false,
             drawing_since: Some(11_500),
         };
@@ -249,6 +238,7 @@ mod tests {
         composer.heard(move_it());
         let said = composer.take(Now {
             ms: 12_500,
+            over: false,
             hearing: false,
             drawing_since: Some(12_400),
         });
@@ -263,6 +253,7 @@ mod tests {
         assert!(composer.take(at(4_000)).is_empty());
         let hearing = Now {
             ms: 9_000,
+            over: false,
             hearing: true,
             drawing_since: None,
         };

@@ -1086,7 +1086,6 @@ fn capture_sck_frame(
     Some(RgbaFrame::new(t_ms, width, height, rgba))
 }
 
-/// One frame of `target`, without Bespoke's own overlays.
 pub(crate) fn screenshot(target: &TargetInfo, excluded_window_ids: &[u32]) -> Option<RgbaFrame> {
     let (filter, config) = build_sck_filter_and_config(target, excluded_window_ids)?;
     capture_sck_frame(&filter, &config, 0)

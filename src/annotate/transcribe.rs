@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 
 use crate::annotate::model::{TranscriptData, TranscriptSegment, WordTiming};
 
@@ -59,9 +59,11 @@ pub fn run(wav: &Path) -> Result<TranscriptData> {
     }
 }
 
-/// Transcribes at most 28 seconds of 16 kHz samples, as `run` does a file. For a Collaborate
-/// session, which transcribes each sentence as it ends.
 pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
+    ensure!(
+        ms(samples.len()) <= MAX_CHUNK_SECS as u64 * 1_000,
+        "A sentence can be {MAX_CHUNK_SECS} seconds at most"
+    );
     let Some(app) = AppHandle::try_global() else {
         return crate::apple_speech::transcribe(samples, &[]);
     };
@@ -83,7 +85,7 @@ pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
         }
     }
     crate::apple_speech::transcribe(samples, &settings.custom_words)
-        .map(|transcript| corrected(transcript, &settings))
+        .map(|transcript| with_dictionary(transcript, &settings))
 }
 
 /// Keeps the picked model loaded, so each sentence doesn't wait for it. `None` when Apple Speech
@@ -124,11 +126,10 @@ fn with_selected_model(app: &AppHandle, wav: &Path) -> Result<TranscriptData> {
 
 fn apple_speech(wav: &Path, settings: &AppSettings) -> Result<TranscriptData> {
     crate::apple_speech::transcribe_file(wav, &settings.custom_words)
-        .map(|transcript| corrected(transcript, settings))
+        .map(|transcript| with_dictionary(transcript, settings))
 }
 
-/// Applies the dictionary to an Apple Speech transcript.
-fn corrected(mut transcript: TranscriptData, settings: &AppSettings) -> TranscriptData {
+fn with_dictionary(mut transcript: TranscriptData, settings: &AppSettings) -> TranscriptData {
     if transcript.missing.is_some() {
         return transcript;
     }

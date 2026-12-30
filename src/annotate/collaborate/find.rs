@@ -1,6 +1,3 @@
-//! Finds the element an agent named in an app's accessibility tree. The search runs over the
-//! `Tree` trait, so the tests need no running app.
-
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -8,13 +5,9 @@ use crate::annotate::screens::Rect;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Element {
-    /// The DOM `id` in a web page, or the accessibility identifier in a native app.
     pub id: Option<String>,
-    /// Like `AXButton`.
     pub role: String,
-    /// The title, description, value and placeholder that aren't empty.
     pub texts: Vec<String>,
-    /// In global points.
     pub frame: Option<Rect>,
 }
 
@@ -28,7 +21,6 @@ pub trait Tree {
 pub struct Query {
     pub id: Option<String>,
     pub text: Option<String>,
-    /// Without the `AX` prefix and in lowercase, like `button`.
     pub role: Option<String>,
 }
 
@@ -61,9 +53,7 @@ pub struct Budget {
 #[derive(Debug)]
 pub struct Search<N> {
     pub best: Option<(N, Element)>,
-    /// Whether the app showed any web page content.
     pub saw_page: bool,
-    /// Whether the budget ran out before the whole tree was read.
     pub cut_short: bool,
 }
 
@@ -86,9 +76,6 @@ const CONTROLS: [&str; 14] = [
     "AXTabButton",
 ];
 
-/// Searches breadth first. An id match ends the search. Text matches are ranked: the exact text
-/// on a control, the exact text elsewhere, then text that contains it. Ties go to the page over
-/// the browser's own toolbar and tabs, then to the smallest element.
 pub fn find<T: Tree>(tree: &T, root: T::Node, query: &Query, budget: Budget) -> Search<T::Node> {
     let mut search = Search {
         best: None,
@@ -131,8 +118,6 @@ pub fn find<T: Tree>(tree: &T, root: T::Node, query: &Query, budget: Budget) -> 
     search
 }
 
-/// The innermost element at `point`, starting from `root`. Of siblings that overlap, the last
-/// one is on top.
 pub fn deepest<T: Tree>(tree: &T, root: T::Node, point: [f64; 2], budget: Budget) -> T::Node {
     let holds =
         |[x, y, w, h]: Rect| (x..x + w).contains(&point[0]) && (y..y + h).contains(&point[1]);
@@ -186,7 +171,6 @@ fn normalize(text: &str) -> String {
         .to_lowercase()
 }
 
-/// `AXTextField` as `text field`.
 pub fn plain_role(role: &str) -> String {
     let mut out = String::new();
     for c in role.strip_prefix("AX").unwrap_or(role).chars() {
@@ -198,8 +182,6 @@ pub fn plain_role(role: &str) -> String {
     out
 }
 
-/// The element's role and id, like `button (#apply)`. Leaves out its text, which can be what
-/// the user typed or received.
 pub fn role_and_id(element: &Element) -> String {
     let element = Element {
         texts: Vec::new(),
@@ -210,7 +192,6 @@ pub fn role_and_id(element: &Element) -> String {
 
 const MAX_LABEL: usize = 60;
 
-/// Names an element for the agent, like `button "Apply" (#apply)`.
 pub fn describe(element: &Element) -> String {
     let mut out = match element.role.as_str() {
         "" | "AXGroup" | "AXUnknown" => "element".to_owned(),

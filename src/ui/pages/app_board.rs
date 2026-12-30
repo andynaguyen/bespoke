@@ -1,6 +1,3 @@
-//! A board that sorts apps into columns by dragging or clicking them, with a shelf of apps to
-//! add below. Writing Style and Allowed Apps are each a `Column` on it.
-
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
@@ -31,13 +28,9 @@ pub struct BoardApp {
     pub name: String,
 }
 
-/// The chip for every app that isn't on the board.
 pub struct DefaultChip {
     pub label: SharedString,
-    /// A smaller line under the label.
     pub note: Option<SharedString>,
-    /// The title and text that show while the pointer is on it, when it can move to another
-    /// column. `None` fixes it in place.
     pub movable: Option<(SharedString, SharedString)>,
 }
 
@@ -48,7 +41,6 @@ pub trait Column: Copy + PartialEq + 'static {
     /// Every column, from left to right.
     const ALL: &'static [Self];
 
-    /// Names the column in element ids and menu values. Never `remove`.
     fn key(self) -> &'static str;
     /// Its name in an app's menu.
     fn name(self) -> SharedString;
@@ -232,7 +224,6 @@ pub struct AppBoard<C> {
     width: Pixels,
     default_hovered: bool,
     default_bounds: Bounds<Pixels>,
-    /// What was last picked up. It's in the air only while GPUI has a drag.
     dragged: Option<Dragged>,
     columns: PhantomData<C>,
     _subscriptions: Vec<Subscription>,
@@ -342,7 +333,6 @@ impl<C: Column> AppBoard<C> {
             })
     }
 
-    /// Lets the pointer pick `el` up.
     fn draggable(el: Stateful<Div>, dragged: Dragged, entity: WeakEntity<Self>) -> Stateful<Div> {
         el.on_drag(dragged, move |dragged, _, _, cx| {
             let _ = entity.update(cx, |this, cx| {
@@ -649,7 +639,6 @@ impl<C: Column> AppBoard<C> {
             .into_any_element()
     }
 
-    /// Shows what the default chip means while the pointer is on it.
     fn show_default_help(&self, window: &Window, cx: &mut Context<Self>) {
         let Some((title, body)) = C::default_chip().movable else {
             return;

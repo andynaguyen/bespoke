@@ -1,5 +1,3 @@
-//! The stage: the caption and the ring around the element it points at.
-
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
@@ -9,7 +7,7 @@ use gpui::{
 };
 
 use super::super::hub::Snapshot;
-use super::{Display, float, open_window};
+use super::{Display, float_click_through, open_window};
 use crate::annotate::capsule::EDGE_GAP;
 use crate::annotate::capture;
 use crate::app_handle::AppHandle;
@@ -29,7 +27,7 @@ pub fn open_stage(display: Display, cx: &mut App) -> Option<(Entity<Stage>, Wind
     let [x, y, w, h] = display.frame;
     let stage = cx.new(|_| Stage::new(display));
     let handle = open_window(stage.clone(), [w as f32, h as f32], cx)?;
-    if let Some(window) = float(&handle, cx) {
+    if let Some(window) = float_click_through(&handle, cx) {
         window.set_frame([x, y], [w, h], cx);
         window.set_visible(true, cx);
         if let Some(telemetry) = capture::telemetry() {
@@ -43,7 +41,6 @@ pub fn open_stage(display: Display, cx: &mut App) -> Option<(Entity<Stage>, Wind
     Some((stage, handle))
 }
 
-/// Where the ring and the caption are, in the stage's own points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Layout {
     ring: Option<[f32; 4]>,
@@ -51,7 +48,6 @@ struct Layout {
 }
 
 pub struct Stage {
-    /// The display without the menu bar and the Dock, in the stage's own points.
     area: [f32; 4],
     origin: [f64; 2],
     at_top: bool,
@@ -82,7 +78,6 @@ impl Stage {
     pub fn apply(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
         let number = |s: &Snapshot| s.caption.as_ref().map(|caption| caption.number);
         if number(&snapshot) != number(&self.snapshot) {
-            // The first caption fades in where it is. Later ones move there from the last.
             self.from = number(&self.snapshot).map(|_| self.layout());
             self.moved = Some(Instant::now());
             self.card_size = None;
@@ -142,8 +137,6 @@ fn touches(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
-/// Puts a caption of `size` beside `ring`: below it, above, right, then left, the first that
-/// fits in `area` and clears the bar. Without a ring or a side that fits, it goes next to the bar.
 fn place(size: [f32; 2], ring: Option<[f32; 4]>, area: [f32; 4], bar_at_top: bool) -> [f32; 2] {
     let [ax, ay, aw, ah] = area;
     let [w, h] = size;
@@ -223,7 +216,6 @@ impl Render for Stage {
                 GlassSpec {
                     style: GlassStyle::Regular,
                     radius: px(CARD_RADIUS),
-                    // The page behind can be any color, and the words have to stay readable.
                     tint: Some(c.tint.a(0.86)),
                 },
             ))

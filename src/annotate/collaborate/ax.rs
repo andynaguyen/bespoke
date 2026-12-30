@@ -1,6 +1,4 @@
-//! Reads other apps' windows through macOS Accessibility: finds the element an agent named,
-//! follows it as the page scrolls, and names the element under a mark. Every call here is a
-//! round trip to the other app, so none of it runs on the main thread.
+//! Every call here is a round trip to the other app, so none of it runs on the main thread.
 
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -63,14 +61,11 @@ const SEARCH_TIME: Duration = Duration::from_millis(1_500);
 /// Chromium builds a page's tree after it's first asked for, so a page that shows nothing yet
 /// gets asked again.
 const RETRY_AFTER: Duration = Duration::from_millis(150);
-/// How far up a tree to look for the page and window around an element.
-const MAX_DEPTH: usize = 60;
-/// Naming what's under a mark reads fewer elements than a search, because the agent waits on it.
+const MAX_ANCESTORS: usize = 60;
 const NAMING_NODES: usize = 2_000;
 const NAMING_TIME: Duration = Duration::from_millis(400);
 const MANUAL_ACCESSIBILITY: &str = "AXManualAccessibility";
 
-/// The apps whose `AXManualAccessibility` was off until `expose` turned it on.
 static EXPOSED: Mutex<Option<HashSet<i32>>> = Mutex::new(None);
 
 #[derive(Clone)]
@@ -83,7 +78,6 @@ unsafe impl Send for Node {}
 unsafe impl Sync for Node {}
 
 impl Node {
-    /// Takes over a reference a `Create` or `Copy` function returned.
     fn owned(raw: CFTypeRef) -> Option<Self> {
         // SAFETY: a non-null result of a create-rule function, released when it's dropped.
         (!raw.is_null()).then(|| Self(unsafe { CFType::wrap_under_create_rule(raw) }))
@@ -152,7 +146,6 @@ impl Node {
         (unsafe { AXUIElementGetPid(self.raw(), &mut pid) } == OK).then_some(pid)
     }
 
-    /// Asks the app to scroll the element into view. Apps that can't ignore it.
     fn scroll_to_visible(&self) {
         let action = CFString::new("AXScrollToVisible");
         // SAFETY: a live element and string.
@@ -165,17 +158,14 @@ impl Node {
 /// of a sidebar. Native elements know where they are and have no page around them.
 struct Page {
     area: Node,
-    /// The native view the page shows in, whose own position is right.
     view: Node,
 }
 
 impl Page {
-    /// The outermost page around `node`, or `node` itself when it's one, and the frame around
-    /// the innermost page when that's another one.
     fn around(node: &Node) -> (Option<Self>, Option<Node>) {
         let mut pages = Vec::new();
         let mut at = Some(node.clone());
-        for _ in 0..MAX_DEPTH {
+        for _ in 0..MAX_ANCESTORS {
             let Some(area) = at else { break };
             at = area.element_attribute("AXParent");
             if role(&area).as_deref() == Some(WEB_AREA)
@@ -188,7 +178,6 @@ impl Page {
         (outermost, pages.into_iter().next().map(|page| page.view))
     }
 
-    /// How far to move the positions the page reports to where they show.
     fn shift(&self) -> [f64; 2] {
         match (self.area.frame(), self.view.frame()) {
             (Some(area), Some(view)) => shift(area, view),
@@ -203,7 +192,6 @@ impl Page {
 fn shift(page: Rect, view: Rect) -> [f64; 2] {
     let same_size = (page[2] - view[2]).abs() <= 2.0 && (page[3] - view[3]).abs() <= 2.0;
     let by = [view[0] - page[0], view[1] - page[1]];
-    // Rounding alone can put them a point apart.
     if same_size && by.iter().any(|by| by.abs() > 1.0) {
         by
     } else {
@@ -211,12 +199,10 @@ fn shift(page: Rect, view: Rect) -> [f64; 2] {
     }
 }
 
-/// An element to follow, with what cuts it off.
 pub struct Followed {
     node: Node,
     window: Option<Node>,
     page: Option<Page>,
-    /// The frame around the element's own page, when that page is inside another one.
     embed: Option<Node>,
 }
 
@@ -237,7 +223,6 @@ impl Followed {
         let shift = self.page.as_ref().map_or([0.0; 2], Page::shift);
         let mut shown = moved(self.node.frame().ok_or(Gone)?, shift);
         let embed = self.embed.as_ref().and_then(Node::frame);
-        // A page's own frame can be as tall as its content. The view around it is what shows.
         let view = self.page.as_ref().and_then(|page| page.view.frame());
         let window = self.window.as_ref().and_then(Node::frame);
         let around = [embed.map(|frame| moved(frame, shift)), view, window];
@@ -293,7 +278,6 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (x1 - x0 >= 4.0 && y1 - y0 >= 4.0).then_some([x0, y0, x1 - x0, y1 - y0])
 }
 
-/// One app's accessibility tree.
 struct App {
     names: CFArray<CFString>,
 }
@@ -410,9 +394,8 @@ fn search(app: &Wanted, query: &Query, until: Instant) -> Result<Search<Node>, S
     Ok(find::find(&App::new(), window, query, budget))
 }
 
-/// The window an app would type into, or its largest one when that is a small floating panel. An
-/// app can name itself instead of a window, as while the screen is locked, and a search of that
-/// would go in circles.
+/// An app can name itself instead of a window, as while the screen is locked, and a search of
+/// that would go in circles.
 fn front_window(app: &Node) -> Option<Node> {
     let named = ["AXFocusedWindow", "AXMainWindow"]
         .into_iter()
@@ -443,7 +426,6 @@ struct WindowKind {
     size: [f64; 2],
 }
 
-/// Which of an app's windows to search. The focused one comes first.
 fn main_window(windows: &[WindowKind]) -> Option<usize> {
     const SMALLEST: f64 = 100.0;
     let area = |i: &usize| windows[*i].size[0] * windows[*i].size[1];
@@ -537,8 +519,7 @@ fn set_manual_accessibility(app: &Node, on: bool) -> bool {
     error == OK
 }
 
-/// Turns `AXManualAccessibility` back off in the apps `expose` turned it on for.
-pub fn restore() {
+pub fn restore_manual_accessibility() {
     let exposed = EXPOSED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -636,7 +617,6 @@ pub fn describe_in(region: Rect) -> Option<String> {
     best
 }
 
-/// Whether `frame` is inside `region`, with some room for a loose circle.
 fn fits([x, y, w, h]: Rect, region: Rect) -> bool {
     let slack = [region[2] * 0.15, region[3] * 0.15];
     x >= region[0] - slack[0]

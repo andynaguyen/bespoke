@@ -1,6 +1,4 @@
-//! Runs Cua Driver as a child that speaks MCP over its stdin and stdout, so no other program can
-//! reach it. macOS counts a child's Accessibility and Screen Recording use as Bespoke's. The
-//! driver exits when its stdin closes, so it can't outlive Bespoke.
+//! macOS counts a child's Accessibility and Screen Recording use as Bespoke's.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -18,9 +16,10 @@ pub struct Driver {
     stdin: ChildStdin,
     lines: Lines<BufReader<ChildStdout>>,
     last_id: u64,
+    /// Whether a request is still out. One that failed or was cancelled leaves this set.
+    unanswered: bool,
 }
 
-/// What a tool returned.
 #[derive(Debug, Default)]
 pub struct Answer {
     pub content: Vec<Value>,
@@ -29,7 +28,6 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// Why the driver sent no input, like `background_unavailable`.
     pub fn refusal(&self) -> Option<&str> {
         self.structured["refusal"]["code"].as_str()
     }
@@ -48,7 +46,6 @@ fn command(binary: &Path, state: &Path) -> Command {
         .env("DO_NOT_TRACK", "1")
         .env("CUA_DRIVER_RS_TELEMETRY_ENABLED", "false")
         .env("CUA_TELEMETRY_ENABLED", "false")
-        // Bespoke pins the version. 0.88.2 never looks for a newer one, and others did.
         .env("CUA_DRIVER_RS_UPDATE_CHECK", "false")
         .env("CUA_DRIVER_EMBEDDED", "1")
         .env(
@@ -87,6 +84,7 @@ impl Driver {
             stdin,
             lines: BufReader::new(stdout).lines(),
             last_id: 0,
+            unanswered: false,
         };
         let hello = json!({
             "protocolVersion": "2025-06-18",
@@ -98,6 +96,10 @@ impl Driver {
             .send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
             .await?;
         Ok(driver)
+    }
+
+    pub fn is_broken(&self) -> bool {
+        self.unanswered
     }
 
     pub async fn call(&mut self, tool: &str, arguments: Value) -> Result<Answer> {
@@ -114,6 +116,8 @@ impl Driver {
     }
 
     async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+        anyhow::ensure!(!self.unanswered, "Cua Driver has to start again");
+        self.unanswered = true;
         self.last_id += 1;
         let id = self.last_id;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
@@ -133,9 +137,11 @@ impl Driver {
             }
             bail!("Cua Driver stopped")
         };
-        tokio::time::timeout(ANSWER, answer)
+        let answer = tokio::time::timeout(ANSWER, answer)
             .await
-            .context("Cua Driver didn't answer")?
+            .context("Cua Driver didn't answer")??;
+        self.unanswered = false;
+        Ok(answer)
     }
 
     async fn send(&mut self, message: &Value) -> Result<()> {
@@ -159,7 +165,6 @@ mod tests {
             .into()
     }
 
-    /// Runs the driver through a proxy that answers nothing, and reports whether it called out.
     async fn calls_out(telemetry: bool) -> bool {
         let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", proxy.local_addr().unwrap());
@@ -189,7 +194,6 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs BESPOKE_TEST_CUA"]
     async fn the_driver_reports_nothing() {
-        // With reporting on it does call out, so the proxy would have caught it.
         let (off, on) = tokio::join!(calls_out(false), calls_out(true));
         assert!(on, "the proxy can't see the driver's requests");
         assert!(!off, "the driver called out with reporting off");
