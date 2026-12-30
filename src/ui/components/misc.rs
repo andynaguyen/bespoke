@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, ClickEvent, Context, ElementId, FontWeight,
-    Hsla, Pixels, Rems, SharedString, WeakEntity, Window, canvas, div, percentage, prelude::*, px,
-    rems,
+    Animation, AnimationExt, AnyElement, AnyView, App, Bounds, ClickEvent, Context, ElementId,
+    FontWeight, Hsla, Pixels, Rems, SharedString, WeakEntity, Window, canvas, div, percentage,
+    prelude::*, px, rems,
 };
 
 use super::RowDirection;
@@ -122,6 +122,34 @@ pub fn reset_button(
         .child(icon("reset").size(px(20.)))
 }
 
+/// The small x that closes a dialog or removes an item.
+pub fn x_button(
+    id: impl Into<ElementId>,
+    icon_size: impl Into<gpui::Length> + Clone,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let p = palette(cx);
+    div()
+        .id(id)
+        .flex_none()
+        .p_1()
+        .rounded_lg()
+        .cursor_pointer()
+        .keyboard_focus_ring(0.5, cx)
+        .text_color(p.mid_gray)
+        .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(p.text))
+        .child(icon("x").size(icon_size))
+}
+
+/// The heading over a group of settings or a list.
+pub fn group_title(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
+    div()
+        .text_px(11.)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette(cx).mid_gray)
+        .child(text.into())
+}
+
 pub fn path_display(
     id: impl Into<ElementId>,
     path: SharedString,
@@ -206,6 +234,22 @@ pub fn width_tracker<T: 'static>(
                     let _ = entity.update(cx, |_, cx| cx.notify());
                 });
             }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// Stores the bounds of its parent in `slot`, without a re-render. Add it as a child of a
+/// `relative()` parent.
+pub fn bounds_tracker<T: 'static>(
+    entity: WeakEntity<T>,
+    slot: impl FnOnce(&mut T) -> &mut Bounds<Pixels> + 'static,
+) -> impl IntoElement {
+    canvas(
+        move |bounds, _, cx| {
+            let _ = entity.update(cx, |this, _| *slot(this) = bounds);
         },
         |_, _, _, _| {},
     )

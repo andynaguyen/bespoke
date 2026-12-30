@@ -1,5 +1,7 @@
-use gpui::{App, Entity, Focusable, FontWeight, Pixels, Window, div, prelude::*, px};
-use gpui_component::input::{Input, InputState};
+use gpui::{
+    App, Context, Entity, Focusable, FontWeight, Pixels, Subscription, Window, div, prelude::*, px,
+};
+use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::RowDirection;
 use super::Typography;
@@ -9,6 +11,18 @@ use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette};
 enum Variant {
     Default,
     Compact,
+}
+
+/// Redraws the view when the text in `input` changes.
+pub fn notify_on_change<T: 'static>(
+    input: &Entity<InputState>,
+    cx: &mut Context<T>,
+) -> Subscription {
+    cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Change) {
+            cx.notify()
+        }
+    })
 }
 
 #[derive(IntoElement)]

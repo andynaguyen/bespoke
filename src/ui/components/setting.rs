@@ -1,7 +1,8 @@
-use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px, rems};
+use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px, rems};
 
 use super::RowDirection;
 use super::Typography;
+use super::group_title;
 use crate::ui::theme::palette;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -142,13 +143,7 @@ impl RenderOnce for SettingsGroup {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .children(self.title.map(|title| {
-                div()
-                    .text_px(11.)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.mid_gray)
-                    .child(title)
-            }))
+            .children(self.title.map(|title| group_title(title, cx)))
             .child(
                 div()
                     .w_full()

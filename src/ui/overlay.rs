@@ -17,7 +17,7 @@ use crate::settings::OverlayPosition;
 use crate::settings::get_settings;
 use crate::ui::capsule::{self, ChipKind, Colors, Fold, MORPH, Tween, ease, ease_morph};
 use crate::ui::clay::keycap;
-use crate::ui::components::{icon, width_tracker};
+use crate::ui::components::{bounds_tracker, icon, width_tracker};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 use crate::ui::theme::Alpha;
@@ -887,19 +887,12 @@ impl RecordingOverlay {
     }
 
     fn card(&self, extra: Pixels, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let tracked = cx.entity().downgrade();
         capsule::surface("overlay-capsule", px(RADIUS), c)
             .w(px(self.width.value()) + extra)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = tracked.update(cx, |this, _| this.card = bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(bounds_tracker(
+                cx.entity().downgrade(),
+                |this: &mut Self| &mut this.card,
+            ))
     }
 
     fn render_compact(&mut self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {

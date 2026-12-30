@@ -10,7 +10,7 @@ use crate::annotate::coordinator::SelectionMode;
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, FontWeight, Pixels, SharedString,
     Subscription, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowKind, WindowOptions, canvas, div, prelude::*, px, size,
+    WindowKind, WindowOptions, div, prelude::*, px, size,
 };
 
 use crate::app_handle::{AppEvent, AppHandle};
@@ -18,7 +18,7 @@ use crate::i18n::t;
 use crate::settings::{OverlayPosition, get_settings};
 use crate::ui::capsule::{self, ChipKind, Colors, Fold};
 use crate::ui::clay::keycap;
-use crate::ui::components::icon;
+use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 use crate::ui::theme::{Alpha, mix};
@@ -684,7 +684,6 @@ impl Render for AnnotateCapsule {
         };
         let c = Colors::current(cx);
         let items = self.render_form(snapshot, &c, cx);
-        let tracked = cx.entity().downgrade();
         let card = capsule::surface("annotate-capsule", px(capsule::RADIUS), &c)
             .h(px(capsule::HEIGHT))
             .items_center()
@@ -692,16 +691,10 @@ impl Render for AnnotateCapsule {
             .gap(px(2.))
             .when(crate::i18n::is_rtl(), |el| el.flex_row_reverse())
             .children(items)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = tracked.update(cx, |this, _| this.card = bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(bounds_tracker(
+                cx.entity().downgrade(),
+                |this: &mut Self| &mut this.card,
+            ))
             .with_animation(
                 SharedString::from(format!("annotate-capsule-in-{}", self.shown)),
                 Animation::new(Duration::from_millis(220)),

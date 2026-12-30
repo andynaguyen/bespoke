@@ -2,12 +2,14 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Context, Corner, Entity, FontWeight, Pixels, SharedString, Subscription, Window,
-    anchored, canvas, deferred, div, point, prelude::*, px, rems,
+    anchored, deferred, div, point, prelude::*, px, rems,
 };
 use gpui_component::input::{InputEvent, InputState};
 
 use crate::i18n::t;
-use crate::ui::components::{KeyboardFocus, RowDirection, TextField, Typography, icon};
+use crate::ui::components::{
+    KeyboardFocus, RowDirection, TextField, Typography, bounds_tracker, icon,
+};
 use crate::ui::theme::{Alpha, palette, shadow_lg};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -306,20 +308,13 @@ impl LanguagePicker {
 
 impl Render for LanguagePicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let entity = cx.entity().downgrade();
         div()
             .relative()
             .child(self.render_trigger(cx))
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = entity.update(cx, |this, _| this.trigger = bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(bounds_tracker(
+                cx.entity().downgrade(),
+                |this: &mut Self| &mut this.trigger,
+            ))
             .when(self.open && !self.disabled, |el| {
                 el.child(self.render_menu(cx))
             })

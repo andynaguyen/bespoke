@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::RowDirection;
-use super::{KeyboardFocus, Typography, icon};
+use super::{Typography, x_button};
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
 use crate::ui::theme::{Alpha, palette, radius, shadow_xl};
 
@@ -223,7 +223,6 @@ impl ParentElement for Dialog {
 
 impl RenderOnce for Dialog {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = palette(cx);
         let close_button = self.on_close.clone();
         let header = div()
             .flex()
@@ -244,17 +243,8 @@ impl RenderOnce for Dialog {
                 ),
             )
             .child(
-                div()
-                    .id("dialog-close")
-                    .flex_shrink_0()
-                    .p_1()
-                    .rounded_lg()
-                    .cursor_pointer()
-                    .keyboard_focus_ring(0.5, cx)
-                    .text_color(p.mid_gray)
-                    .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(p.text))
-                    .on_click(move |_, window, cx| close_button(window, cx))
-                    .child(icon("x").size(rems(1.))),
+                x_button("dialog-close", rems(1.), cx)
+                    .on_click(move |_, window, cx| close_button(window, cx)),
             );
         let body = div()
             .id("dialog-body")

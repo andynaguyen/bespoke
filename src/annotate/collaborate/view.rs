@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
-    WindowOptions, canvas, div, prelude::*, px, size,
+    WindowOptions, div, prelude::*, px, size,
 };
 
 use self::stage::{Stage, open_stage};
@@ -24,7 +24,7 @@ use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::{t, t_count, t_with};
 use crate::settings::{OverlayPosition, get_settings};
 use crate::ui::capsule::{self, ChipKind, Colors};
-use crate::ui::components::icon;
+use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 
@@ -487,7 +487,6 @@ impl Render for Bar {
                 None => self.controls(&c),
             },
         };
-        let tracked = cx.entity().downgrade();
         div()
             .size_full()
             .flex()
@@ -505,16 +504,10 @@ impl Render for Bar {
                     .gap(px(4.))
                     .when(crate::i18n::is_rtl(), |el| el.flex_row_reverse())
                     .children(items)
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = tracked.update(cx, |this, _| this.card = bounds);
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    ),
+                    .child(bounds_tracker(
+                        cx.entity().downgrade(),
+                        |this: &mut Self| &mut this.card,
+                    )),
             )
     }
 }

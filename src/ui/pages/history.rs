@@ -16,7 +16,7 @@ use crate::managers::history::{HistoryEntry, HistoryManager, HistoryUpdatePayloa
 use crate::managers::transcription::TranscriptionManager;
 use crate::ui::audio_player::{self, PlayerState, audio_player};
 use crate::ui::components::{
-    Button, ButtonSize, ButtonVariant, KeyboardFocus, RowDirection, Typography, icon,
+    Button, ButtonSize, ButtonVariant, KeyboardFocus, RowDirection, Typography, group_title, icon,
 };
 use crate::ui::dates;
 use crate::ui::event_bus::event_bus;
@@ -662,13 +662,7 @@ impl HistoryPage {
                                     .row_dir()
                                     .items_center()
                                     .justify_between()
-                                    .child(
-                                        div()
-                                            .text_px(11.)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.mid_gray)
-                                            .child(t("settings.history.transcript")),
-                                    )
+                                    .child(group_title(t("settings.history.transcript"), cx))
                                     .child(
                                         Button::new(SharedString::from(format!("copy-raw-{id}")))
                                             .variant(ButtonVariant::Ghost)
