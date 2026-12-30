@@ -29,7 +29,7 @@ use crate::ui::whats_new::WhatsNewGate;
 
 use banners::{AccessibilityBanner, SecureInputWarning};
 pub use inspector::inspector;
-pub use sidebar::logo;
+pub use sidebar::{logo, nav_row};
 pub use toolbar::Toolbar;
 
 #[derive(Clone)]
@@ -494,13 +494,13 @@ impl MainWindow {
         });
     }
 
-    fn render_app(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_app(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let sidebar = sidebar::render(self, cx);
         let rtl = crate::i18n::is_rtl();
-        let toolbar = self.page.toolbar(window, cx);
+        let toolbar = self.page.toolbar(cx);
         let toolbar = toolbar::render(t(self.section.label_key()), toolbar, cx);
-        let inspector = self.page.inspector(window, cx);
+        let inspector = self.page.inspector(cx);
         div()
             .relative()
             .size_full()
@@ -621,7 +621,7 @@ impl Focusable for MainWindow {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let content = if let Some(preview) = self.preview {
             let view: AnyView = match preview {
@@ -684,7 +684,7 @@ impl Render for MainWindow {
                     .clone()
                     .map(|v| v.into_any_element())
                     .unwrap_or_else(|| div().into_any_element()),
-                OnboardingStep::Done => self.render_app(window, cx).into_any_element(),
+                OnboardingStep::Done => self.render_app(cx).into_any_element(),
             }
         };
 

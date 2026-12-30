@@ -360,18 +360,10 @@ impl StatsPage {
             .filter(|_| window.is_window_active());
 
         let measured = cx.entity().downgrade();
-        let row_dates: Vec<Vec<Option<NaiveDate>>> = (0..7)
-            .map(|weekday| {
-                weeks
-                    .iter()
-                    .map(|week| week[weekday].map(|(d, _)| d))
-                    .collect()
-            })
-            .collect();
         let rows: Vec<_> = (0..7)
             .map(|weekday| {
                 let measured = measured.clone();
-                let row_dates = row_dates[weekday].clone();
+                let measured_dates = dates.clone();
                 let label = if weekday % 2 == 1 {
                     weeks[0][weekday]
                         .map(|(d, _)| dates::short_weekday(d))
@@ -386,9 +378,9 @@ impl StatsPage {
                     .gap(px(GAP))
                     .on_children_prepainted(move |bounds, _, cx| {
                         let _ = measured.update(cx, |this, _| {
-                            for (date, bounds) in row_dates.iter().zip(bounds.iter().skip(1)) {
-                                if let Some(date) = date {
-                                    this.cell_bounds.insert(*date, *bounds);
+                            for (week, bounds) in measured_dates.iter().zip(bounds.iter().skip(1)) {
+                                if let Some(date) = week[weekday] {
+                                    this.cell_bounds.insert(date, *bounds);
                                 }
                             }
                         });
@@ -431,17 +423,10 @@ impl StatsPage {
                                             cx.stop_propagation();
                                             let week_step =
                                                 if rtl { -week_step } else { week_step };
-                                            let target = (week_index as isize + week_step)
-                                                .try_into()
-                                                .ok()
-                                                .and_then(|w: usize| dates.get(w))
-                                                .and_then(|week| {
-                                                    (weekday as isize + day_step)
-                                                        .try_into()
-                                                        .ok()
-                                                        .and_then(|d: usize| week.get(d).copied())
-                                                })
-                                                .flatten();
+                                            let target = week_index
+                                                .checked_add_signed(week_step)
+                                                .zip(weekday.checked_add_signed(day_step))
+                                                .and_then(|(w, d)| *dates.get(w)?.get(d)?);
                                             if let Some(target) = target {
                                                 if let Some(handle) = this.cell_focus.get(&target) {
                                                     window.focus(handle);
@@ -605,7 +590,7 @@ fn stat_card(
 }
 
 impl super::Page for StatsPage {
-    fn toolbar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Toolbar {
+    fn toolbar(&mut self, cx: &mut Context<Self>) -> Toolbar {
         let tabs_entity = cx.entity().downgrade();
         let range_entity = cx.entity().downgrade();
         Toolbar::new()
@@ -652,31 +637,19 @@ impl Render for StatsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let root = div().w_full().flex().flex_col().gap_6();
+        let status = |key: &str| {
+            div()
+                .px_4()
+                .py_3()
+                .flex()
+                .row_dir()
+                .justify_center()
+                .text_color(p.text.a(0.6))
+                .child(t(key))
+        };
         let usage = match &self.usage {
-            None => {
-                return root.child(
-                    div()
-                        .px_4()
-                        .py_3()
-                        .flex()
-                        .row_dir()
-                        .justify_center()
-                        .text_color(p.text.a(0.6))
-                        .child(t("settings.stats.loading")),
-                );
-            }
-            Some(Err(_)) => {
-                return root.child(
-                    div()
-                        .px_4()
-                        .py_3()
-                        .flex()
-                        .row_dir()
-                        .justify_center()
-                        .text_color(p.text.a(0.6))
-                        .child(t("settings.stats.loadError")),
-                );
-            }
+            None => return root.child(status("settings.stats.loading")),
+            Some(Err(_)) => return root.child(status("settings.stats.loadError")),
             Some(Ok(usage)) => usage.clone(),
         };
 

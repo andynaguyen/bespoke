@@ -10,13 +10,14 @@ use crate::managers::transcription::GpuDeviceOption;
 use crate::settings::{AppSettings, TranscribeAcceleratorSetting};
 use crate::shortcut;
 use crate::ui::components::{
-    DialogFrame, DialogMaterial, Dropdown, DropdownOption, KeyboardFocus, RowDirection,
-    SettingContainer, SettingsGroup, Typography, icon,
+    DialogFrame, DialogMaterial, Dropdown, DropdownOption, RowDirection, SettingContainer,
+    SettingsGroup, Typography, icon, x_button,
 };
 use crate::ui::event_bus::event_bus;
 use crate::ui::glass::{GlassStyle, glass};
+use crate::ui::shell::nav_row;
 use crate::ui::stores::SettingsStore;
-use crate::ui::theme::{Alpha, palette, radius, tw};
+use crate::ui::theme::{palette, radius, tw};
 
 use super::annotate::{AnnotateSettings, AnnotateSettingsPage};
 use super::dictation_settings::{DictatePage, DictationSettings};
@@ -308,16 +309,6 @@ impl SettingsDialog {
         }));
     }
 
-    fn permission_missing(&self, cx: &App) -> bool {
-        self.annotate.read(cx).permission_missing()
-    }
-
-    fn permission_groups(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        self.annotate.clone().update(cx, |annotate, cx| {
-            annotate.groups(AnnotateSettingsPage::Permissions, cx)
-        })
-    }
-
     fn acceleration_rows(&self, s: &AppSettings, cx: &App) -> Vec<AnyElement> {
         let mut transcribe = Vec::new();
         if let Some(devices) = self.gpu_devices {
@@ -441,8 +432,10 @@ impl SettingsDialog {
                 ];
                 // Annotate's permissions sit above Experimental, or first while one is missing,
                 // since that blocks every recording and Settings opens here to show it.
-                let permissions = self.permission_groups(cx);
-                if self.permission_missing(cx) {
+                let permissions = self.annotate.update(cx, |annotate, cx| {
+                    annotate.groups(AnnotateSettingsPage::Permissions, cx)
+                });
+                if self.annotate.read(cx).permission_missing() {
                     groups.splice(0..0, permissions);
                 } else {
                     groups.extend(permissions);
@@ -487,50 +480,36 @@ impl SettingsDialog {
     }
 
     fn nav_item(&self, section: SettingsSection, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(cx);
-        let active = self.section == section;
-        let warn = section == SettingsSection::System && self.permission_missing(cx);
-        div()
-            .id(SharedString::from(format!("settings-nav-{}", section.id())))
-            .flex()
-            .row_dir()
-            .items_center()
-            .gap(px(10.))
-            .h(px(36.))
-            .px(px(10.))
-            .w_full()
-            .flex_none()
-            .rounded(radius::ROW)
-            .cursor_pointer()
-            .text_px(15.)
-            .when(active, |el| {
-                el.bg(p.text.a(if p.is_dark { 0.12 } else { 0.08 }))
-                    .text_color(p.text)
-                    .font_weight(FontWeight::SEMIBOLD)
-            })
-            .when(!active, |el| {
-                el.text_color(p.text.a(0.85))
-                    .hover(|s| s.bg(p.text.a(0.06)).text_color(p.text))
-            })
-            .keyboard_focus(cx)
-            .on_click(cx.listener(move |this, _, _, cx| this.select(section, cx)))
-            .child(icon(section.icon()).size(px(18.)).flex_none())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(t(section.label_key())),
+        let warn =
+            section == SettingsSection::System && self.annotate.read(cx).permission_missing();
+        nav_row(
+            SharedString::from(format!("settings-nav-{}", section.id())),
+            icon(section.icon()),
+            self.section == section,
+            cx,
+        )
+        .flex_none()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(t(section.label_key())),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.select(section, cx)))
+        .when(warn, |el| {
+            let color = if palette(cx).is_dark {
+                tw::amber_400()
+            } else {
+                tw::amber_600()
+            };
+            el.child(
+                icon("triangle-alert")
+                    .size(px(14.))
+                    .flex_none()
+                    .text_color(color),
             )
-            .when(warn, |el| {
-                el.child(icon("triangle-alert").size(px(14.)).flex_none().text_color(
-                    if p.is_dark {
-                        tw::amber_400()
-                    } else {
-                        tw::amber_600()
-                    },
-                ))
-            })
+        })
     }
 
     fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -635,27 +614,14 @@ impl SettingsDialog {
                     ),
             )
             .child(
-                div()
-                    .id("settings-close")
-                    .flex_none()
-                    .p_1()
-                    .rounded_lg()
-                    .cursor_pointer()
-                    .keyboard_focus_ring(0.5, cx)
-                    .text_color(p.mid_gray)
-                    .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(p.text))
-                    .on_click(|_, window, cx| crate::ui::shell::close_dialog(window, cx))
-                    .child(icon("x").size(rems(1.))),
+                x_button("settings-close", rems(1.), cx)
+                    .on_click(|_, window, cx| crate::ui::shell::close_dialog(window, cx)),
             )
     }
 }
 
 impl Render for SettingsDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let experimental = self.store.read(cx).settings.experimental_enabled;
-        if self.section == SettingsSection::Experimental && !experimental {
-            self.section = SettingsSection::System;
-        }
         // Centered by a row, like the main window's padded pages, so text wraps at the width
         // its height was measured at.
         let content = div().flex().justify_center().px_6().pt_5().pb_8().child(

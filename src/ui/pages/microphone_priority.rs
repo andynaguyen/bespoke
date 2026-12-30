@@ -104,9 +104,6 @@ fn header(priority: &[String], connected: &[&str], cx: &App) -> AnyElement {
                     SettingsStore::global(cx).update(cx, SettingsStore::refresh_audio_devices)
                 })
                 .on_select(|name, _, cx| {
-                    if name.is_empty() {
-                        return;
-                    }
                     let mut list = SettingsStore::get(cx).microphone_priority.clone();
                     if !list.iter().any(|m| m == name.as_ref()) {
                         list.push(name.to_string());

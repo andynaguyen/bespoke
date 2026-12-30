@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use gpui::{
-    AnyElement, AnyView, App, Context, Div, Entity, FontWeight, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px, rems,
+    AnyElement, AnyView, App, Context, Div, Entity, FontWeight, Pixels, SharedString, Stateful,
+    Subscription, Window, div, prelude::*, px, rems,
 };
 use gpui_component::input::{InputEvent, InputState};
 
@@ -15,7 +15,8 @@ use crate::try_it::Take;
 use crate::ui::clay::keycap;
 use crate::ui::components::{
     Button, ButtonSize, ButtonVariant, Dialog, FocusVisible, KeyboardFocus, RowDirection,
-    SettingsGroup, TextArea, TextField, Typography, focus_handle_for, icon,
+    SettingsGroup, TextArea, TextField, Typography, focus_handle_for, group_title, icon,
+    notify_on_change,
 };
 use crate::ui::event_bus::event_bus;
 use crate::ui::shell::{close_dialog, open_dialog};
@@ -40,12 +41,7 @@ fn normalize_word(word: &str) -> String {
 fn trigger_key(trigger: &str) -> String {
     trigger
         .split_whitespace()
-        .map(|word| {
-            word.chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect::<String>()
-                .to_lowercase()
-        })
+        .map(build_match_key)
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
@@ -577,12 +573,19 @@ impl DictionaryPage {
                                 .child(preview),
                         ),
                 )
-                .child(remove_button(
-                    SharedString::from(format!("remove-{id}")),
+                .child(remove_control(
+                    div()
+                        .id(SharedString::from(format!("remove-{id}")))
+                        .flex_shrink_0()
+                        .rounded_lg()
+                        .p(rems(0.375))
+                        .text_color(p.text.a(0.55))
+                        .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(tw::red_500()))
+                        .child(icon("trash-2").size(rems(1.))),
                     group,
-                    t_with("settings.dictionary.remove", &[("word", &entry.phrase)]),
+                    &entry.phrase,
                     updating,
-                    move |cx| remove_entry(at, cx),
+                    at,
                     cx,
                 ))
                 .into_any_element()
@@ -634,12 +637,27 @@ impl DictionaryPage {
                             )
                         }),
                 )
-                .child(remove_badge(
-                    SharedString::from(format!("remove-{id}")),
+                .child(remove_control(
+                    div()
+                        .id(SharedString::from(format!("remove-{id}")))
+                        .absolute()
+                        .top(px(-5.))
+                        .right(px(-5.))
+                        .size(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(p.background)
+                        .border_1()
+                        .border_color(p.line)
+                        .text_color(p.mid_gray)
+                        .hover(|s| s.text_color(tw::red_500()))
+                        .child(icon("x").size(px(10.))),
                     group,
-                    t_with("settings.dictionary.remove", &[("word", &entry.phrase)]),
+                    &entry.phrase,
                     updating,
-                    move |cx| remove_entry(at, cx),
+                    at,
                     cx,
                 ))
                 .into_any_element()
@@ -651,13 +669,7 @@ impl DictionaryPage {
                 .row_dir()
                 .items_baseline()
                 .gap_2()
-                .child(
-                    div()
-                        .text_px(11.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.mid_gray)
-                        .child(t(title)),
-                )
+                .child(group_title(t(title), cx))
                 .child(
                     div()
                         .text_px(12.)
@@ -745,13 +757,7 @@ impl DictionaryPage {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(
-                div()
-                    .text_px(11.)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.mid_gray)
-                    .child(t("settings.dictionary.tryIt")),
-            )
+            .child(group_title(t("settings.dictionary.tryIt"), cx))
             .child(
                 div()
                     .p(px(12.))
@@ -970,7 +976,7 @@ impl DictionaryPage {
 }
 
 impl super::Page for DictionaryPage {
-    fn inspector(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn inspector(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         Some(crate::ui::shell::inspector(
             "dictionary-try-it",
             INSPECTOR_WIDTH,
@@ -992,74 +998,29 @@ impl Render for DictionaryPage {
     }
 }
 
-fn remove_button(
-    id: SharedString,
+/// Makes `el` remove an entry on click. It shows while the pointer is on `group` or it has
+/// keyboard focus. Round its corners first, because the focus ring follows them.
+fn remove_control(
+    el: Stateful<Div>,
     group: SharedString,
-    label: SharedString,
+    word: &str,
     disabled: bool,
-    on_click: impl Fn(&mut App) + 'static,
+    at: EntryRef,
     cx: &App,
-) -> impl IntoElement {
-    let p = palette(cx);
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .rounded_lg()
-        .p(rems(0.375))
-        .text_color(p.text.a(0.55))
-        .opacity(0.)
+) -> Stateful<Div> {
+    let label = t_with("settings.dictionary.remove", &[("word", &word)]);
+    el.opacity(0.)
         .group_hover(group, |s| s.opacity(1.))
-        .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(tw::red_500()))
         .when(disabled, |el| el.cursor_not_allowed())
         .when(!disabled, |el| {
             el.cursor_pointer()
                 .keyboard_focus_reveal(cx)
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    on_click(cx)
+                    remove_entry(at, cx)
                 })
         })
         .tooltip(move |_, cx| crate::ui::components::Tooltip::text(label.clone(), cx))
-        .child(icon("trash-2").size(rems(1.)))
-}
-
-fn remove_badge(
-    id: SharedString,
-    group: SharedString,
-    label: SharedString,
-    disabled: bool,
-    on_click: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> impl IntoElement {
-    let p = palette(cx);
-    div()
-        .id(id)
-        .absolute()
-        .top(px(-5.))
-        .right(px(-5.))
-        .size(px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(p.background)
-        .border_1()
-        .border_color(p.line)
-        .text_color(p.mid_gray)
-        .opacity(0.)
-        .group_hover(group, |s| s.opacity(1.))
-        .hover(|s| s.text_color(tw::red_500()))
-        .when(disabled, |el| el.cursor_not_allowed())
-        .when(!disabled, |el| {
-            el.cursor_pointer()
-                .keyboard_focus_reveal(cx)
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    on_click(cx)
-                })
-        })
-        .tooltip(move |_, cx| crate::ui::components::Tooltip::text(label.clone(), cx))
-        .child(icon("x").size(px(10.)))
 }
 
 fn entry_id(at: EntryRef) -> String {
@@ -1198,11 +1159,7 @@ impl EntryDialog {
                     _ => {}
                 },
             ),
-            cx.subscribe(&text, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify()
-                }
-            }),
+            notify_on_change(&text, cx),
         ];
         Self {
             editing,

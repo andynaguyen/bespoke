@@ -1,13 +1,13 @@
 use gpui::{
-    Context, Entity, FontWeight, PromptLevel, SharedString, Subscription, Window, div, prelude::*,
-    px, rems,
+    Context, Entity, PromptLevel, SharedString, Subscription, Window, div, prelude::*, px, rems,
 };
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::InputState;
 
 use crate::i18n::{t, t_with};
 use crate::managers::model::ModelInfo;
 use crate::ui::components::{
-    KeyboardFocus, RowDirection, Spinner, TextField, Tooltip, Typography, icon,
+    KeyboardFocus, RowDirection, Spinner, TextField, Tooltip, Typography, group_title, icon,
+    notify_on_change,
 };
 use crate::ui::languages::{language_name, model_capability_languages, supports_language_code};
 use crate::ui::model_card::{CardStatus, ModelCard, is_legacy};
@@ -51,11 +51,7 @@ impl ModelsPage {
         });
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
-            cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify()
-                }
-            }),
+            notify_on_change(&search, cx),
         ];
         let mut this = Self {
             store,
@@ -216,7 +212,7 @@ impl ModelsPage {
 }
 
 impl super::Page for ModelsPage {
-    fn toolbar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Toolbar {
+    fn toolbar(&mut self, cx: &mut Context<Self>) -> Toolbar {
         let p = palette(cx);
         Toolbar::new().action(
             TextField::new(&self.search)
@@ -241,7 +237,7 @@ impl Render for ModelsPage {
 
         let query = self.search.read(cx).value().trim().to_lowercase();
         let language = self.language_filter.to_string();
-        let filtered: Vec<ModelInfo> = store
+        let (mut downloaded, available): (Vec<ModelInfo>, Vec<ModelInfo>) = store
             .models
             .iter()
             .filter(|m| !(is_legacy(m) && !m.is_downloaded))
@@ -257,30 +253,17 @@ impl Render for ModelsPage {
                         .contains(&query)
             })
             .cloned()
-            .collect();
-
-        let (mut downloaded, available): (Vec<ModelInfo>, Vec<ModelInfo>) = filtered
-            .iter()
-            .cloned()
             .partition(|m| m.is_custom || m.is_downloaded || store.downloading.contains(&m.id));
         let current = store.current_model.clone();
         downloaded.sort_by_key(|m| (m.id != current, m.is_custom));
         let rescanning = store.is_rescanning;
-
-        let section_title = |text: SharedString| {
-            div()
-                .text_px(11.)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.mid_gray)
-                .child(text)
-        };
 
         let header = div()
             .flex()
             .items_center()
             .justify_between()
             .row_dir()
-            .child(section_title(t("settings.models.yourModels")))
+            .child(group_title(t("settings.models.yourModels"), cx))
             .child(
                 div()
                     .flex()
@@ -342,7 +325,7 @@ impl Render for ModelsPage {
 
         let downloaded_cards: Vec<_> = downloaded.iter().map(|m| self.card(m, false, cx)).collect();
         let available_cards: Vec<_> = available.iter().map(|m| self.card(m, true, cx)).collect();
-        let nothing = filtered.is_empty();
+        let nothing = downloaded.is_empty() && available.is_empty();
 
         root.child(
             div()
@@ -369,7 +352,7 @@ impl Render for ModelsPage {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(section_title(t("settings.models.availableModels")))
+                            .child(group_title(t("settings.models.availableModels"), cx))
                             .children(available_cards),
                     )
                 })

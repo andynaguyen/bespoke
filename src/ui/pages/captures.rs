@@ -6,25 +6,25 @@ use crate::annotate::thumbnail;
 use chrono::{Local, TimeZone};
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, Global, ObjectFit, RetainAllImageCache,
-    ScrollHandle, SharedString, Task, div, img, prelude::*, px,
+    ScrollHandle, SharedString, Task, div, img, prelude::*, px, rems,
 };
 use gpui_component::scroll::ScrollableElement;
 
 use crate::i18n::{t, t_count, t_with};
-use crate::ui::clay::keycap;
 use crate::ui::components::{
     Button, ButtonVariant, KeyboardFocus, RowDirection, SegmentedControl, Typography, icon,
 };
 use crate::ui::dates;
 use crate::ui::shell::Toolbar;
 use crate::ui::stores::{Export, ExportStore, SettingsStore};
-use crate::ui::theme::{Alpha, palette, radius};
+use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette, radius};
+
+use super::PageLayout;
 
 const INSPECTOR_WIDTH: f32 = 360.;
 const COLUMNS: usize = 3;
 
 fn empty_hint(cx: &App) -> impl IntoElement {
-    let p = palette(cx);
     let hold = SettingsStore::get(cx).annotate_shortcut_activation
         == crate::settings::ShortcutActivation::PushToTalk;
     let hint = t(if hold {
@@ -32,25 +32,7 @@ fn empty_hint(cx: &App) -> impl IntoElement {
     } else {
         "annotate.library.emptyHint"
     });
-    let line = div()
-        .flex()
-        .row_dir()
-        .items_center()
-        .gap(px(5.))
-        .text_px(13.)
-        .text_color(p.mid_gray);
-    let Some((before, after)) = hint.split_once("{{record}}") else {
-        return line.child(hint);
-    };
-    let record = super::annotate::record_shortcut_label(SettingsStore::get(cx));
-    let (before, after) = (before.trim_end(), after.trim_start());
-    line.when(!before.is_empty(), |el| {
-        el.child(SharedString::from(before.to_owned()))
-    })
-    .child(keycap(record, 20., p.clay, p.text, p.is_dark))
-    .when(!after.is_empty(), |el| {
-        el.child(SharedString::from(after.to_owned()))
-    })
+    super::annotate::record_shortcut_hint(hint, "{{record}}", 20., cx).text_px(13.)
 }
 
 #[derive(Default)]
@@ -119,6 +101,7 @@ enum Stage {
     Keyframe,
 }
 
+/// The Captures library, Annotate's sidebar page.
 pub struct Captures {
     items: Option<Vec<Item>>,
     open: Option<Item>,
@@ -199,7 +182,7 @@ impl Captures {
         let Some(items) = &self.items else {
             return;
         };
-        if let Some(item) = items.iter().find(|item| same_dir(&item.dir, &dir)).cloned() {
+        if let Some(item) = items.iter().find(|item| item.dir == dir).cloned() {
             cx.global_mut::<PendingInspect>().0 = None;
             self.retried = None;
             self.open_item(item, cx);
@@ -210,10 +193,6 @@ impl Captures {
             self.retried = Some(dir);
             self.reload(cx);
         }
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.open.is_some()
     }
 
     fn open_item(&mut self, item: Item, cx: &mut Context<Self>) {
@@ -290,7 +269,7 @@ impl Captures {
             .into_any_element()
     }
 
-    pub fn toolbar(&self, cx: &mut Context<Self>) -> Option<Toolbar> {
+    fn capture_toolbar(&self, cx: &mut Context<Self>) -> Option<Toolbar> {
         let item = self.open.as_ref()?;
         let back = cx.entity().downgrade();
         let tabs = cx.entity().downgrade();
@@ -525,8 +504,7 @@ impl Captures {
         };
         div()
             .relative()
-            .flex_1()
-            .min_w_0()
+            .size_full()
             .child(
                 div()
                     .id("capture-stage")
@@ -675,43 +653,65 @@ impl Captures {
                 .vertical_scrollbar(&self.timeline_scroll),
         )
     }
+}
 
-    pub fn inspector(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+impl super::Page for Captures {
+    fn toolbar(&mut self, cx: &mut Context<Self>) -> Toolbar {
+        if let Some(toolbar) = self.capture_toolbar(cx) {
+            return toolbar;
+        }
+        Toolbar::new()
+            // Round and icon-only, like the folder button in Dictate's History inspector.
+            .action(
+                Button::new("captures-folder")
+                    .variant(ButtonVariant::Secondary)
+                    .title(t("annotate.library.folder"))
+                    .w(CONTROL_HEIGHT)
+                    .px(px(0.))
+                    .child(icon("folder-open").size(px(13.)))
+                    .on_click(|_, _, _| crate::annotate::handoff::show_captures()),
+            )
+            .action(
+                Button::new("captures-record")
+                    .variant(ButtonVariant::Live)
+                    .gap(rems(0.375))
+                    .pe(px(13.5))
+                    .on_click(|_, _, _| {
+                        crate::annotate::coordinator::menu(
+                            crate::annotate::coordinator::MenuAction::ChooseTarget,
+                        )
+                    })
+                    .child(div().size(rems(0.5)).rounded_full().bg(gpui::white()))
+                    .child(t("annotate.library.record")),
+            )
+    }
+
+    fn inspector(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let item = self.open.clone()?;
         Some(self.render_timeline(&item, cx))
+    }
+
+    fn layout(&self, _cx: &App) -> PageLayout {
+        if self.open.is_some() {
+            PageLayout::Fill
+        } else {
+            PageLayout::Padded
+        }
     }
 }
 
 fn png_aspect(path: &Path) -> f32 {
-    use std::io::Read;
-    let mut header = [0u8; 24];
-    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header));
-    if read.is_err() || &header[1..4] != b"PNG" {
-        return 1.6;
+    match image::image_dimensions(path) {
+        Ok((width, height)) if width > 0 && height > 0 => width as f32 / height as f32,
+        _ => 1.6,
     }
-    let width = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
-    let height = u32::from_be_bytes([header[20], header[21], header[22], header[23]]);
-    if width == 0 || height == 0 {
-        return 1.6;
-    }
-    width as f32 / height as f32
-}
-
-fn same_dir(a: &Path, b: &Path) -> bool {
-    a.components().eq(b.components())
 }
 
 impl Render for Captures {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.take_pending(cx);
         if let Some(item) = self.open.clone() {
-            let rtl = crate::i18n::is_rtl();
-            return div()
-                .size_full()
-                .flex()
-                .when(rtl, |el| el.flex_row_reverse())
-                .child(self.render_stage(&item, cx))
-                .into_any_element();
+            return self.render_stage(&item, cx);
         }
         self.render_library(cx)
     }
