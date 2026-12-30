@@ -7,6 +7,7 @@
 //! - `marks.rs` turns ink into marks, with the element under each and a picture of it.
 //! - `compose.rs` joins the two into messages.
 //! - `ax.rs` and `find.rs` find the element a caption points at.
+//! - `control.rs` lets the agent click and type in the apps the user allows.
 //! - `view.rs` draws the captions and the bar.
 //!
 //! `Hub` holds the state they share. Its `revision` changes with it, which wakes the view and
@@ -14,6 +15,7 @@
 
 mod ax;
 mod compose;
+pub mod control;
 #[cfg(debug_assertions)]
 mod dev;
 mod ears;
@@ -22,7 +24,7 @@ mod marks;
 pub mod tools;
 mod view;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -86,6 +88,17 @@ struct Message {
     at: Instant,
 }
 
+/// Whether the agent may use an app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Permit {
+    Allowed,
+    Refused,
+    /// They haven't answered yet.
+    Waiting,
+    /// The walkthrough ended first.
+    Over,
+}
+
 #[derive(Default)]
 struct State {
     phase: Phase,
@@ -95,6 +108,11 @@ struct State {
     title: String,
     agent: String,
     app: Option<String>,
+    /// The apps the agent may use, by pid, and the ones it may not.
+    allowed: HashSet<i32>,
+    refused: HashSet<i32>,
+    /// The app the bar asks about, by pid and name.
+    asking: Option<(i32, String)>,
     clock: Option<Instant>,
     /// When the agent last called a tool.
     called: Option<Instant>,
@@ -124,6 +142,8 @@ pub struct Snapshot {
     pub title: String,
     pub agent: String,
     pub caption: Option<Caption>,
+    /// The app the agent wants to use, while the bar asks.
+    pub asking: Option<String>,
     pub speaking: bool,
     pub words: String,
     pub ready: bool,
@@ -173,6 +193,7 @@ impl State {
                 .captioned
                 .then(|| self.captions.last().cloned())
                 .flatten(),
+            asking: self.asking.as_ref().map(|(_, app)| app.clone()),
             speaking: self.speaking,
             words: self.words.clone(),
             ready: self.ready,
@@ -286,6 +307,7 @@ impl Hub {
         state.phase = Phase::Idle;
         state.ending = Some(ending);
         state.captioned = false;
+        state.asking = None;
         state.speaking = false;
         let ears = state.ears.take();
         drop(state);
@@ -435,6 +457,81 @@ impl Hub {
         }
     }
 
+    /// Asks on the bar whether the agent may use the app `pid`, and waits for the answer until
+    /// `until`. An app they allowed stays allowed for the walkthrough.
+    async fn permit(&self, session: u64, pid: i32, app: &str, until: Instant) -> Permit {
+        let mut revision = self.revision.subscribe();
+        let asked = self.update(session, |state| {
+            let waiting = state
+                .asking
+                .as_ref()
+                .is_some_and(|(asked, _)| *asked == pid);
+            if !waiting && !state.allowed.contains(&pid) {
+                state.refused.remove(&pid);
+                state.asking = Some((pid, app.into()));
+            }
+        });
+        if !asked {
+            return Permit::Over;
+        }
+        let _listening = self.listen();
+        loop {
+            revision.borrow_and_update();
+            {
+                let state = self.lock();
+                if state.session != session || state.phase != Phase::Live {
+                    return Permit::Over;
+                }
+                if state.allowed.contains(&pid) {
+                    return Permit::Allowed;
+                }
+                if state.refused.contains(&pid) {
+                    return Permit::Refused;
+                }
+            }
+            if Instant::now() >= until {
+                return Permit::Waiting;
+            }
+            tokio::select! {
+                _ = revision.changed() => {}
+                () = tokio::time::sleep_until(until.into()) => {}
+            }
+        }
+    }
+
+    /// Takes the user's answer to the app the bar asks about.
+    fn decide(&self, allow: bool) {
+        let mut state = self.lock();
+        let Some((pid, app)) = state.asking.take() else {
+            return;
+        };
+        log::info!("Walkthrough may use {app}: {allow}");
+        if allow {
+            state.allowed.insert(pid);
+        } else {
+            state.refused.insert(pid);
+        }
+        drop(state);
+        self.changed();
+    }
+
+    /// Returns when walkthrough `session` is over.
+    async fn done(&self, session: u64) {
+        let mut revision = self.revision.subscribe();
+        loop {
+            revision.borrow_and_update();
+            {
+                let state = self.lock();
+                if state.session != session || state.phase != Phase::Live {
+                    return;
+                }
+            }
+            if revision.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
     /// Whether the agent stopped calling long enough ago to give up on it.
     fn abandoned(&self) -> bool {
         let state = self.lock();
@@ -568,6 +665,7 @@ fn end(ending: Ending) {
         telemetry.finish_session();
     }
     std::thread::spawn(ax::restore);
+    control::stop();
 }
 
 /// Follows caption `number`'s element while the caption is up, and finds it again when the page
@@ -734,5 +832,42 @@ mod tests {
         assert_eq!(hub.answer(soon(10)).await, Phase::Invited);
         let (phase, _) = tokio::join!(hub.answer(soon(5_000)), async { hub.begin(Instant::now()) });
         assert_eq!(phase, Phase::Live);
+    }
+
+    #[tokio::test]
+    async fn an_app_needs_a_yes_each_walkthrough() {
+        let (hub, session) = live();
+        let permit = |pid| hub.permit(session, pid, "Safari", Instant::now());
+        assert_eq!(permit(7).await, Permit::Waiting);
+        assert_eq!(hub.snapshot().asking.as_deref(), Some("Safari"));
+        hub.decide(true);
+        assert_eq!(hub.snapshot().asking, None);
+        assert_eq!(permit(7).await, Permit::Allowed);
+
+        assert_eq!(permit(8).await, Permit::Waiting);
+        let later = Instant::now() + Duration::from_secs(5);
+        let (answer, ()) = tokio::join!(hub.permit(session, 8, "Notes", later), async {
+            hub.decide(false);
+        });
+        assert_eq!(answer, Permit::Refused);
+
+        hub.finish(Ending::User);
+        assert_eq!(permit(7).await, Permit::Over);
+        assert_eq!(hub.invite("Again", "Claude", None), Ok(true));
+        let next = hub.begin(Instant::now()).unwrap();
+        assert_eq!(
+            hub.permit(next, 7, "Safari", Instant::now()).await,
+            Permit::Waiting
+        );
+    }
+
+    #[tokio::test]
+    async fn pressing_end_stops_a_call() {
+        let (hub, session) = live();
+        let wait = tokio::time::timeout(Duration::from_secs(5), hub.done(session));
+        let (stopped, ()) = tokio::join!(wait, async {
+            hub.finish(Ending::User);
+        });
+        assert!(stopped.is_ok());
     }
 }

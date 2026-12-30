@@ -1013,7 +1013,10 @@
       "working": "{{agent}} is working…",
       "unread_one": "1 message waiting for {{agent}}",
       "unread_other": "{{count}} messages waiting for {{agent}}",
-      "cannotHear": "Can't hear you. Check the microphone in Settings."
+      "cannotHear": "Can't hear you. Check the microphone in Settings.",
+      "mayControl": "{{agent}} wants to see and control {{app}}",
+      "allow": "Allow",
+      "dontAllow": "Don't Allow"
     },
     "library": {
       "folder": "Captures Folder",
@@ -1079,6 +1082,14 @@
       "renew": "New Token",
       "renewed": "New token made. Copy the setup again for each machine.",
       "failed": "Couldn't make a new token"
+    },
+    "control": {
+      "title": "Control Apps",
+      "off": "Lets agents see, click and type in your apps during a walkthrough. Turning this on downloads Cua Driver, 17 MB, from GitHub. Bespoke runs it with its usage reporting off.",
+      "downloading": "Downloading Cua Driver, {{percent}}%",
+      "on": "Agents on this Mac can see, click and type in your apps during a walkthrough. Bespoke asks you about each app first, and they stop when you press End.",
+      "onLocal": "Agents on this Mac can see, click and type in your apps during a walkthrough. Bespoke asks you about each app first, and they stop when you press End. A machine that connects through the SSH line can too.",
+      "failed": "Cua Driver didn't install. Turn this off and on to try again. {{error}}"
     },
     "copied": "Copied",
     "copyFailed": "Couldn't copy"

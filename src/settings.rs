@@ -458,6 +458,8 @@ pub struct AppSettings {
     pub overlay_style: OverlayStyle,
     pub annotate_mcp_reach: McpReach,
     pub annotate_prepare_videos: bool,
+    /// Lets agents on this Mac click and type during a walkthrough, with a downloaded driver.
+    pub annotate_control_apps: bool,
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 2;
@@ -911,6 +913,7 @@ pub fn get_default_settings() -> AppSettings {
         overlay_style: default_overlay_style(),
         annotate_mcp_reach: McpReach::Off,
         annotate_prepare_videos: true,
+        annotate_control_apps: false,
     }
 }
 

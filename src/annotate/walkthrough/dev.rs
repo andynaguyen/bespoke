@@ -1,6 +1,6 @@
 //! Plays a scripted user in debug builds, so a walkthrough can run end to end without a
 //! microphone or a mouse. `BESPOKE_DEV_WALKTHROUGH=<script.json>` presses Start on every
-//! invitation and then plays each turn once its caption is up:
+//! invitation, allows every app an agent asks to use, and then plays each turn once its caption is up:
 //!
 //! ```json
 //! [{"caption": 1, "delay_ms": 800, "wav": "/tmp/why.wav",

@@ -248,7 +248,7 @@ async fn answer(wait: Duration) -> Vec<Value> {
 
 /// The answer to a call that needs a live walkthrough when there is none. Ending is the user's
 /// choice, so it isn't an error. Calling before starting is.
-fn over() -> Result<Vec<Value>> {
+pub(super) fn over() -> Result<Vec<Value>> {
     let mut state = HUB.lock();
     let Some(why) = state.ending else {
         if state.phase == Phase::Invited {
@@ -278,7 +278,7 @@ fn ending(ending: Option<Ending>) -> &'static str {
 
 /// A message for the agent: the words with a number at each mark, then what each mark is, with
 /// its picture.
-fn report(message: &Message) -> Vec<Value> {
+pub(super) fn report(message: &Message) -> Vec<Value> {
     let Message { said, during, at } = message;
     let mut line = String::from("The user");
     if at.elapsed() >= STALE {
@@ -310,11 +310,11 @@ fn report(message: &Message) -> Vec<Value> {
     content
 }
 
-fn text(text: String) -> Value {
+pub(super) fn text(text: String) -> Value {
     json!({"type": "text", "text": text})
 }
 
-fn string(arguments: &Value, key: &str) -> Option<String> {
+pub(super) fn string(arguments: &Value, key: &str) -> Option<String> {
     arguments
         .get(key)
         .and_then(Value::as_str)

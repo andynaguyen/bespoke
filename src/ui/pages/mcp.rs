@@ -3,11 +3,13 @@ use std::time::Duration;
 
 use gpui::{AnyElement, App, Context, SharedString, Task, div, prelude::*};
 
-use crate::annotate::mcp;
+use crate::annotate::{cua, mcp};
 use crate::app_handle::AppHandle;
 use crate::i18n::{t, t_with};
 use crate::settings::McpReach;
-use crate::ui::components::{ButtonVariant, SegmentedControl, SettingContainer, SettingsGroup};
+use crate::ui::components::{
+    ButtonVariant, SegmentedControl, SettingContainer, SettingsGroup, ToggleSwitchRow,
+};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::palette;
 use crate::ui::toast;
@@ -16,6 +18,7 @@ use super::annotate::icon_button;
 use super::rows;
 
 const SETTING: &str = "annotate_mcp_reach";
+const CONTROL: &str = "annotate_control_apps";
 
 const POLL: Duration = Duration::from_millis(500);
 
@@ -41,6 +44,7 @@ fn copy(text: Result<String, String>, cx: &mut App) {
 
 pub struct McpPage {
     status: mcp::Status,
+    control: cua::Status,
     tailscale: Option<Ipv4Addr>,
     _poll: Task<()>,
 }
@@ -53,9 +57,14 @@ impl McpPage {
             loop {
                 cx.background_executor().timer(POLL).await;
                 let status = mcp::status();
+                let control = cua::status();
                 let tailscale = mcp::tailscale_address();
                 let updated = this.update(cx, |this, cx| {
-                    if this.status != status || this.tailscale != tailscale {
+                    if this.status != status
+                        || this.control != control
+                        || this.tailscale != tailscale
+                    {
+                        this.control = control;
                         this.status = status;
                         this.tailscale = tailscale;
                         cx.notify();
@@ -68,6 +77,7 @@ impl McpPage {
         });
         Self {
             status: mcp::status(),
+            control: cua::status(),
             tailscale: mcp::tailscale_address(),
             _poll: poll,
         }
@@ -89,6 +99,29 @@ impl McpPage {
             ),
             (McpReach::Tailnet, None) => t_with("mcp.access.tailnetWaiting", &[("port", port)]),
         }
+    }
+
+    fn control_apps(&self, reach: McpReach, cx: &Context<Self>) -> AnyElement {
+        let enabled = SettingsStore::get(cx).annotate_control_apps;
+        let description = match (&self.control, enabled) {
+            (cua::Status::Downloading(percent), true) => {
+                t_with("mcp.control.downloading", &[("percent", percent)])
+            }
+            (cua::Status::Failed(error), true) => t_with("mcp.control.failed", &[("error", error)]),
+            (cua::Status::Ready, true) if reach == McpReach::Local => t("mcp.control.onLocal"),
+            (cua::Status::Ready, true) => t("mcp.control.on"),
+            _ => t("mcp.control.off"),
+        };
+        ToggleSwitchRow::new(CONTROL, t("mcp.control.title"), description, enabled)
+            .on_change(|enabled, _, cx| {
+                rows::set(
+                    cx,
+                    CONTROL,
+                    move |s| s.annotate_control_apps = enabled,
+                    move |app| cua::set_enabled(app, enabled),
+                );
+            })
+            .into_any_element()
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -184,7 +217,7 @@ impl McpPage {
                 ),
             ))
             .into_any_element();
-        vec![access, agents, token]
+        vec![access, agents, token, self.control_apps(reach, cx)]
     }
 }
 

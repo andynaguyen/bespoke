@@ -467,7 +467,7 @@ fn nodes(array: &CFType) -> Vec<Node> {
     array.iter().filter_map(|node| as_node(&node)).collect()
 }
 
-fn running_app(wanted: Option<&str>) -> Result<(i32, String), String> {
+pub fn running_app(wanted: Option<&str>) -> Result<(i32, String), String> {
     let apps = NSWorkspace::sharedWorkspace().runningApplications();
     let named = |pid: i32| {
         apps.iter()

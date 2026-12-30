@@ -102,7 +102,7 @@ The README's screenshots in `docs/screenshots/` use sample data instead. Bespoke
 
 ## Scripted walkthroughs
 
-`BESPOKE_DEV_WALKTHROUGH=<script.json>` plays a user in debug builds: it presses Start on each walkthrough an agent offers, then speaks WAV files and draws ink once each caption is up. `src/annotate/walkthrough/dev.rs` describes the script. `BESPOKE_DEV_MCP_PORT=<port>` moves the MCP server, so the debug build can run beside the installed app. It then needs its own `HOME`, which also keeps it off your settings.
+`BESPOKE_DEV_WALKTHROUGH=<script.json>` plays a user in debug builds: it presses Start on each walkthrough an agent offers, allows every app the agent asks to use, then speaks WAV files and draws ink once each caption is up. `src/annotate/walkthrough/dev.rs` describes the script. `BESPOKE_DEV_MCP_PORT=<port>` moves the MCP server, so the debug build can run beside the installed app. It then needs its own `HOME`, which also keeps it off your settings, and its own `XDG_RUNTIME_DIR`, or it hands its launch to the installed app and quits.
 
 ## GPUI layout notes
 

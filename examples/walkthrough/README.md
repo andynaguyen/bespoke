@@ -10,6 +10,10 @@
 
 Things to say: "Why one code per order?", "Show me the error", or "Collapse this and move it here" while you circle the field and draw an arrow.
 
+## Let the agent click
+
+Turn on Control Apps on Bespoke's MCP page, then restart Claude Code so it loads the new tools. Bespoke downloads Cua Driver, 17 MB, and runs it with its usage reporting off. The first time the agent uses an app in a walkthrough, the bar asks you to allow it. The agent holds still while you talk, click or type in that app, and pressing End stops it.
+
 ## Limits
 
 - It stays on the display where you press Start.

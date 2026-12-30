@@ -82,6 +82,10 @@ pub fn open(cx: &mut App) {
                         .display
                         .and_then(|display| open_stage(display, cx));
                 }
+                #[cfg(debug_assertions)]
+                if snapshot.asking.is_some() && super::dev::scripted() {
+                    HUB.decide(true);
+                }
                 if let Some((stage, _)) = &stage {
                     stage.update(cx, |stage, cx| stage.apply(snapshot.clone(), cx));
                 }
@@ -314,6 +318,33 @@ impl Bar {
         ]
     }
 
+    /// Asks whether the agent may use `app`. End stays, so a no to everything is one click.
+    fn question(&self, app: &str, c: &Colors) -> Vec<AnyElement> {
+        let question = t_with(
+            "annotate.walkthrough.mayControl",
+            &[("agent", &self.snapshot.agent), ("app", &app)],
+        );
+        vec![
+            capsule::status_row()
+                .child(icon("nav-bot").size(px(15.)).text_color(c.accent))
+                .child(capsule::label(question, c).max_w(px(420.)).truncate())
+                .into_any_element(),
+            capsule::divider(c).into_any_element(),
+            capsule::chip("walkthrough-refuse", ChipKind::Plain, c)
+                .on_click(|_, _, _| HUB.decide(false))
+                .child(t("annotate.walkthrough.dontAllow"))
+                .into_any_element(),
+            capsule::chip("walkthrough-allow", ChipKind::Primary, c)
+                .on_click(|_, _, _| HUB.decide(true))
+                .child(t("annotate.walkthrough.allow"))
+                .into_any_element(),
+            capsule::chip("walkthrough-end", ChipKind::Plain, c)
+                .on_click(|_, _, _| super::end(Ending::User))
+                .child(t("annotate.walkthrough.end"))
+                .into_any_element(),
+        ]
+    }
+
     fn controls(&self, c: &Colors) -> Vec<AnyElement> {
         let hears = self.snapshot.ready && !self.snapshot.muted;
         let lingering = self.words_until.is_some();
@@ -392,7 +423,10 @@ impl Render for Bar {
         let c = Colors::current(cx);
         let items = match self.snapshot.phase {
             Phase::Invited => self.invitation(&c, cx),
-            _ => self.controls(&c),
+            _ => match &self.snapshot.asking {
+                Some(app) => self.question(app, &c),
+                None => self.controls(&c),
+            },
         };
         let tracked = cx.entity().downgrade();
         div()
@@ -752,6 +786,10 @@ mod preview {
             },
             "working" => Snapshot {
                 agent_listens: false,
+                ..live
+            },
+            "asking" => Snapshot {
+                asking: Some("Safari".into()),
                 ..live
             },
             "muted" => Snapshot {
