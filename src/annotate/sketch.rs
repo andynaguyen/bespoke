@@ -929,7 +929,7 @@ pub fn freehand_outline(points: &[[f32; 2]], size: f32) -> Vec<[f32; 2]> {
     }
     let radius = |pressure: f32| size * (0.5 - 0.5 * (0.5 - pressure));
     if input.len() == 1 {
-        let r = radius(0.25);
+        let r = radius(0.25).max(0.01);
         let center = input[0];
         let mut circle: Vec<_> = (0..32)
             .map(|i| {
@@ -1003,7 +1003,7 @@ pub fn freehand_outline(points: &[[f32; 2]], size: f32) -> Vec<[f32; 2]> {
             continue;
         }
         let p = simulate(pressure, sample.distance);
-        let r = radius(p);
+        let r = radius(p).max(0.01);
         end_radius = r;
         let next = samples.get(i + 1).unwrap_or(sample).vector;
         let turn = dot(sample.vector, next);
