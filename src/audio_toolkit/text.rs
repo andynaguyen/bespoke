@@ -4,14 +4,6 @@ use natural::phonetics::soundex;
 use regex::Regex;
 use strsim::levenshtein;
 
-fn build_ngram(words: &[&str]) -> String {
-    words
-        .iter()
-        .map(|w| build_match_key(w))
-        .collect::<Vec<_>>()
-        .concat()
-}
-
 /// Letters and digits, lowercased: how the dictionary compares spellings.
 pub fn build_match_key(word: &str) -> String {
     word.chars()
@@ -22,6 +14,7 @@ pub fn build_match_key(word: &str) -> String {
 
 struct CustomWordMatchKey {
     word_index: usize,
+    letters: u64,
     key: String,
 }
 
@@ -32,6 +25,7 @@ fn build_custom_word_match_keys(word: &str, word_index: usize) -> Vec<CustomWord
     if is_supported_fuzzy_key(&primary_key) {
         keys.push(CustomWordMatchKey {
             word_index,
+            letters: letter_set(&primary_key),
             key: primary_key.clone(),
         });
     }
@@ -41,6 +35,7 @@ fn build_custom_word_match_keys(word: &str, word_index: usize) -> Vec<CustomWord
         if is_supported_fuzzy_key(&expanded_key) && expanded_key != primary_key {
             keys.push(CustomWordMatchKey {
                 word_index,
+                letters: letter_set(&expanded_key),
                 key: expanded_key,
             });
         }
@@ -57,45 +52,73 @@ fn supports_soundex(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic())
 }
 
+/// The characters in an ASCII key, one bit each. A few digits share a bit with a letter, which
+/// only makes `fewest_edits` lower.
+fn letter_set(key: &str) -> u64 {
+    key.bytes().fold(0, |set, c| set | 1 << (c % 64))
+}
+
+/// A lower bound on the edit distance between two keys. One edit adds or removes a character, or
+/// swaps one, so it settles at most one letter that only one of the keys has.
+fn fewest_edits(len_diff: usize, a: u64, b: u64) -> usize {
+    let only_a = (a & !b).count_ones();
+    let only_b = (b & !a).count_ones();
+    len_diff.max(only_a.max(only_b) as usize)
+}
+
 fn find_best_match<'a>(
     candidate: &str,
     custom_words: &'a [String],
     custom_word_match_keys: &[CustomWordMatchKey],
     threshold: f64,
 ) -> Option<(&'a String, f64)> {
-    if !is_supported_fuzzy_key(candidate) || candidate.chars().count() > 50 {
+    if !is_supported_fuzzy_key(candidate) || candidate.len() > 50 {
         return None;
     }
 
+    let letters = letter_set(candidate);
     let mut best_match: Option<&String> = None;
     let mut best_score = f64::MAX;
 
     for custom_word_key in custom_word_match_keys {
-        let candidate_len = candidate.chars().count();
-        let custom_word_len = custom_word_key.key.chars().count();
-        let len_diff = candidate_len.abs_diff(custom_word_len) as f64;
-        let max_len = candidate_len.max(custom_word_len) as f64;
+        let key = &custom_word_key.key;
+        let len_diff = candidate.len().abs_diff(key.len());
+        let max_len = candidate.len().max(key.len()) as f64;
         let max_allowed_diff = (max_len * 0.25).max(2.0);
-        if len_diff > max_allowed_diff {
+        if len_diff as f64 > max_allowed_diff {
             continue;
         }
 
-        let levenshtein_dist = levenshtein(candidate, &custom_word_key.key);
-        let levenshtein_score = levenshtein_dist as f64 / max_len;
-
-        let phonetic_match = supports_soundex(candidate)
-            && supports_soundex(&custom_word_key.key)
-            && soundex(candidate, &custom_word_key.key);
-
-        let combined_score = if phonetic_match {
-            levenshtein_score * 0.3
-        } else {
-            levenshtein_score
+        let combined_score = |levenshtein_dist: usize, phonetic_match: bool| {
+            let levenshtein_score = levenshtein_dist as f64 / max_len;
+            if phonetic_match {
+                levenshtein_score * 0.3
+            } else {
+                levenshtein_score
+            }
         };
+        let wins = |score: f64| score < threshold && score < best_score;
 
-        if combined_score < threshold && combined_score < best_score {
+        // Soundex keeps the first letter, so only keys that start alike can sound alike. Most keys
+        // lose on the best score they could have, before the slow edit distance and slower Soundex.
+        let same_start = candidate.as_bytes()[0] == key.as_bytes()[0];
+        let fewest = fewest_edits(len_diff, letters, custom_word_key.letters);
+        if !wins(combined_score(fewest, same_start)) {
+            continue;
+        }
+        let levenshtein_dist = levenshtein(candidate, key);
+        if !wins(combined_score(levenshtein_dist, same_start)) {
+            continue;
+        }
+
+        let phonetic_match = same_start
+            && supports_soundex(candidate)
+            && supports_soundex(key)
+            && soundex(candidate, key);
+        let score = combined_score(levenshtein_dist, phonetic_match);
+        if wins(score) {
             best_match = Some(&custom_words[custom_word_key.word_index]);
-            best_score = combined_score;
+            best_score = score;
         }
     }
 
@@ -187,6 +210,7 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
         .enumerate()
         .flat_map(|(index, word)| build_custom_word_match_keys(word, index))
         .collect();
+    let word_keys: Vec<String> = words.iter().map(|word| build_match_key(word)).collect();
 
     let mut result = Vec::new();
     let mut i = 0;
@@ -206,7 +230,7 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
             {
                 continue;
             }
-            let ngram = build_ngram(ngram_words);
+            let ngram = word_keys[i..i + n].concat();
 
             if let Some((replacement, score)) =
                 find_best_match(&ngram, custom_words, &custom_word_match_keys, threshold)
@@ -669,6 +693,9 @@ pub fn expand_snippets_with_fixes<'a>(
         .collect();
     (apply_splices(text, 0..text.len(), &splices), fixes)
 }
+
+#[cfg(test)]
+mod matcher_tests;
 
 #[cfg(test)]
 mod tests {
