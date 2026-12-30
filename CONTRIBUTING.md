@@ -118,7 +118,7 @@ The UI sets a 15px root size, so GPUI's rem-based helpers (`p_4`, `gap_3`, `roun
 Maintainers publish releases. Bump `version` in `Cargo.toml`, add `release-notes/<version>.md`, push, then run:
 
 ```bash
-scripts/release.sh --publish
+npm run build-release -- --publish
 ```
 
 `scripts/release.sh` builds a release with Sparkle embedded, zips `Bespoke.app` into `dist/<version>/`, signs the zip with the Sparkle key in the login keychain, and writes `appcast.xml`. `--publish` creates release `v<version>` on GitHub with both files. Installed copies read the appcast from the latest release, so this repo must stay public.

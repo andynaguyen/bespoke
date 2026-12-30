@@ -14,7 +14,7 @@ cargo clippy
 cargo fmt
 scripts/install-local.sh     # release build, signed Bespoke.app in /Applications
 scripts/install-release.sh   # replace it with the latest GitHub release (or pass a tag)
-scripts/release.sh           # the zip you share, with Sparkle, in dist/<version>/
+npm run build-release        # the zip you share, with Sparkle, in dist/<version>/ (scripts/release.sh)
 ```
 
 If cmake fails on an old policy version, prefix the command with `CMAKE_POLICY_VERSION_MINIMUM=3.5`.
@@ -127,7 +127,7 @@ Bespoke supports macOS only, and a build for another OS fails at compile time.
 
 ## Data location
 
-Settings, history and recordings live in `~/Library/Application Support/com.andynguyen.bespoke`. Catalog models download to the Hugging Face cache, `~/.cache/huggingface/hub`, and `models/` in the data folder holds custom models, older downloads and downloads from the mirror. Annotate keeps its captures, `config.json` and the Agent Access token (`mcp-token`) in its `annotate/` folder and logs to `annotate.log`. Logs go to `~/Library/Logs/com.andynguyen.bespoke`. On first launch, Bespoke moves data from the old `com.pais.handy` folders. When `settings_store.json` can't be read in full, the first write moves it to `settings_store.damaged-<n>.json`, which still holds the API keys.
+Settings, history and recordings live in `~/Library/Application Support/com.andynguyen.bespoke`. Catalog models download to the Hugging Face cache, `~/.cache/huggingface/hub`, and `models/` in the data folder holds custom models, older downloads and downloads from the mirror. Annotate keeps its captures, `config.json` and the Agent Access token (`mcp-token`) in its `annotate/` folder and logs to `annotate.log`. Logs go to `~/Library/Logs/com.andynguyen.bespoke`. On first launch, Bespoke moves data from the old `com.pais.handy` folders. When `settings_store.json` can't be read in full, the first write keeps a copy as `settings_store.damaged-<n>.json`, which still holds the API keys.
 
 ## Commits
 
