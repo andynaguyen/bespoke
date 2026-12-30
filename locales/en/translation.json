@@ -1094,11 +1094,28 @@
       "onLocal": "Agents on this Mac can see, click and type in your apps during a walkthrough. Bespoke asks first, unless you always allow the app, and they stop when you press End. A machine that connects through the SSH line can too.",
       "failed": "Cua Driver didn't install. Turn this off and on to try again. {{error}}"
     },
-    "always": {
-      "title": "Always Allowed",
-      "description": "Once you press Start, agents on this Mac can see, click and type in these apps without asking.",
-      "descriptionLocal": "Once you press Start, agents on this Mac can see, click and type in these apps without asking. A machine that connects through the SSH line can too.",
-      "remove": "Remove"
+    "apps": {
+      "title": "Allowed Apps",
+      "description": "Which apps agents can see, click and type in during a walkthrough. Drag an app, or click it. Apps with a lock can't be always allowed.",
+      "descriptionLocal": "Which apps agents can see, click and type in during a walkthrough. Drag an app, or click it. Apps with a lock can't be always allowed. These rules also cover a machine that connects through the SSH line.",
+      "default": "Every other app",
+      "columns": {
+        "ask": {
+          "name": "Ask first",
+          "description": "The bar asks once per walkthrough."
+        },
+        "always": {
+          "name": "Always allow",
+          "description": "No question. The Start bar still lists them."
+        },
+        "never": {
+          "name": "Never allow",
+          "description": "Agents are told no. You never see a question."
+        }
+      },
+      "refused": "Can't be always allowed",
+      "remove": "Remove",
+      "noneLeft": "Every app here is on the board."
     },
     "copied": "Copied",
     "copyFailed": "Couldn't copy"

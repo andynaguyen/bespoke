@@ -221,11 +221,22 @@ pub enum TourProgress {
     Done,
 }
 
-/// An app, by its bundle ID. The name is for showing.
+/// What a walkthrough's agent may do with an app.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AppAccess {
+    /// The bar asks once per walkthrough, as it does for an app without a rule.
+    Ask,
+    Always,
+    Never,
+}
+
+/// The access an app has. `id` is its bundle ID, and the name is for showing.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct AllowedApp {
+pub struct AppRule {
     pub id: String,
     pub name: String,
+    pub access: AppAccess,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -467,8 +478,8 @@ pub struct AppSettings {
     pub annotate_prepare_videos: bool,
     /// Lets agents on this Mac click and type during a walkthrough, with a downloaded driver.
     pub annotate_control_apps: bool,
-    /// The apps a walkthrough's agent may use without asking.
-    pub annotate_always_allowed_apps: Vec<AllowedApp>,
+    /// What a walkthrough's agent may do with each app. `walkthrough::control::rules` reads it.
+    pub annotate_app_rules: Vec<AppRule>,
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 2;
@@ -923,7 +934,7 @@ pub fn get_default_settings() -> AppSettings {
         annotate_mcp_reach: McpReach::Off,
         annotate_prepare_videos: true,
         annotate_control_apps: false,
-        annotate_always_allowed_apps: Vec::new(),
+        annotate_app_rules: Vec::new(),
     }
 }
 
@@ -1141,6 +1152,24 @@ fn apply_settings_migrations(
             == Some(true)
     {
         settings.annotate_mcp_reach = McpReach::Local;
+        updated = true;
+    }
+
+    if settings_value.get("annotate_app_rules").is_none()
+        && let Some(apps) = settings_value
+            .get("annotate_always_allowed_apps")
+            .and_then(|v| v.as_array())
+    {
+        settings.annotate_app_rules = apps
+            .iter()
+            .filter_map(|app| {
+                Some(AppRule {
+                    id: app["id"].as_str()?.to_string(),
+                    name: app["name"].as_str()?.to_string(),
+                    access: AppAccess::Always,
+                })
+            })
+            .collect();
         updated = true;
     }
 
@@ -1571,6 +1600,34 @@ mod tests {
         let raw = serde_json::json!({ "annotate_mcp_enabled": false });
         apply_settings_migrations(&mut settings, &raw);
         assert_eq!(settings.annotate_mcp_reach, McpReach::Off);
+    }
+
+    #[test]
+    fn always_allowed_apps_migrate_to_rules() {
+        let mut raw = serde_json::json!({
+            "annotate_always_allowed_apps":
+                [{"id": "com.tinyspeck.slackmacgap", "name": "Slack"}],
+        });
+        let slack = AppRule {
+            id: "com.tinyspeck.slackmacgap".into(),
+            name: "Slack".into(),
+            access: AppAccess::Always,
+        };
+        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert!(apply_settings_migrations(&mut settings, &raw));
+        assert_eq!(settings.annotate_app_rules, std::slice::from_ref(&slack));
+
+        // Another field that can't be read doesn't lose it.
+        raw["sound_theme"] = "theremin".into();
+        let mut settings = salvage_settings(&raw);
+        apply_settings_migrations(&mut settings, &raw);
+        assert_eq!(settings.annotate_app_rules, [slack]);
+
+        // Once the rules are stored, the old list is ignored.
+        raw["annotate_app_rules"] = serde_json::json!([]);
+        let mut settings = salvage_settings(&raw);
+        apply_settings_migrations(&mut settings, &raw);
+        assert_eq!(settings.annotate_app_rules, []);
     }
 
     #[test]

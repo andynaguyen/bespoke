@@ -1,9 +1,8 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use gpui::{AnyElement, App, Context, SharedString, Task, div, prelude::*};
+use gpui::{AnyElement, App, Context, Entity, SharedString, Task, Window, div, prelude::*};
 
-use crate::annotate::walkthrough::control;
 use crate::annotate::{cua, mcp};
 use crate::app_handle::AppHandle;
 use crate::i18n::{t, t_with};
@@ -15,12 +14,12 @@ use crate::ui::stores::SettingsStore;
 use crate::ui::theme::palette;
 use crate::ui::toast;
 
+use super::access_board::AccessBoard;
 use super::annotate::icon_button;
 use super::rows;
 
 const SETTING: &str = "annotate_mcp_reach";
 const CONTROL: &str = "annotate_control_apps";
-const ALWAYS: &str = "annotate_always_allowed_apps";
 
 const POLL: Duration = Duration::from_millis(500);
 
@@ -48,6 +47,8 @@ pub struct McpPage {
     status: mcp::Status,
     control: cua::Status,
     tailscale: Option<Ipv4Addr>,
+    /// The Allowed Apps board, while agents can use apps.
+    apps: Option<Entity<AccessBoard>>,
     _poll: Task<()>,
 }
 
@@ -81,6 +82,7 @@ impl McpPage {
             status: mcp::status(),
             control: cua::status(),
             tailscale: mcp::tailscale_address(),
+            apps: None,
             _poll: poll,
         }
     }
@@ -124,51 +126,6 @@ impl McpPage {
                 );
             })
             .into_any_element()
-    }
-
-    /// The apps agents may use without asking, each with a way to take that back.
-    fn always_allowed(&self, reach: McpReach, cx: &Context<Self>) -> Vec<AnyElement> {
-        let settings = SettingsStore::get(cx);
-        let apps = settings.annotate_always_allowed_apps.clone();
-        if !settings.annotate_control_apps || reach == McpReach::Off || apps.is_empty() {
-            return Vec::new();
-        }
-        let p = palette(cx);
-        let description = match reach {
-            McpReach::Local => t("mcp.always.descriptionLocal"),
-            _ => t("mcp.always.description"),
-        };
-        let about = SettingContainer::new(t("mcp.always.title")).description(description);
-        let mut rows = vec![about.into_any_element()];
-        rows.extend(apps.into_iter().map(|app| {
-            let id = app.id;
-            SettingContainer::new(app.name)
-                .child(
-                    div().text_color(p.text).child(
-                        icon_button(
-                            SharedString::from(format!("mcp-remove-{id}")),
-                            "trash-2",
-                            t("mcp.always.remove"),
-                        )
-                        .on_click(move |_, _, cx| {
-                            let (shown, stored) = (id.clone(), id.clone());
-                            rows::set(
-                                cx,
-                                ALWAYS,
-                                move |s| {
-                                    s.annotate_always_allowed_apps.retain(|app| app.id != shown);
-                                },
-                                move |app| {
-                                    control::remove(&app, &stored);
-                                    Ok(())
-                                },
-                            );
-                        }),
-                    ),
-                )
-                .into_any_element()
-        }));
-        rows
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -271,17 +228,19 @@ impl McpPage {
 impl super::Page for McpPage {}
 
 impl Render for McpPage {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let reach = SettingsStore::get(cx).annotate_mcp_reach;
-        let always = self.always_allowed(reach, cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = SettingsStore::get(cx);
+        if !settings.annotate_control_apps || settings.annotate_mcp_reach == McpReach::Off {
+            self.apps = None;
+        } else if self.apps.is_none() {
+            self.apps = Some(cx.new(|cx| AccessBoard::new(window, cx)));
+        }
         div()
             .w_full()
             .flex()
             .flex_col()
             .gap_5()
             .child(SettingsGroup::new().children(self.rows(cx)))
-            .when(!always.is_empty(), |page| {
-                page.child(SettingsGroup::new().children(always))
-            })
+            .children(self.apps.clone())
     }
 }

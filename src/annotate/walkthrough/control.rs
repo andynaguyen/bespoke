@@ -2,9 +2,10 @@
 //! (`annotate/cua.rs`). The driver runs only while the walkthrough does, and these limits hold
 //! for every call:
 //!
-//! - The user allows each app on the bar first. Always Allow saves one, and the invitation then
-//!   lists it, so pressing Start agrees to it. Bespoke itself is never one, or an agent could
-//!   press Allow.
+//! - The user allows each app on the bar first, unless Allowed Apps on the MCP page has a rule for
+//!   it (`rules`). The invitation lists the apps they always allow, so pressing Start agrees to
+//!   those. One they never allow is refused without a question. Bespoke itself is always refused,
+//!   or an agent could press Allow.
 //! - Input waits for the user. Something they said or drew goes to the agent before it acts, and
 //!   it can't act again until it answers. It can't act in an app they're clicking or typing in.
 //! - Input goes only to a window that still shows what the agent last read there.
@@ -24,7 +25,7 @@ use super::tools::{over, report, string, text};
 use super::{Decision, HUB, Interruption, Permit, Phase, Wanted, ax};
 use crate::annotate::cua::{self, driver::Answer, driver::Driver};
 use crate::app_handle::{APP_IDENTIFIER, AppHandle};
-use crate::settings::{self, AllowedApp, get_settings};
+use crate::settings::{self, AppAccess, AppRule, AppSettings, get_settings};
 
 /// MCP clients give up on a call after about a minute.
 const LONGEST: Duration = Duration::from_secs(50);
@@ -265,6 +266,7 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
         id: bundle_id(pid),
     };
     ensure!(!is_bespoke(&wanted), "Bespoke can't be controlled.");
+    ensure!(!is_blocked(&wanted), blocked(&app));
     match HUB.permit(session, &wanted, Instant::now() + LONGEST).await {
         Permit::Allowed => {}
         Permit::Refused => bail!(
@@ -306,6 +308,8 @@ async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
              read_app again, because it may have changed."
         );
     }
+    // They can block it while the agent waits for an answer or for quiet.
+    ensure!(!is_blocked(&wanted), blocked(&app));
     HUB.using(session, &app);
     let outcome = tokio::select! {
         outcome = it.send(tool, pid, &app, passed) => Some(outcome),
@@ -346,6 +350,23 @@ fn is_bespoke(app: &Wanted) -> bool {
     app.pid == std::process::id() as i32 || app.id.as_deref() == Some(APP_IDENTIFIER)
 }
 
+fn is_blocked(wanted: &Wanted) -> bool {
+    AppHandle::try_global().is_some_and(|app| never(&rules(&get_settings(app)), wanted))
+}
+
+fn never(rules: &[AppRule], wanted: &Wanted) -> bool {
+    rules
+        .iter()
+        .any(|rule| rule.access == AppAccess::Never && Some(&rule.id) == wanted.id.as_ref())
+}
+
+fn blocked(app: &str) -> String {
+    format!(
+        "They never let agents use {app}. Don't ask them to change that. Ask them to do this step, \
+         or go on without it."
+    )
+}
+
 /// The starts of bundle IDs the bar asks about every time: System Settings, password managers,
 /// and terminals and script editors, which can run anything.
 const ASK_EVERY_TIME: [&str; 22] = [
@@ -380,13 +401,45 @@ pub fn can_save(id: &str) -> bool {
 }
 
 /// The saved apps an agent on this Mac may use without asking, while Control Apps works.
-pub fn always_allowed() -> Vec<AllowedApp> {
+pub fn always_allowed() -> Vec<AppRule> {
     let Some(app) = AppHandle::try_global().filter(|_| cua::ready().is_some()) else {
         return Vec::new();
     };
-    let mut saved = get_settings(app).annotate_always_allowed_apps;
-    saved.retain(|app| can_save(&app.id));
+    let mut saved = rules(&get_settings(app));
+    saved.retain(|rule| rule.access == AppAccess::Always);
     saved
+}
+
+/// The rules that count. Bespoke never has one, and an app that can't be always allowed asks,
+/// whatever the settings file says.
+pub fn rules(settings: &AppSettings) -> Vec<AppRule> {
+    let mut rules = settings.annotate_app_rules.clone();
+    rules.retain(|rule| rule.id != APP_IDENTIFIER);
+    for rule in &mut rules {
+        if rule.access == AppAccess::Always && !can_save(&rule.id) {
+            rule.access = AppAccess::Ask;
+        }
+    }
+    rules
+}
+
+/// Puts `rule` in `rules`, in place of the one its app had, by name.
+pub fn put(rules: &mut Vec<AppRule>, rule: AppRule) {
+    rules.retain(|other| other.id != rule.id);
+    rules.push(rule);
+    rules.sort_by_key(|rule| rule.name.to_lowercase());
+}
+
+/// Saves `rule`. A live walkthrough follows it, except that an app the user now always allows
+/// skips the question only from the next one, whose invitation lists it.
+pub fn set_rule(app: &AppHandle, rule: AppRule) {
+    let (id, access) = (rule.id.clone(), rule.access);
+    settings::update(app, |settings| put(&mut settings.annotate_app_rules, rule));
+    match access {
+        AppAccess::Ask => HUB.revoke(&id),
+        AppAccess::Always => {}
+        AppAccess::Never => HUB.block(&id),
+    }
 }
 
 /// Takes the user's answer on the bar, and saves the app when they always allow it.
@@ -394,26 +447,16 @@ pub fn decide(decision: Decision) {
     let (Some(saved), Some(app)) = (HUB.decide(decision), AppHandle::try_global()) else {
         return;
     };
-    settings::update(app, |settings| {
-        let apps = &mut settings.annotate_always_allowed_apps;
-        apps.retain(|app| app.id != saved.id);
-        apps.push(saved);
-        apps.sort_by_key(|app| app.name.to_lowercase());
-    });
-    if let Err(error) = app.emit(
-        "settings-changed",
-        json!({"setting": "annotate_always_allowed_apps"}),
-    ) {
+    set_rule(app, saved);
+    if let Err(error) = app.emit("settings-changed", json!({"setting": "annotate_app_rules"})) {
         log::warn!("Couldn't announce an allowed app: {error}");
     }
 }
 
-/// Stops always allowing the app `id`, in a live walkthrough too.
+/// Drops the app's rule, so the bar asks about it again, in a live walkthrough too.
 pub fn remove(app: &AppHandle, id: &str) {
     settings::update(app, |settings| {
-        settings
-            .annotate_always_allowed_apps
-            .retain(|app| app.id != id);
+        settings.annotate_app_rules.retain(|rule| rule.id != id);
     });
     HUB.revoke(id);
 }
@@ -675,6 +718,66 @@ mod tests {
         }
         assert!(can_save("com.apple.Safari"));
         assert!(can_save("com.tinyspeck.slackmacgap"));
+    }
+
+    fn rule(id: &str, name: &str, access: AppAccess) -> AppRule {
+        AppRule {
+            id: id.into(),
+            name: name.into(),
+            access,
+        }
+    }
+
+    #[test]
+    fn an_app_has_one_rule() {
+        let mut rules = vec![rule("com.apple.Safari", "Safari", AppAccess::Always)];
+        put(&mut rules, rule("com.apple.Notes", "Notes", AppAccess::Ask));
+        put(
+            &mut rules,
+            rule("com.apple.Safari", "Safari", AppAccess::Never),
+        );
+        let expected = [
+            rule("com.apple.Notes", "Notes", AppAccess::Ask),
+            rule("com.apple.Safari", "Safari", AppAccess::Never),
+        ];
+        assert_eq!(rules, expected);
+    }
+
+    #[test]
+    fn the_settings_file_cannot_open_a_sensitive_app() {
+        let mut settings = settings::get_default_settings();
+        settings.annotate_app_rules = vec![
+            rule(APP_IDENTIFIER, "Bespoke", AppAccess::Always),
+            rule("com.apple.Terminal", "Terminal", AppAccess::Always),
+            rule("com.1password.1password", "1Password", AppAccess::Never),
+        ];
+        let expected = [
+            rule("com.apple.Terminal", "Terminal", AppAccess::Ask),
+            rule("com.1password.1password", "1Password", AppAccess::Never),
+        ];
+        assert_eq!(rules(&settings), expected);
+    }
+
+    #[test]
+    fn only_a_never_rule_blocks_an_app() {
+        let rules = [
+            rule("com.apple.MobileSMS", "Messages", AppAccess::Never),
+            rule("com.apple.Safari", "Safari", AppAccess::Always),
+            rule("com.apple.Notes", "Notes", AppAccess::Ask),
+        ];
+        let blocked = |id: Option<&str>| {
+            let wanted = Wanted {
+                pid: 1,
+                name: "App".into(),
+                id: id.map(Into::into),
+            };
+            never(&rules, &wanted)
+        };
+        assert!(blocked(Some("com.apple.MobileSMS")));
+        assert!(!blocked(Some("com.apple.Safari")));
+        assert!(!blocked(Some("com.apple.Notes")));
+        assert!(!blocked(Some("com.apple.mail")));
+        assert!(!blocked(None));
     }
 
     #[test]

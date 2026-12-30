@@ -447,9 +447,17 @@ fn permissions() -> Vec<String> {
 
 /// The settings behind most reports. Never the post-processing API keys.
 fn settings(app: &AppHandle) -> Vec<String> {
+    use crate::settings::AppAccess;
     use std::sync::Arc;
 
     let s = crate::settings::get_settings(app);
+    let app_rules = crate::annotate::walkthrough::control::rules(&s);
+    let apps_with = |access| {
+        app_rules
+            .iter()
+            .filter(|rule| rule.access == access)
+            .count()
+    };
     let downloaded = app
         .try_state::<Arc<crate::managers::model::ModelManager>>()
         .and_then(|models| {
@@ -512,10 +520,12 @@ fn settings(app: &AppHandle) -> Vec<String> {
         ),
         format!("Agent Access (MCP): {:?}", s.annotate_mcp_reach),
         format!(
-            "Control Apps: {}, {:?}, {} apps always allowed",
+            "Control Apps: {}, {:?}, apps always allowed: {}, never: {}, ask first: {}",
             if s.annotate_control_apps { "on" } else { "off" },
             crate::annotate::cua::status(),
-            s.annotate_always_allowed_apps.len()
+            apps_with(AppAccess::Always),
+            apps_with(AppAccess::Never),
+            apps_with(AppAccess::Ask)
         ),
         format!(
             "Annotate prepares videos while recording: {}",

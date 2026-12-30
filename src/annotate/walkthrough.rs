@@ -37,7 +37,7 @@ use crate::annotate::capture;
 use crate::annotate::model::{CaptureMode, TargetInfo};
 use crate::annotate::screens::Rect;
 use crate::app_handle::AppHandle;
-use crate::settings::AllowedApp;
+use crate::settings::{AppAccess, AppRule};
 
 #[cfg(debug_assertions)]
 pub use self::view::{dev_preview, window_handle};
@@ -144,7 +144,7 @@ struct State {
     agent: String,
     app: Option<String>,
     /// The apps the user always allows, as the bar listed them when they pressed Start.
-    always: Vec<AllowedApp>,
+    always: Vec<AppRule>,
     /// The apps they allowed in this walkthrough, by pid, with their bundle IDs.
     allowed: HashMap<i32, Option<String>>,
     refused: HashSet<i32>,
@@ -322,7 +322,7 @@ impl Hub {
         title: &str,
         agent: &str,
         app: Option<String>,
-        always: Vec<AllowedApp>,
+        always: Vec<AppRule>,
     ) -> Result<bool, String> {
         let mut state = self.lock();
         if state.phase != Phase::Idle {
@@ -585,7 +585,7 @@ impl Hub {
 
     /// Takes the user's answer to the app the bar asks about. Returns the app to save, when they
     /// always allow it.
-    fn decide(&self, decision: Decision) -> Option<AllowedApp> {
+    fn decide(&self, decision: Decision) -> Option<AppRule> {
         let mut state = self.lock();
         let Wanted { pid, name, id } = state.asking.take()?;
         log::info!("Walkthrough may use {name}: {decision:?}");
@@ -597,7 +597,11 @@ impl Hub {
         drop(state);
         self.changed();
         let id = id.filter(|id| decision == Decision::AlwaysAllow && control::can_save(id))?;
-        Some(AllowedApp { id, name })
+        Some(AppRule {
+            id,
+            name,
+            access: AppAccess::Always,
+        })
     }
 
     /// Asks again before the agent uses the app `id`, in a live walkthrough too.
@@ -607,6 +611,17 @@ impl Hub {
         state
             .allowed
             .retain(|_, allowed| allowed.as_deref() != Some(id));
+        drop(state);
+        self.changed();
+    }
+
+    /// Takes back every permission for the app `id`, and answers no when the bar asks about it.
+    fn block(&self, id: &str) {
+        self.revoke(id);
+        let mut state = self.lock();
+        if let Some(asked) = state.asking.take_if(|app| app.id.as_deref() == Some(id)) {
+            state.refused.insert(asked.pid);
+        }
         drop(state);
         self.changed();
     }
@@ -990,9 +1005,10 @@ mod tests {
     #[tokio::test]
     async fn a_saved_app_skips_the_question_until_it_is_removed() {
         let hub = Hub::new();
-        let saved = AllowedApp {
+        let saved = AppRule {
             id: "com.apple.Safari".into(),
             name: "Safari".into(),
+            access: AppAccess::Always,
         };
         let invited = hub.invite("Discounts", "Claude", None, vec![saved]);
         assert_eq!(invited, Ok(true));
@@ -1004,6 +1020,7 @@ mod tests {
         assert_eq!(permit(&notes).await, Permit::Waiting);
         let to_save = hub.decide(Decision::AlwaysAllow).unwrap();
         assert_eq!(to_save.id, "com.apple.Notes");
+        assert_eq!(to_save.access, AppAccess::Always);
 
         // Removing one app leaves the other alone.
         hub.revoke("com.apple.Safari");
@@ -1011,6 +1028,25 @@ mod tests {
         assert_eq!(permit(&notes).await, Permit::Allowed);
         hub.revoke("com.apple.Notes");
         assert_eq!(permit(&notes).await, Permit::Waiting);
+    }
+
+    #[tokio::test]
+    async fn blocking_an_app_answers_its_question_and_takes_back_a_yes() {
+        let (hub, session) = live();
+        let (safari, notes) = (wanted(7, "com.apple.Safari"), wanted(8, "com.apple.Notes"));
+        let now = Instant::now;
+        assert_eq!(hub.permit(session, &notes, now()).await, Permit::Waiting);
+        hub.decide(Decision::Allow);
+
+        let later = now() + Duration::from_secs(5);
+        let (answer, ()) = tokio::join!(hub.permit(session, &safari, later), async {
+            hub.block("com.apple.Notes");
+            assert_eq!(hub.snapshot().asking.unwrap().app, "App 7");
+            hub.block("com.apple.Safari");
+        });
+        assert_eq!(answer, Permit::Refused);
+        assert_eq!(hub.snapshot().asking, None);
+        assert!(!hub.lock().may_use(&notes));
     }
 
     #[tokio::test]
