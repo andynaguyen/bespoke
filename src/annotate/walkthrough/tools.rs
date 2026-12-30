@@ -60,7 +60,7 @@ pub fn list() -> Vec<Value> {
                             "role": {"type": "string", "description": "Narrows `text`, like `button`, `link`, `text field` or `heading`."},
                             "rect": {
                                 "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
-                                "description": "Where it is, as [x, y, width, height] in screen points from the top left of the main display. For when the element can't be found. In a page: x = screenX + rect.left, y = screenY + outerHeight - innerHeight + rect.top."
+                                "description": "Where it is, as [x, y, width, height] in screen points from the top left of the main display. For when the element can't be found. In a page: x = screenX + rect.left, y = screenY + outerHeight - innerHeight + rect.top. Add the width of a browser sidebar to x."
                             }
                         }
                     },

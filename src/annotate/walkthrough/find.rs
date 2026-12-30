@@ -131,6 +131,33 @@ pub fn find<T: Tree>(tree: &T, root: T::Node, query: &Query, budget: Budget) -> 
     search
 }
 
+/// The innermost element at `point`, starting from `root`. Of siblings that overlap, the last
+/// one is on top.
+pub fn deepest<T: Tree>(tree: &T, root: T::Node, point: [f64; 2], budget: Budget) -> T::Node {
+    let holds =
+        |[x, y, w, h]: Rect| (x..x + w).contains(&point[0]) && (y..y + h).contains(&point[1]);
+    let mut read = 1;
+    let mut children = tree.read(&root).map_or_else(Vec::new, |(_, below)| below);
+    let mut at = root;
+    while let Some(child) = children.pop() {
+        if read >= budget.nodes || Instant::now() >= budget.until {
+            break;
+        }
+        read += 1;
+        if let Some((element, below)) = tree.read(&child)
+            && element.frame.is_some_and(holds)
+        {
+            at = child;
+            children = below;
+        }
+    }
+    at
+}
+
+pub fn moved([x, y, w, h]: Rect, [dx, dy]: [f64; 2]) -> Rect {
+    [x + dx, y + dy, w, h]
+}
+
 fn rank(element: &Element, want: &str) -> Option<u8> {
     if want.is_empty() {
         return None;
@@ -285,6 +312,20 @@ mod tests {
     fn a_small_budget_is_reported() {
         let search = search(text("discount code"), 2);
         assert!(search.best.is_none() && search.cut_short && !search.saw_page);
+    }
+
+    #[test]
+    fn a_point_names_the_innermost_element_on_top() {
+        let budget = Budget {
+            nodes: 100,
+            until: Instant::now() + Duration::from_secs(5),
+        };
+        let at = |x: f64, y: f64| deepest(&checkout(), 2, [x, y], budget);
+        assert_eq!(at(30.0, 5.0), 6);
+        assert_eq!(at(50.0, 5.0), 5);
+        assert_eq!(at(150.0, 5.0), 4);
+        assert_eq!(at(500.0, 5.0), 2);
+        assert_eq!(at(30.0, 50.0), 2);
     }
 
     #[test]
