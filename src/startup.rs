@@ -158,5 +158,5 @@ fn initialize_core_logic(app_handle: &AppHandle) {
         });
     }
 
-    autostart::apply_autostart(settings.autostart_enabled);
+    autostart::apply_autostart_at_launch(app_handle.clone());
 }

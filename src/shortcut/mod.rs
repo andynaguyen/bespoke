@@ -813,7 +813,7 @@ pub fn change_start_hidden_setting(app: AppHandle, enabled: bool) -> Result<(), 
 pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     settings::update(&app, |settings| settings.autostart_enabled = enabled);
 
-    crate::autostart::apply_autostart(enabled);
+    crate::autostart::apply_autostart(&app);
 
     let _ = app.emit(
         "settings-changed",
