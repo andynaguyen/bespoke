@@ -379,7 +379,6 @@ impl std::ops::DerefMut for SecretMap {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct AppSettings {
-    pub settings_schema_version: u32,
     pub bindings: HashMap<String, ShortcutBinding>,
     pub shortcut_activation: ShortcutActivation,
     pub annotate_shortcut_activation: ShortcutActivation,
@@ -457,8 +456,6 @@ pub struct AppSettings {
     pub annotate_control_apps: bool,
     pub annotate_app_rules: Vec<AppRule>,
 }
-
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 2;
 
 fn default_app_styles() -> Vec<AppStyleRule> {
     [
@@ -551,32 +548,6 @@ fn default_post_process_providers() -> Vec<PostProcessProvider> {
     providers
 }
 
-fn default_post_process_api_keys() -> SecretMap {
-    let mut map = HashMap::new();
-    for provider in default_post_process_providers() {
-        map.insert(provider.id, String::new());
-    }
-    SecretMap(map)
-}
-
-fn default_model_for_provider(provider_id: &str) -> String {
-    if provider_id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        return APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string();
-    }
-    String::new()
-}
-
-fn default_post_process_models() -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    for provider in default_post_process_providers() {
-        map.insert(
-            provider.id.clone(),
-            default_model_for_provider(&provider.id),
-        );
-    }
-    map
-}
-
 fn default_post_process_prompts() -> Vec<LLMPrompt> {
     vec![LLMPrompt {
         id: "default_improve_transcriptions".to_string(),
@@ -620,23 +591,10 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) {
             None => settings.post_process_providers.push(provider.clone()),
         }
 
-        if !settings.post_process_api_keys.contains_key(&provider.id) {
-            settings
-                .post_process_api_keys
-                .insert(provider.id.clone(), String::new());
-        }
-
-        let default_model = default_model_for_provider(&provider.id);
-        match settings.post_process_models.get_mut(&provider.id) {
-            Some(existing) => {
-                if existing.is_empty() && !default_model.is_empty() {
-                    *existing = default_model.clone();
-                }
-            }
-            None => {
-                settings
-                    .post_process_models
-                    .insert(provider.id.clone(), default_model);
+        if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
+            let model = settings.post_process_models.entry(provider.id).or_default();
+            if model.is_empty() {
+                *model = APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string();
             }
         }
     }
@@ -645,80 +603,30 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) {
 pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
 pub fn get_default_settings() -> AppSettings {
-    let default_shortcut = "option+space";
-
-    let mut bindings = HashMap::new();
-    bindings.insert(
-        "transcribe".to_string(),
-        ShortcutBinding {
-            id: "transcribe".to_string(),
-            name: "Transcribe".to_string(),
-            description: "Converts your speech into text.".to_string(),
-            default_binding: default_shortcut.to_string(),
-            current_binding: default_shortcut.to_string(),
+    // Releases up to 1.2.0 need `name` and `description` to read a binding, so they stay, empty.
+    let bindings = [
+        ("transcribe", "option+space"),
+        ("transcribe_with_post_process", "option+shift+space"),
+        (crate::annotate::RECORD_BINDING, "option+shift+s"),
+        (crate::annotate::CANCEL_BINDING, "escape"),
+        (crate::annotate::PASTE_BINDING, "option+shift+v"),
+        ("cancel", "escape"),
+    ]
+    .into_iter()
+    .map(|(id, key)| {
+        let binding = ShortcutBinding {
+            id: id.to_string(),
+            name: String::new(),
+            description: String::new(),
+            default_binding: key.to_string(),
+            current_binding: key.to_string(),
             extra_bindings: Vec::new(),
-        },
-    );
-    let default_post_process_shortcut = "option+shift+space";
-
-    bindings.insert(
-        "transcribe_with_post_process".to_string(),
-        ShortcutBinding {
-            id: "transcribe_with_post_process".to_string(),
-            name: "Transcribe with Post-Processing".to_string(),
-            description: "Converts your speech into text and applies AI post-processing."
-                .to_string(),
-            default_binding: default_post_process_shortcut.to_string(),
-            current_binding: default_post_process_shortcut.to_string(),
-            extra_bindings: Vec::new(),
-        },
-    );
-    for (id, name, description, default) in [
-        (
-            crate::annotate::RECORD_BINDING,
-            "Annotate",
-            "Records the screen, your voice and what you draw.",
-            "option+shift+s",
-        ),
-        (
-            crate::annotate::CANCEL_BINDING,
-            "Cancel Annotate",
-            "Cancels the current Annotate recording.",
-            "escape",
-        ),
-        (
-            crate::annotate::PASTE_BINDING,
-            "Paste Last Capture",
-            "Pastes the latest capture's contact sheet and summary into the app in front.",
-            "option+shift+v",
-        ),
-    ] {
-        bindings.insert(
-            id.to_string(),
-            ShortcutBinding {
-                id: id.to_string(),
-                name: name.to_string(),
-                description: description.to_string(),
-                default_binding: default.to_string(),
-                current_binding: default.to_string(),
-                extra_bindings: Vec::new(),
-            },
-        );
-    }
-    bindings.insert(
-        "cancel".to_string(),
-        ShortcutBinding {
-            id: "cancel".to_string(),
-            name: "Cancel".to_string(),
-            description: "Cancels the current recording.".to_string(),
-            default_binding: "escape".to_string(),
-            current_binding: "escape".to_string(),
-            extra_bindings: Vec::new(),
-        },
-    );
+        };
+        (id.to_string(), binding)
+    })
+    .collect();
 
     AppSettings {
-        settings_schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
         bindings,
         shortcut_activation: ShortcutActivation::default(),
         annotate_shortcut_activation: ShortcutActivation::Toggle,
@@ -763,8 +671,8 @@ pub fn get_default_settings() -> AppSettings {
         post_process_enabled: false,
         post_process_provider_id: "openai".to_string(),
         post_process_providers: default_post_process_providers(),
-        post_process_api_keys: default_post_process_api_keys(),
-        post_process_models: default_post_process_models(),
+        post_process_api_keys: SecretMap(HashMap::new()),
+        post_process_models: HashMap::new(),
         post_process_prompts: default_post_process_prompts(),
         post_process_selected_prompt_id: None,
         recording_output_volume: 1.0,
@@ -801,9 +709,7 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn active_post_process_provider(&self) -> Option<&PostProcessProvider> {
-        self.post_process_providers
-            .iter()
-            .find(|provider| provider.id == self.post_process_provider_id)
+        self.post_process_provider(&self.post_process_provider_id)
     }
 
     pub fn post_process_provider(&self, provider_id: &str) -> Option<&PostProcessProvider> {
@@ -928,15 +834,9 @@ fn salvage_settings(stored: &serde_json::Value) -> AppSettings {
     })
 }
 
-fn apply_settings_migrations(
-    settings: &mut AppSettings,
-    settings_value: &serde_json::Value,
-) -> bool {
-    let mut updated = false;
-
+fn apply_settings_migrations(settings: &mut AppSettings, settings_value: &serde_json::Value) {
     if settings_value.get("onboarding_completed").is_none() {
         settings.onboarding_completed = !settings.selected_model.is_empty();
-        updated = true;
     }
 
     if settings_value.get("onboarding_tour").is_none() {
@@ -945,12 +845,10 @@ fn apply_settings_migrations(
         } else {
             TourProgress::Dictate
         };
-        updated = true;
     }
 
     if settings_value.get("whats_new_last_seen_version").is_none() {
         settings.whats_new_last_seen_version = String::new();
-        updated = true;
     }
 
     if settings_value.get("shortcut_activation").is_none()
@@ -961,7 +859,6 @@ fn apply_settings_migrations(
         } else {
             ShortcutActivation::Toggle
         };
-        updated = true;
     }
 
     if settings_value.get("recording_output_volume").is_none()
@@ -971,33 +868,12 @@ fn apply_settings_migrations(
             == Some(true)
     {
         settings.recording_output_volume = 0.0;
-        updated = true;
-    }
-
-    let stored_schema_version = settings_value
-        .get("settings_schema_version")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    if stored_schema_version < 1 {
-        let had_positive_legacy_selection = settings_value
-            .get("transcribe_gpu_device")
-            .and_then(|value| value.as_i64())
-            .is_some_and(|value| value > 0);
-        if had_positive_legacy_selection {
-            settings.transcribe_accelerator = TranscribeAcceleratorSetting::Auto;
-        }
-    }
-    if stored_schema_version < 2 {
-        settings.transcribe_gpu_device = None;
-        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
-        updated = true;
     }
 
     if settings.transcribe_accelerator == TranscribeAcceleratorSetting::Gpu
         && settings.transcribe_gpu_device.is_none()
     {
         settings.transcribe_accelerator = TranscribeAcceleratorSetting::Auto;
-        updated = true;
     }
 
     if settings_value.get("overlay_style").is_none() {
@@ -1010,7 +886,6 @@ fn apply_settings_migrations(
         } else {
             OverlayStyle::Live
         };
-        updated = true;
     }
 
     if settings_value.get("microphone_priority").is_none()
@@ -1020,38 +895,7 @@ fn apply_settings_migrations(
             .filter(|name| !name.eq_ignore_ascii_case("default"))
     {
         settings.microphone_priority = vec![name.to_string()];
-        updated = true;
     }
-
-    if settings_value.get("annotate_mcp_reach").is_none()
-        && settings_value
-            .get("annotate_mcp_enabled")
-            .and_then(|v| v.as_bool())
-            == Some(true)
-    {
-        settings.annotate_mcp_reach = McpReach::Local;
-        updated = true;
-    }
-
-    if settings_value.get("annotate_app_rules").is_none()
-        && let Some(apps) = settings_value
-            .get("annotate_always_allowed_apps")
-            .and_then(|v| v.as_array())
-    {
-        settings.annotate_app_rules = apps
-            .iter()
-            .filter_map(|app| {
-                Some(AppRule {
-                    id: app["id"].as_str()?.to_string(),
-                    name: app["name"].as_str()?.to_string(),
-                    access: AppAccess::Always,
-                })
-            })
-            .collect();
-        updated = true;
-    }
-
-    updated
 }
 
 fn write_settings(app: &AppHandle, settings: AppSettings) {
@@ -1077,28 +921,12 @@ pub fn update<R>(app: &AppHandle, change: impl FnOnce(&mut AppSettings) -> R) ->
     result
 }
 
-pub fn get_bindings(app: &AppHandle) -> HashMap<String, ShortcutBinding> {
-    let settings = get_settings(app);
-
-    settings.bindings
-}
-
 pub fn get_stored_binding(settings: &AppSettings, id: &str) -> Result<ShortcutBinding, String> {
     settings
         .bindings
         .get(id)
         .cloned()
         .ok_or_else(|| format!("Binding with id '{}' not found", id))
-}
-
-pub fn get_history_limit(app: &AppHandle) -> usize {
-    let settings = get_settings(app);
-    settings.history_limit
-}
-
-pub fn get_recording_retention_period(app: &AppHandle) -> RecordingRetentionPeriod {
-    let settings = get_settings(app);
-    settings.recording_retention_period
 }
 
 #[cfg(test)]
@@ -1256,11 +1084,7 @@ mod tests {
         assert_eq!(settings.scratch_keyword, "scratch that");
         assert_eq!(settings.app_styles, default_app_styles());
 
-        assert!(apply_settings_migrations(&mut settings, &stored));
-        assert_eq!(
-            settings.settings_schema_version,
-            CURRENT_SETTINGS_SCHEMA_VERSION
-        );
+        apply_settings_migrations(&mut settings, &stored);
         assert_eq!(
             settings.transcribe_accelerator,
             TranscribeAcceleratorSetting::Auto
@@ -1415,45 +1239,6 @@ mod tests {
     }
 
     #[test]
-    fn mcp_migration_keeps_agent_access_on_this_mac() {
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({ "annotate_mcp_enabled": true });
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.annotate_mcp_reach, McpReach::Local);
-
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({ "annotate_mcp_enabled": false });
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(settings.annotate_mcp_reach, McpReach::Off);
-    }
-
-    #[test]
-    fn always_allowed_apps_migrate_to_rules() {
-        let mut raw = serde_json::json!({
-            "annotate_always_allowed_apps":
-                [{"id": "com.tinyspeck.slackmacgap", "name": "Slack"}],
-        });
-        let slack = AppRule {
-            id: "com.tinyspeck.slackmacgap".into(),
-            name: "Slack".into(),
-            access: AppAccess::Always,
-        };
-        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.annotate_app_rules, std::slice::from_ref(&slack));
-
-        raw["sound_theme"] = "theremin".into();
-        let mut settings = salvage_settings(&raw);
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(settings.annotate_app_rules, [slack]);
-
-        raw["annotate_app_rules"] = serde_json::json!([]);
-        let mut settings = salvage_settings(&raw);
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(settings.annotate_app_rules, []);
-    }
-
-    #[test]
     fn overlay_migration_keeps_disabled_overlay_off() {
         let mut settings = get_default_settings();
 
@@ -1462,7 +1247,7 @@ mod tests {
             "overlay_position": "none"
         });
 
-        assert!(apply_settings_migrations(&mut settings, &raw));
+        apply_settings_migrations(&mut settings, &raw);
         assert_eq!(settings.overlay_style, OverlayStyle::None);
         assert_eq!(
             serde_json::from_value::<OverlayPosition>(raw["overlay_position"].clone()).unwrap(),
@@ -1481,79 +1266,59 @@ mod tests {
             "overlay_position": "top"
         });
 
-        assert!(apply_settings_migrations(&mut settings, &raw));
+        apply_settings_migrations(&mut settings, &raw);
         assert_eq!(settings.overlay_style, OverlayStyle::Live);
         assert_eq!(settings.overlay_position, OverlayPosition::Top);
     }
 
     #[test]
-    fn mute_while_recording_migrates_to_silence_only_when_on() {
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({ "mute_while_recording": true });
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.recording_output_volume, 0.0);
-
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({ "mute_while_recording": false });
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(settings.recording_output_volume, 1.0);
+    fn mute_while_recording_migrates_unless_a_volume_is_stored() {
+        for (raw, stored_volume, expected) in [
+            (
+                serde_json::json!({ "mute_while_recording": true }),
+                1.0,
+                0.0,
+            ),
+            (
+                serde_json::json!({ "mute_while_recording": false }),
+                1.0,
+                1.0,
+            ),
+            (
+                serde_json::json!({ "mute_while_recording": true, "recording_output_volume": 0.4 }),
+                0.4,
+                0.4,
+            ),
+        ] {
+            let mut settings = get_default_settings();
+            settings.recording_output_volume = stored_volume;
+            apply_settings_migrations(&mut settings, &raw);
+            assert_eq!(settings.recording_output_volume, expected, "{raw}");
+        }
     }
 
     #[test]
-    fn recording_output_volume_wins_over_the_old_mute_key() {
-        let mut settings = get_default_settings();
-        settings.recording_output_volume = 0.4;
-        let raw =
-            serde_json::json!({ "mute_while_recording": true, "recording_output_volume": 0.4 });
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(settings.recording_output_volume, 0.4);
-    }
+    fn push_to_talk_migrates_unless_an_activation_is_stored() {
+        use ShortcutActivation::*;
 
-    #[test]
-    fn shortcut_activation_migration_maps_push_to_talk_true() {
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({
-            "selected_model": "",
-            "push_to_talk": true
-        });
-
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.shortcut_activation, ShortcutActivation::PushToTalk);
-    }
-
-    #[test]
-    fn shortcut_activation_migration_respects_explicit_new_key() {
-        let mut settings = get_default_settings();
-        settings.shortcut_activation = ShortcutActivation::HoldOrToggle;
-        let raw = serde_json::json!({
-            "selected_model": "",
-            "push_to_talk": true,
-            "shortcut_activation": "hold_or_toggle"
-        });
-
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(
-            settings.shortcut_activation,
-            ShortcutActivation::HoldOrToggle
-        );
-    }
-
-    #[test]
-    fn shortcut_activation_defaults_to_hold_or_toggle_without_legacy_key() {
-        let mut settings = get_default_settings();
-        let raw = serde_json::json!({ "selected_model": "" });
-
-        apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(
-            settings.shortcut_activation,
-            ShortcutActivation::HoldOrToggle
-        );
+        for (raw, expected) in [
+            (serde_json::json!({ "push_to_talk": true }), PushToTalk),
+            (serde_json::json!({ "push_to_talk": false }), Toggle),
+            (
+                serde_json::json!({ "push_to_talk": true, "shortcut_activation": "hold_or_toggle" }),
+                HoldOrToggle,
+            ),
+            (serde_json::json!({}), HoldOrToggle),
+        ] {
+            let mut settings = get_default_settings();
+            apply_settings_migrations(&mut settings, &raw);
+            assert_eq!(settings.shortcut_activation, expected, "{raw}");
+        }
     }
 
     #[test]
     fn gpu_device_migration_maps_current_automatic_gpu_to_auto() {
         let raw = serde_json::json!({
-            "settings_schema_version": CURRENT_SETTINGS_SCHEMA_VERSION,
             "onboarding_completed": false,
             "whats_new_last_seen_version": env!("CARGO_PKG_VERSION"),
             "overlay_style": "live",
@@ -1562,7 +1327,7 @@ mod tests {
         });
         let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
 
-        assert!(apply_settings_migrations(&mut settings, &raw));
+        apply_settings_migrations(&mut settings, &raw);
         assert_eq!(
             settings.transcribe_accelerator,
             TranscribeAcceleratorSetting::Auto
@@ -1571,26 +1336,15 @@ mod tests {
     }
 
     #[test]
-    fn gpu_device_migration_keeps_current_stable_selection() {
+    fn migrations_leave_current_settings_alone() {
         let mut settings = get_default_settings();
         settings.transcribe_accelerator = TranscribeAcceleratorSetting::Gpu;
         settings.transcribe_gpu_device = Some("[\"vulkan\",\"id\",\"0000:01:00.0\"]".into());
+        settings.overlay_style = OverlayStyle::Minimal;
 
-        let raw = serde_json::json!({
-            "settings_schema_version": CURRENT_SETTINGS_SCHEMA_VERSION,
-            "onboarding_completed": false,
-            "onboarding_tour": "dictate",
-            "whats_new_last_seen_version": env!("CARGO_PKG_VERSION"),
-            "overlay_style": "live",
-            "transcribe_accelerator": "gpu",
-            "transcribe_gpu_device": settings.transcribe_gpu_device
-        });
-
-        assert!(!apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(
-            settings.transcribe_gpu_device.as_deref(),
-            Some("[\"vulkan\",\"id\",\"0000:01:00.0\"]")
-        );
+        let raw = serde_json::to_value(&settings).unwrap();
+        apply_settings_migrations(&mut settings, &raw);
+        assert_eq!(serde_json::to_value(&settings).unwrap(), raw);
     }
 
     #[test]

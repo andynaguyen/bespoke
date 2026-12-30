@@ -429,15 +429,14 @@ impl HistoryManager {
     }
 
     pub fn cleanup_old_entries(&self) -> Result<()> {
-        let retention_period = crate::settings::get_recording_retention_period(&self.app_handle);
+        let settings = crate::settings::get_settings(&self.app_handle);
 
-        match retention_period {
+        match settings.recording_retention_period {
             crate::settings::RecordingRetentionPeriod::Never => Ok(()),
             crate::settings::RecordingRetentionPeriod::PreserveLimit => {
-                let limit = crate::settings::get_history_limit(&self.app_handle);
-                self.cleanup_by_count(limit)
+                self.cleanup_by_count(settings.history_limit)
             }
-            _ => self.cleanup_by_time(retention_period),
+            period => self.cleanup_by_time(period),
         }
     }
 

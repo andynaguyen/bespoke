@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::app_handle::{AppEvent, AppHandle};
-use crate::i18n::{t, t_or, t_with};
+use crate::i18n::{t, t_with};
 use crate::shortcut::handy_keys::FrontendKeyEvent;
 use crate::ui::clay::Clay;
 use crate::ui::components::{
@@ -269,7 +269,7 @@ impl ShortcutInput {
             cx.notify();
         } else if !event.is_key_down && event.key.is_some() {
             // The main key was released: commit the keyed combo. Never fall
-            // back to a modifier-only capture here (issue #1578).
+            // back to a modifier-only capture here (cjpais/Handy#1578).
             let keys = if self.keyed.is_empty() {
                 event.hotkey_string
             } else {
@@ -313,20 +313,14 @@ impl ShortcutInput {
             return div().into_any_element();
         };
         let updating = store.is_updating(&format!("binding_{}", self.binding_id));
-        let title = t_or(
-            &format!(
-                "settings.general.shortcut.bindings.{}.name",
-                self.binding_id
-            ),
-            &binding.name,
-        );
-        let description = t_or(
-            &format!(
-                "settings.general.shortcut.bindings.{}.description",
-                self.binding_id
-            ),
-            &binding.description,
-        );
+        let title = t(&format!(
+            "settings.general.shortcut.bindings.{}.name",
+            self.binding_id
+        ));
+        let description = t(&format!(
+            "settings.general.shortcut.bindings.{}.description",
+            self.binding_id
+        ));
 
         let removable = binding.keys().count() > 1;
         let mut chips: Vec<gpui::AnyElement> = binding

@@ -19,9 +19,7 @@ use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette, shadow};
 
 fn selected_provider_id(s: &AppSettings) -> String {
-    s.post_process_providers
-        .iter()
-        .find(|p| p.id == s.post_process_provider_id)
+    s.active_post_process_provider()
         .or_else(|| s.post_process_providers.first())
         .map(|p| p.id.clone())
         .unwrap_or_else(|| "openai".into())
@@ -115,9 +113,7 @@ impl PostProcessingApi {
         self.shown_provider = provider_id.clone();
 
         let base_url = settings
-            .post_process_providers
-            .iter()
-            .find(|p| p.id == provider_id)
+            .post_process_provider(&provider_id)
             .map(|p| p.base_url.clone())
             .unwrap_or_default();
         let api_key = settings
@@ -164,10 +160,7 @@ impl PostProcessingApi {
         });
 
         if provider_id != APPLE_INTELLIGENCE_PROVIDER_ID {
-            let provider = settings
-                .post_process_providers
-                .iter()
-                .find(|p| p.id == provider_id);
+            let provider = settings.post_process_provider(&provider_id);
             let has_key = settings
                 .post_process_api_keys
                 .get(&provider_id)
@@ -193,9 +186,7 @@ impl PostProcessingApi {
             return;
         }
         let current = settings
-            .post_process_providers
-            .iter()
-            .find(|p| p.id == provider_id)
+            .post_process_provider(&provider_id)
             .map(|p| p.base_url.clone())
             .unwrap_or_default();
         let value = self.base_url.read(cx).value().trim().to_string();
@@ -805,24 +796,19 @@ impl PostProcessingPrompts {
             return;
         }
         let app = AppHandle::global().clone();
-        match shortcut::add_post_process_prompt(app.clone(), name, text) {
-            Ok(prompt) => {
-                self.creating = false;
-                self.shown_prompt = None;
-                let id = prompt.id.clone();
-                self.store.update(cx, |store, cx| {
-                    store.reload_unless_writing(cx);
-                    let stored = id.clone();
-                    store.update(
-                        "post_process_selected_prompt_id",
-                        move |s| s.post_process_selected_prompt_id = Some(stored),
-                        move |app| shortcut::set_post_process_selected_prompt(app, id),
-                        cx,
-                    );
-                });
-            }
-            Err(e) => log::error!("Failed to create prompt: {e}"),
-        }
+        let id = shortcut::add_post_process_prompt(app, name, text).id;
+        self.creating = false;
+        self.shown_prompt = None;
+        self.store.update(cx, |store, cx| {
+            store.reload_unless_writing(cx);
+            let stored = id.clone();
+            store.update(
+                "post_process_selected_prompt_id",
+                move |s| s.post_process_selected_prompt_id = Some(stored),
+                move |app| shortcut::set_post_process_selected_prompt(app, id),
+                cx,
+            );
+        });
         cx.notify();
     }
 

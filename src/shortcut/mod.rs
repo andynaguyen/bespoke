@@ -6,11 +6,9 @@ pub mod keys;
 use crate::app_handle::AppHandle;
 use log::{debug, error, info, warn};
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-use crate::settings::APPLE_INTELLIGENCE_DEFAULT_MODEL_ID;
 use crate::settings::{
-    self, APPLE_INTELLIGENCE_PROVIDER_ID, KeyboardImplementation, LLMPrompt, OverlayPosition,
-    OverlayStyle, ShortcutBinding, VadBackend, get_settings,
+    self, KeyboardImplementation, LLMPrompt, OverlayPosition, OverlayStyle, ShortcutBinding,
+    VadBackend, get_settings,
 };
 use crate::tray;
 
@@ -62,7 +60,7 @@ pub fn registers_globally(id: &str) -> bool {
     id != "cancel" && id != crate::annotate::CANCEL_BINDING
 }
 
-fn registers_with(id: &str, settings: &settings::AppSettings) -> bool {
+pub(crate) fn registers_with(id: &str, settings: &settings::AppSettings) -> bool {
     registers_globally(id)
         && (id != "transcribe_with_post_process" || settings.post_process_enabled)
 }
@@ -87,7 +85,7 @@ fn register_all(app: &AppHandle, binding: &ShortcutBinding) {
     for slot in binding.slots() {
         let slot_id = slot.id.clone();
         if let Err(e) = register_shortcut(app, slot) {
-            debug!("Could not register '{slot_id}': {e}");
+            warn!("Could not register '{slot_id}': {e}");
         }
     }
 }
@@ -102,17 +100,8 @@ fn unregister_all(app: &AppHandle, binding: &ShortcutBinding) {
 }
 
 pub fn change_binding(app: AppHandle, id: String, binding: String) -> Result<(), String> {
-    if binding.trim().is_empty() {
-        return Err("Binding cannot be empty".to_string());
-    }
-
-    let mut settings = settings::get_settings(&app);
-
-    let Some(binding_to_modify) = settings.bindings.get(&id).cloned() else {
-        let error_msg = format!("Binding with id '{}' not found", id);
-        warn!("change_binding error: {}", error_msg);
-        return Err(error_msg);
-    };
+    let settings = settings::get_settings(&app);
+    let binding_to_modify = settings::get_stored_binding(&settings, &id)?;
 
     validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)?;
     if shortcut_in_use(
@@ -133,21 +122,14 @@ pub fn change_binding(app: AppHandle, id: String, binding: String) -> Result<(),
         }
         let mut b = binding_to_modify;
         b.current_binding = binding;
-        settings.bindings.insert(id.clone(), b.clone());
-        crate::annotate::sync_shortcuts(&settings);
-        settings::update(&app, |settings| {
-            settings.bindings.insert(id, b);
-        });
+        save_binding(&app, &id, b);
         return Ok(());
     }
 
     if id == "cancel" {
         let mut b = binding_to_modify;
         b.current_binding = binding;
-        settings::update(&app, |settings| {
-            settings.bindings.insert(id.clone(), b);
-        });
-        crate::secure_input::reconcile_fallback(&app);
+        save_binding(&app, &id, b);
         return Ok(());
     }
 
@@ -166,19 +148,19 @@ pub fn change_binding(app: AppHandle, id: String, binding: String) -> Result<(),
         return Err(error_msg);
     }
 
-    settings
-        .bindings
-        .insert(id.clone(), updated_binding.clone());
+    save_binding(&app, &id, updated_binding);
+    Ok(())
+}
 
-    if crate::annotate::is_annotate_binding(&id) {
+fn save_binding(app: &AppHandle, id: &str, binding: ShortcutBinding) {
+    let settings = settings::update(app, |settings| {
+        settings.bindings.insert(id.to_string(), binding);
+        settings.clone()
+    });
+    if crate::annotate::is_annotate_binding(id) || id == crate::annotate::CANCEL_BINDING {
         crate::annotate::sync_shortcuts(&settings);
     }
-    settings::update(&app, |settings| {
-        settings.bindings.insert(id.clone(), updated_binding);
-    });
-    crate::secure_input::reconcile_fallback(&app);
-
-    Ok(())
+    crate::secure_input::reconcile_fallback(app);
 }
 
 fn shortcut_in_use(
@@ -219,17 +201,12 @@ pub fn set_extra_binding(
     binding: String,
 ) -> Result<(), String> {
     let binding = binding.trim().to_string();
-    if binding.is_empty() {
-        return Err("Binding cannot be empty".to_string());
-    }
     if !settings::allows_extra_bindings(&id) {
         return Err(format!("'{id}' takes one shortcut"));
     }
 
-    let mut settings = settings::get_settings(&app);
-    let Some(existing) = settings.bindings.get(&id).cloned() else {
-        return Err(format!("Binding with id '{}' not found", id));
-    };
+    let settings = settings::get_settings(&app);
+    let existing = settings::get_stored_binding(&settings, &id)?;
     let position = match &previous {
         Some(previous) => Some(
             existing
@@ -278,15 +255,7 @@ pub fn set_extra_binding(
         Some(position) => updated.extra_bindings[position] = binding,
         None => updated.extra_bindings.push(binding),
     }
-    settings.bindings.insert(id.clone(), updated.clone());
-    if crate::annotate::is_annotate_binding(&id) {
-        crate::annotate::sync_shortcuts(&settings);
-    }
-    settings::update(&app, |settings| {
-        settings.bindings.insert(id, updated);
-    });
-    crate::secure_input::reconcile_fallback(&app);
-
+    save_binding(&app, &id, updated);
     Ok(())
 }
 
@@ -294,9 +263,7 @@ pub fn set_extra_binding(
 /// into its place. A binding keeps at least one shortcut, so removing its only one fails.
 pub fn remove_shortcut(app: AppHandle, id: String, binding: String) -> Result<(), String> {
     let settings = settings::get_settings(&app);
-    let Some(existing) = settings.bindings.get(&id).cloned() else {
-        return Err(format!("Binding with id '{}' not found", id));
-    };
+    let existing = settings::get_stored_binding(&settings, &id)?;
     if !existing.keys().any(|key| key == binding) {
         return Ok(());
     }
@@ -311,15 +278,7 @@ pub fn remove_shortcut(app: AppHandle, id: String, binding: String) -> Result<()
         return Err(e);
     }
 
-    let settings = settings::update(&app, |settings| {
-        settings.bindings.insert(id.clone(), updated);
-        settings.clone()
-    });
-    if crate::annotate::is_annotate_binding(&id) {
-        crate::annotate::sync_shortcuts(&settings);
-    }
-    crate::secure_input::reconcile_fallback(&app);
-
+    save_binding(&app, &id, updated);
     Ok(())
 }
 
@@ -375,26 +334,23 @@ pub fn reset_binding(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 fn startup_bindings(app: &AppHandle) -> Vec<(String, ShortcutBinding)> {
-    let user_settings = settings::load_or_create_app_settings(app);
+    let user_settings = settings::get_settings(app);
     settings::get_default_settings()
         .bindings
-        .into_iter()
-        .filter(|(id, _)| registers_with(id, &user_settings))
-        .flat_map(|(id, default_binding)| {
-            user_settings
-                .bindings
-                .get(&id)
-                .cloned()
-                .unwrap_or(default_binding)
-                .slots()
-        })
+        .into_keys()
+        .filter(|id| registers_with(id, &user_settings))
+        .flat_map(|id| user_settings.bindings[&id].slots())
         .map(|slot| (slot.id.clone(), slot))
         .collect()
 }
 
 pub fn suspend_all_shortcuts(app: &AppHandle) {
     crate::annotate::capture::pause_shortcuts(true);
-    for (id, binding) in settings::get_bindings(app) {
+    unregister_all_shortcuts(app);
+}
+
+fn unregister_all_shortcuts(app: &AppHandle) {
+    for (id, binding) in get_settings(app).bindings {
         if registers_globally(&id) {
             unregister_all(app, &binding);
         }
@@ -427,7 +383,7 @@ pub fn change_keyboard_implementation_setting(
         current_impl, new_impl
     );
 
-    unregister_all_shortcuts(&app, current_impl);
+    unregister_all_shortcuts(&app);
 
     settings::update(&app, |settings| settings.keyboard_implementation = new_impl);
 
@@ -442,15 +398,6 @@ pub fn change_keyboard_implementation_setting(
 
     let reset_bindings = register_all_shortcuts_for_implementation(&app, new_impl);
     crate::secure_input::reconcile_fallback(&app);
-
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "keyboard_implementation",
-            "value": new_impl,
-            "reset_bindings": reset_bindings
-        }),
-    );
 
     info!("Keyboard implementation switched to {:?}", new_impl);
 
@@ -467,28 +414,6 @@ fn validate_shortcut_for_implementation(
     }
 }
 
-fn unregister_all_shortcuts(app: &AppHandle, implementation: KeyboardImplementation) {
-    let bindings = settings::get_bindings(app);
-
-    for (id, binding) in bindings {
-        if !registers_globally(&id) {
-            continue;
-        }
-
-        for slot in binding.slots() {
-            let slot_id = slot.id.clone();
-            let result = match implementation {
-                KeyboardImplementation::Tauri => hotkey_impl::unregister_shortcut(app, slot),
-                KeyboardImplementation::HandyKeys => handy_keys::unregister_shortcut(app, slot),
-            };
-
-            if let Err(e) = result {
-                warn!("Failed to unregister shortcut '{slot_id}' during switch: {e}");
-            }
-        }
-    }
-}
-
 fn register_all_shortcuts_for_implementation(
     app: &AppHandle,
     implementation: KeyboardImplementation,
@@ -502,11 +427,7 @@ fn register_all_shortcuts_for_implementation(
             continue;
         }
 
-        let mut binding = current_settings
-            .bindings
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| default_binding.clone());
+        let mut binding = current_settings.bindings[id].clone();
 
         if let Err(e) =
             validate_shortcut_for_implementation(&binding.current_binding, implementation)
@@ -543,12 +464,7 @@ fn register_all_shortcuts_for_implementation(
 
         for slot in binding.slots() {
             let slot_id = slot.id.clone();
-            let result = match implementation {
-                KeyboardImplementation::Tauri => hotkey_impl::register_shortcut(app, slot),
-                KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, slot),
-            };
-
-            if let Err(e) = result {
+            if let Err(e) = register_shortcut(app, slot) {
                 error!("Failed to register shortcut '{slot_id}' for {implementation:?}: {e}");
             }
         }
@@ -614,14 +530,6 @@ pub fn change_debug_mode_setting(app: AppHandle, enabled: bool) -> Result<(), St
 
     crate::LOG_STREAMING.store(enabled, std::sync::atomic::Ordering::Relaxed);
 
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "debug_mode",
-            "value": enabled
-        }),
-    );
-
     Ok(())
 }
 
@@ -629,14 +537,6 @@ pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), Str
     settings::update(&app, |settings| settings.autostart_enabled = enabled);
 
     crate::autostart::apply_autostart(enabled);
-
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "autostart_enabled",
-            "value": enabled
-        }),
-    );
 
     Ok(())
 }
@@ -677,23 +577,10 @@ pub fn change_post_process_base_url_setting(
     base_url: String,
 ) -> Result<(), String> {
     settings::update(&app, |settings| {
-        let label = settings
-            .post_process_provider(&provider_id)
-            .map(|provider| provider.label.clone())
-            .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
-
-        let provider = settings
+        settings
             .post_process_provider_mut(&provider_id)
-            .expect("Provider looked up above must exist");
-
-        if provider.id != "custom" {
-            return Err(format!(
-                "Provider '{}' does not allow editing the base URL",
-                label
-            ));
-        }
-
-        provider.base_url = base_url;
+            .ok_or_else(|| format!("Provider '{}' not found", provider_id))?
+            .base_url = base_url;
         Ok(())
     })
 }
@@ -702,11 +589,7 @@ fn validate_provider_exists(
     settings: &settings::AppSettings,
     provider_id: &str,
 ) -> Result<(), String> {
-    if !settings
-        .post_process_providers
-        .iter()
-        .any(|provider| provider.id == provider_id)
-    {
+    if settings.post_process_provider(provider_id).is_none() {
         return Err(format!("Provider '{}' not found", provider_id));
     }
     Ok(())
@@ -744,15 +627,9 @@ pub fn set_post_process_provider(app: AppHandle, provider_id: String) -> Result<
     })
 }
 
-pub fn add_post_process_prompt(
-    app: AppHandle,
-    name: String,
-    prompt: String,
-) -> Result<LLMPrompt, String> {
-    let id = format!("prompt_{}", chrono::Utc::now().timestamp_millis());
-
+pub fn add_post_process_prompt(app: AppHandle, name: String, prompt: String) -> LLMPrompt {
     let new_prompt = LLMPrompt {
-        id: id.clone(),
+        id: format!("prompt_{}", chrono::Utc::now().timestamp_millis()),
         name,
         prompt,
     };
@@ -761,7 +638,7 @@ pub fn add_post_process_prompt(
         settings.post_process_prompts.push(new_prompt.clone());
     });
 
-    Ok(new_prompt)
+    new_prompt
 }
 
 pub fn update_post_process_prompt(
@@ -811,22 +688,8 @@ pub async fn fetch_post_process_models(
     let settings = settings::get_settings(&app);
 
     let provider = settings
-        .post_process_providers
-        .iter()
-        .find(|p| p.id == provider_id)
+        .post_process_provider(&provider_id)
         .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
-
-    if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            return Ok(vec![APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string()]);
-        }
-
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            return Err("Apple Intelligence is only available on Apple silicon Macs running macOS 15 or later.".to_string());
-        }
-    }
 
     let api_key = settings
         .post_process_api_keys
