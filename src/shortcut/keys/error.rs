@@ -17,12 +17,6 @@ pub enum Error {
     #[error("Hotkey already registered: {0}")]
     HotkeyAlreadyRegistered(String),
 
-    #[error("Event loop not running")]
-    EventLoopNotRunning,
-
-    #[error("Operation timed out")]
-    Timeout,
-
     #[error("Hotkey cannot be empty (must have at least a key or modifiers)")]
     EmptyHotkey,
 
