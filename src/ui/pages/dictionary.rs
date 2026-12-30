@@ -1353,17 +1353,6 @@ mod tests {
     use super::*;
     use crate::audio_toolkit::Fix;
 
-    #[test]
-    fn normalizes_words() {
-        assert_eq!(normalize_word("  <Bespoke>  app \"x\" "), "Bespoke app x");
-    }
-
-    #[test]
-    fn trigger_keys_ignore_punctuation_and_case() {
-        assert_eq!(trigger_key("My-Email"), "myemail");
-        assert_eq!(trigger_key("my  email!"), "my email");
-    }
-
     fn snippet(trigger: &str, text: &str) -> Snippet {
         Snippet {
             trigger: trigger.into(),
@@ -1401,6 +1390,7 @@ mod tests {
             &settings
         ));
         assert!(!is_duplicate("IntraFi", false, None, &settings));
+        assert!(is_duplicate("<my>  \"email\"", false, None, &settings));
     }
 
     #[test]

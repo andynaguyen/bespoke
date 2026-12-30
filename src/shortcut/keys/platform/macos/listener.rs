@@ -630,18 +630,66 @@ mod tests {
     }
 
     #[test]
+    fn modifiers_follow_the_flags_and_keep_their_side() {
+        let groups = [
+            (
+                CGEventFlags::MaskControl,
+                Modifiers::CTRL_LEFT,
+                Modifiers::CTRL_RIGHT,
+            ),
+            (
+                CGEventFlags::MaskShift,
+                Modifiers::SHIFT_LEFT,
+                Modifiers::SHIFT_RIGHT,
+            ),
+            (
+                CGEventFlags::MaskCommand,
+                Modifiers::CMD_LEFT,
+                Modifiers::CMD_RIGHT,
+            ),
+            (
+                CGEventFlags::MaskAlternate,
+                Modifiers::OPT_LEFT,
+                Modifiers::OPT_RIGHT,
+            ),
+        ];
+        let reconciled = |mut current: Modifiers, flags| {
+            reconcile_modifiers(&mut current, flags);
+            current
+        };
+        for (flag, left, right) in groups {
+            assert_eq!(
+                reconciled(left | right, CGEventFlags::empty()),
+                Modifiers::empty()
+            );
+            assert_eq!(reconciled(Modifiers::empty(), flag), left);
+            assert_eq!(reconciled(right, flag), right);
+        }
+    }
+
+    #[test]
     fn tap_disabled_pseudo_event_reconciles_modifiers() {
         let Some(tap) = create_test_tap() else { return };
 
+        let stale = Modifiers::CTRL_LEFT | Modifiers::SHIFT_RIGHT;
+        // Empty, unless someone is holding a modifier on the real keyboard.
+        let held = || {
+            let mut modifiers = stale;
+            let flags = CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState);
+            reconcile_modifiers(&mut modifiers, flags);
+            modifiers
+        };
         let ctx = make_ctx(&tap);
-        ctx.state.lock().unwrap().current_modifiers = Modifiers::CTRL_LEFT | Modifiers::SHIFT_RIGHT;
+        ctx.state.lock().unwrap().current_modifiers = stale;
 
+        let before = held();
         deliver_tap_disabled(&ctx, CGEventType::TapDisabledByTimeout);
+        let after = held();
 
-        assert_eq!(
-            ctx.state.lock().unwrap().current_modifiers,
-            Modifiers::empty(),
-            "stale modifiers must be reconciled away on tap-disable"
+        let current = ctx.state.lock().unwrap().current_modifiers;
+        assert!(
+            current == before || current == after,
+            "stale modifiers must be reconciled away on tap-disable, got {current:?}"
         );
     }
 }

@@ -216,12 +216,8 @@ mod headless_guard_tests {
     use super::run_headless_guarded;
 
     #[test]
-    fn preserves_normal_exit_codes() {
-        assert_eq!(run_headless_guarded(|| 2), 2);
-    }
-
-    #[test]
-    fn converts_worker_panics_to_runtime_failures() {
+    fn keeps_exit_codes_and_turns_panics_into_failures() {
         assert_eq!(run_headless_guarded(|| panic!("simulated failure")), 1);
+        assert_eq!(run_headless_guarded(|| 2), 2);
     }
 }

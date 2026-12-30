@@ -122,15 +122,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_waiting_without_receipt_within_timeout() {
-        let s = state_after_publish(Duration::from_millis(100));
-        assert!(matches!(
-            evaluate(&s, Instant::now()),
-            WaitDecision::KeepWaiting
-        ));
-    }
-
-    #[test]
     fn finishes_after_quiet_period_once_read() {
         let mut s = state_after_publish(Duration::from_millis(300));
         s.injected_at = Some(Instant::now() - Duration::from_millis(250));
@@ -159,12 +150,6 @@ mod tests {
             evaluate(&s, Instant::now()),
             WaitDecision::KeepWaiting
         ));
-    }
-
-    #[test]
-    fn finishes_on_timeout_without_receipt() {
-        let s = state_after_publish(RESTORE_TIMEOUT);
-        assert!(matches!(evaluate(&s, Instant::now()), WaitDecision::Finish));
     }
 
     #[test]

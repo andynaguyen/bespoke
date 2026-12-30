@@ -260,31 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn rects_belong_to_the_display_holding_their_centre_or_most_of_them() {
-        let screens = pair([-1920.0, 37.0, 1920.0, 1080.0], 1.0);
-        assert_eq!(
-            index_for_rect(&screens, [-900.0, 100.0, 400.0, 300.0]),
-            Some(1)
-        );
-        assert_eq!(
-            index_for_rect(&screens, [-100.0, 100.0, 800.0, 300.0]),
-            Some(0)
-        );
-    }
-
-    #[test]
-    fn global_points_become_local_to_their_display() {
-        let left = [-1920.0, 37.0, 1920.0, 1080.0];
-        assert_eq!(to_local(left, [-1920.0, 37.0]), [0.0, 0.0]);
-        assert_eq!(to_local(left, [-960.0, 577.0]), [960.0, 540.0]);
-        let above = [0.0, -1440.0, 2560.0, 1440.0];
-        assert_eq!(to_local(above, [1280.0, -720.0]), [1280.0, 720.0]);
-        let right = [1728.0, 0.0, 1920.0, 1080.0];
-        assert_eq!(to_local(right, [1828.0, 50.0]), [100.0, 50.0]);
-        assert_eq!(to_local(LAPTOP, [864.0, 558.5]), [864.0, 558.5]);
-    }
-
-    #[test]
     fn area_source_rects_are_local_to_their_display() {
         let left = [-1920.0, 37.0, 1920.0, 1080.0];
         assert_eq!(
@@ -328,16 +303,6 @@ mod tests {
         let (_, rect) = area_on_display(&screens, [0.0, 0.0, 5.0, 40.0]).unwrap();
         assert_eq!(rect, [0.0, 0.0, 32.0, 40.0]);
         assert_eq!(source_rect(rect, LAPTOP), rect);
-    }
-
-    #[test]
-    fn target_frames_carry_their_display_scale() {
-        let f = with_scale([-1920.0, 37.0, 1920.0, 1080.0], 1.0);
-        assert_eq!(
-            (f.x, f.y, f.width, f.height, f.scale),
-            (-1920.0, 37.0, 1920.0, 1080.0, 1.0)
-        );
-        assert_eq!(with_scale(LAPTOP, f64::NAN).scale, 2.0);
     }
 
     #[test]

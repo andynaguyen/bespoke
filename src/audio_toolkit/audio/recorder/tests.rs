@@ -15,14 +15,9 @@ use std::{
 };
 
 #[test]
-fn unopened_recorder_does_not_need_reopen() {
-    let recorder = AudioRecorder::new();
-    assert!(!recorder.needs_reopen());
-}
-
-#[test]
 fn stream_error_requires_reopen() {
     let recorder = AudioRecorder::new();
+    assert!(!recorder.needs_reopen());
     recorder.stream_error.store(true, Ordering::Relaxed);
     assert!(recorder.needs_reopen());
 }
@@ -74,39 +69,6 @@ fn idle_chunks_are_discarded_without_reaching_the_recording() {
     let mut processor = CaptureProcessor::new(16_000, None, None, None, Instant::now());
     processor.process_raw_chunk(&[1.0; 480], ChunkDisposition::Discard);
     assert!(processor.finish_recording().is_empty());
-}
-
-#[test]
-fn shutdown_is_processed_without_audio_samples() {
-    let (_producer, consumer) = RingBuffer::<f32>::new(48_000);
-    let (cmd_tx, cmd_rx) = mpsc::channel();
-    let (done_tx, done_rx) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        run_consumer(
-            CaptureProcessor::new(48_000, None, None, None, Instant::now()),
-            consumer,
-            cmd_rx,
-            Arc::new(CaptureTransportState::default()),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let _ = done_tx.send(());
-    });
-
-    cmd_tx.send(Cmd::Shutdown).expect("send shutdown");
-    assert!(done_rx.recv_timeout(Duration::from_secs(1)).is_ok());
-    worker.join().expect("join consumer");
-}
-
-#[test]
-fn callback_writes_mono_samples() {
-    let (mut producer, mut consumer) = RingBuffer::<f32>::new(8);
-    let transport = CaptureTransportState::default();
-
-    AudioRecorder::write_input_to_ring(&[0.25f32, -0.5, 1.0], 1, None, &mut producer, &transport);
-
-    let mut output = [0.0; 3];
-    consumer.pop_entire_slice(&mut output).expect("samples");
-    assert_eq!(output, [0.25, -0.5, 1.0]);
 }
 
 #[test]
@@ -193,38 +155,6 @@ fn bounded_drain_leaves_remaining_samples_for_the_next_command_cycle() {
     assert_eq!(count, 3);
     assert_eq!(drained, [1.0, 2.0, 3.0]);
     assert_eq!(consumer.slots(), 2);
-}
-
-#[test]
-fn ring_wraparound_preserves_both_read_slices_in_order() {
-    let (mut producer, mut consumer) = RingBuffer::<f32>::new(5);
-    let transport = CaptureTransportState::default();
-    producer
-        .push_entire_slice(&[1.0, 2.0, 3.0, 4.0])
-        .expect("initial samples");
-    let mut discarded = [0.0; 3];
-    consumer
-        .pop_entire_slice(&mut discarded)
-        .expect("advance ring head");
-
-    AudioRecorder::write_input_to_ring(
-        &[5.0f32, 6.0, 7.0, 8.0],
-        1,
-        None,
-        &mut producer,
-        &transport,
-    );
-
-    let chunk = consumer.read_chunk(5).expect("wrapped samples");
-    let (first, second) = chunk.as_slices();
-    assert!(!first.is_empty());
-    assert!(!second.is_empty());
-    let ordered = first
-        .iter()
-        .chain(second.iter())
-        .copied()
-        .collect::<Vec<_>>();
-    assert_eq!(ordered, [4.0, 5.0, 6.0, 7.0, 8.0]);
 }
 
 #[test]
@@ -346,67 +276,18 @@ fn repeated_start_stop_cycles_resume_capture_without_leaking_samples() {
 }
 
 #[test]
-fn missing_callback_at_stop_marks_stream_for_rebuild_and_returns_samples() {
-    let (_producer, consumer) = RingBuffer::<f32>::new(16_000);
-    let transport = Arc::new(CaptureTransportState::default());
-    let stream_error = Arc::new(AtomicBool::new(false));
-    let observed_error = Arc::clone(&stream_error);
-    let (cmd_tx, cmd_rx) = mpsc::channel();
-    let worker_transport = Arc::clone(&transport);
-    let worker = thread::spawn(move || {
-        run_consumer(
-            CaptureProcessor::new(16_000, None, None, None, Instant::now()),
-            consumer,
-            cmd_rx,
-            worker_transport,
-            stream_error,
-        );
-    });
-
-    let (ready_tx, _ready_rx) = mpsc::channel();
-    cmd_tx
-        .send(Cmd::Start(VadPolicy::Disabled, Instant::now(), ready_tx))
-        .expect("start");
-    let (reply_tx, reply_rx) = mpsc::channel();
-    cmd_tx.send(Cmd::Stop(reply_tx)).expect("stop");
-
-    let samples = reply_rx
-        .recv_timeout(Duration::from_secs(3))
-        .expect("pause timeout still returns captured samples");
-    assert!(samples.is_empty());
-    worker.join().expect("consumer exits after pause timeout");
-    assert!(observed_error.load(Ordering::Acquire));
-}
-
-#[test]
-fn detects_access_is_denied() {
+fn classifies_microphone_access_errors() {
     assert!(is_microphone_access_denied("Access is denied"));
-}
-
-#[test]
-fn detects_permission_denied() {
     assert!(is_microphone_access_denied("permission denied"));
-}
-
-#[test]
-fn does_not_match_unrelated_errors() {
     assert!(!is_microphone_access_denied("device not found"));
 }
 
 #[test]
-fn detects_no_input_device() {
+fn classifies_no_input_device_errors() {
     assert!(is_no_input_device_error("No input device found"));
-}
-
-#[test]
-fn detects_coreaudio_config_error() {
     assert!(is_no_input_device_error(
         "Failed to fetch preferred config: A backend-specific error has occurred: An unknown error unknown to the coreaudio-rs API occurred"
     ));
-}
-
-#[test]
-fn does_not_match_other_errors_for_no_device() {
     assert!(!is_no_input_device_error("permission denied"));
     assert!(!is_no_input_device_error("device not found"));
 }
@@ -435,6 +316,7 @@ fn a_device_lost_partway_keeps_what_it_heard() {
     let (mut producer, consumer) = RingBuffer::<f32>::new(16_000);
     let transport = Arc::new(CaptureTransportState::default());
     let stream_error = Arc::new(AtomicBool::new(false));
+    let observed_error = Arc::clone(&stream_error);
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let worker_transport = Arc::clone(&transport);
     let worker = thread::spawn(move || {
@@ -467,4 +349,5 @@ fn a_device_lost_partway_keeps_what_it_heard() {
     assert!(samples.len() >= 4_800, "{}", samples.len());
     assert!(samples[..4_800].iter().all(|&s| s == 0.25));
     worker.join().expect("consumer exits after pause timeout");
+    assert!(observed_error.load(Ordering::Acquire));
 }

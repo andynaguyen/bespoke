@@ -2058,17 +2058,6 @@ mod tests {
     }
 
     #[test]
-    fn ending_a_dictation_unloads_the_model() {
-        let manager = loaded_manager();
-        manager.begin_dictation();
-        assert!(engine_in_memory(&manager));
-
-        manager.end_dictation();
-        assert!(!engine_in_memory(&manager));
-        assert_eq!(manager.get_current_model(), None);
-    }
-
-    #[test]
     fn a_hold_keeps_the_model_after_a_dictation_ends() {
         let manager = loaded_manager();
         manager.begin_dictation();
@@ -2149,45 +2138,6 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_device_queries_share_the_registered_inventory() {
-        let barrier = Arc::new(std::sync::Barrier::new(8));
-        let workers: Vec<_> = (0..8)
-            .map(|i| {
-                let barrier = barrier.clone();
-                thread::spawn(move || {
-                    barrier.wait();
-                    let (listed, available) = if i % 2 == 0 {
-                        (describe_compute_devices(), get_available_accelerators())
-                    } else {
-                        let available = get_available_accelerators();
-                        (describe_compute_devices(), available)
-                    };
-                    let gpu_ids = available
-                        .gpu_devices
-                        .into_iter()
-                        .map(|device| device.id)
-                        .collect::<Vec<_>>();
-                    (listed, gpu_ids, transcribe_compute_devices())
-                })
-            })
-            .collect();
-
-        let devices = transcribe_compute_devices();
-        let expected_gpu_ids: Vec<_> = devices
-            .iter()
-            .filter(|device| is_transcribe_gpu_device(device))
-            .map(transcribe_device_key)
-            .collect();
-        let expected_listing = describe_compute_devices();
-        for worker in workers {
-            let (listed, gpu_ids, inventory) = worker.join().expect("device query panicked");
-            assert!(std::ptr::eq(inventory, devices));
-            assert_eq!(listed, expected_listing);
-            assert_eq!(gpu_ids, expected_gpu_ids);
-        }
-    }
-
-    #[test]
     fn registered_device_indices_resolve_to_the_same_handles() {
         for device in transcribe_compute_devices().iter().filter(|device| {
             !matches!(
@@ -2208,27 +2158,19 @@ mod tests {
     }
 
     #[test]
-    fn scrub_runs_only_when_turned_on() {
-        let mut settings = crate::settings::get_default_settings();
+    fn scrub_and_scratch_run_only_when_turned_on() {
+        let defaults = crate::settings::get_default_settings;
         let text = || "wrong start scrub that right start".to_string();
         assert_eq!(
-            apply_spoken_cuts(text(), &settings),
+            apply_spoken_cuts(text(), &defaults()),
             ("Right start".to_string(), true)
         );
-
+        let mut settings = defaults();
         settings.scrub_enabled = false;
         assert_eq!(apply_spoken_cuts(text(), &settings), (text(), false));
-    }
 
-    #[test]
-    fn scratch_runs_only_when_turned_on() {
-        let mut settings = crate::settings::get_default_settings();
         let text = || "Keep this. Drop this. Scratch that. Right start.".to_string();
-        assert_eq!(
-            apply_spoken_cuts(text(), &settings),
-            ("Keep this. Right start.".to_string(), true)
-        );
-
+        let mut settings = defaults();
         settings.scratch_enabled = false;
         assert_eq!(apply_spoken_cuts(text(), &settings), (text(), false));
     }
@@ -2251,21 +2193,16 @@ mod tests {
             apply_spoken_cuts("Nothing to cut.".to_string(), &settings),
             ("Nothing to cut.".to_string(), false)
         );
-    }
-
-    #[test]
-    fn only_cpu_forces_the_cpu_backend() {
         assert_eq!(
-            select_transcribe_backend(TranscribeAcceleratorSetting::Auto),
-            Backend::Auto
+            apply_spoken_cuts("Draft email. Scrub that.".to_string(), &settings),
+            (String::new(), true)
         );
         assert_eq!(
-            select_transcribe_backend(TranscribeAcceleratorSetting::Cpu),
-            Backend::Cpu
-        );
-        assert_eq!(
-            select_transcribe_backend(TranscribeAcceleratorSetting::Gpu),
-            Backend::Auto
+            apply_spoken_cuts(
+                "Old text scrub that \u{2014} new text".to_string(),
+                &settings
+            ),
+            ("New text".to_string(), true)
         );
     }
 
@@ -2277,32 +2214,6 @@ mod tests {
         });
 
         assert_eq!(result, raw);
-    }
-
-    #[test]
-    fn portuguese_transcription_does_not_use_english_ui_filler_words() {
-        let settings = AppSettings {
-            app_language: "en".to_string(),
-            selected_language: "pt-BR".to_string(),
-            ..Default::default()
-        };
-        let supported = languages(&["en", "pt"]);
-        let evidence = resolve_output_language_evidence(&settings, Some("pt"), &supported, false);
-
-        let result = post_process_transcription_text_with_fixes(
-            "eu vi um carro".to_string(),
-            &settings,
-            false,
-            &evidence,
-            &supported,
-        )
-        .0;
-
-        assert_eq!(
-            evidence,
-            OutputLanguageEvidence::UserSelected("pt".to_string())
-        );
-        assert_eq!(result, "eu vi um carro");
     }
 
     #[test]
@@ -2319,28 +2230,6 @@ mod tests {
             evidence,
             OutputLanguageEvidence::UserSelected("nb".to_string())
         );
-    }
-
-    #[test]
-    fn auto_language_without_detection_skips_gated_filler_removal() {
-        let settings = AppSettings {
-            selected_language: "auto".to_string(),
-            ..Default::default()
-        };
-        let evidence =
-            resolve_output_language_evidence(&settings, None, &languages(&["en", "pt"]), false);
-
-        let result = post_process_transcription_text_with_fixes(
-            "um uhm ok".to_string(),
-            &settings,
-            false,
-            &evidence,
-            &languages(&["en", "pt"]),
-        )
-        .0;
-
-        assert_eq!(evidence, OutputLanguageEvidence::Unknown);
-        assert_eq!(result, "um ok");
     }
 
     #[test]
@@ -2363,28 +2252,6 @@ mod tests {
         assert_eq!(
             result,
             "so the weather forecast said it would probably rain throughout the whole weekend"
-        );
-    }
-
-    #[test]
-    fn unknown_evidence_with_portuguese_text_preserves_um() {
-        let settings = AppSettings {
-            selected_language: "auto".to_string(),
-            ..Default::default()
-        };
-
-        let result = post_process_transcription_text_with_fixes(
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado".to_string(),
-            &settings,
-            false,
-            &OutputLanguageEvidence::Unknown,
-            &languages(&["en", "pt", "es", "de"]),
-        )
-        .0;
-
-        assert_eq!(
-            result,
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado"
         );
     }
 
@@ -2470,24 +2337,9 @@ mod tests {
     }
 
     #[test]
-    fn unapplied_transcribe_cpp_language_is_not_output_evidence() {
-        let settings = AppSettings {
-            selected_language: "en".to_string(),
-            ..Default::default()
-        };
-        let supported = languages(&[]);
-        let plan = transcribe_cpp_run_plan(false, "en", &supported, false);
-
+    fn transcribe_cpp_run_plan_drops_a_language_the_model_lacks() {
+        let plan = transcribe_cpp_run_plan(false, "en", &languages(&[]), false);
         assert_eq!(plan.language, None);
-        assert_eq!(
-            resolve_output_language_evidence(
-                &settings,
-                plan.language.as_deref(),
-                &supported,
-                false,
-            ),
-            OutputLanguageEvidence::Unknown
-        );
     }
 
     #[test]

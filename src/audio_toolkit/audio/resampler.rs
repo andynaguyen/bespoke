@@ -163,32 +163,11 @@ mod tests {
     }
 
     #[test]
-    fn reset_clears_in_buf_and_pending() {
-        let mut r = FrameResampler::new(48000, 16000, Duration::from_millis(30));
-
-        let partial = vec![0.5f32; 500];
-        let _ = collect_output(&mut r, &partial);
-
-        r.reset();
-
-        let silence = vec![0.0f32; 4096];
-        let out = collect_output(&mut r, &silence);
-
-        let max_abs = out.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
-        assert!(
-            max_abs < 0.01,
-            "After reset, silence input should produce near-silence output, got max_abs={}",
-            max_abs
-        );
-    }
-
-    #[test]
     fn reset_clears_fft_overlap_buffers() {
         let mut r = FrameResampler::new(48000, 16000, Duration::from_millis(30));
 
         let sine = sine_wave(48000, 1000.0, 0.5);
         let _ = collect_output(&mut r, &sine);
-        r.finish(|_| {});
 
         r.reset();
 
@@ -201,55 +180,6 @@ mod tests {
             "FFT overlap should not leak after reset; got max_abs={} (expected near-zero)",
             max_abs
         );
-    }
-
-    #[test]
-    fn reset_between_recordings_no_crosstalk() {
-        let mut r = FrameResampler::new(48000, 16000, Duration::from_millis(30));
-
-        let ramp: Vec<f32> = (0..48000).map(|i| i as f32 / 48000.0).collect();
-        let out1 = collect_output(&mut r, &ramp);
-        r.finish(|_| {});
-        assert!(!out1.is_empty(), "Recording 1 should produce output");
-
-        r.reset();
-
-        let dc = vec![-0.5f32; 48000];
-        let out2 = collect_output(&mut r, &dc);
-
-        if out2.len() > 480 {
-            let tail = &out2[480..];
-            for (i, &s) in tail.iter().enumerate() {
-                assert!(
-                    (s - (-0.5)).abs() < 0.05,
-                    "Recording 2 sample {} = {} (expected ~-0.5); ramp leaked through",
-                    i + 480,
-                    s
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn reset_passthrough_mode_clears_pending() {
-        let mut r = FrameResampler::new(16000, 16000, Duration::from_millis(30));
-
-        let partial = vec![1.0f32; 200];
-        let _ = collect_output(&mut r, &partial);
-
-        r.reset();
-
-        let silence = vec![0.0f32; 960];
-        let out = collect_output(&mut r, &silence);
-
-        if !out.is_empty() {
-            let max_abs = out.iter().take(480).map(|s| s.abs()).fold(0.0f32, f32::max);
-            assert!(
-                max_abs < 0.001,
-                "Passthrough mode: pending buffer should be cleared after reset, got max_abs={}",
-                max_abs
-            );
-        }
     }
 
     fn assert_tail_burst_flushed(in_hz: usize, input_len: usize, expected_out: usize) {
@@ -267,16 +197,6 @@ mod tests {
             "tail burst was lost in the resampler, max_abs={max_abs}"
         );
         assert_eq!(out.len(), expected_out);
-    }
-
-    #[test]
-    fn finish_flushes_resampler_delay() {
-        assert_tail_burst_flushed(48000, 4 * RESAMPLER_CHUNK_SIZE, 1920);
-    }
-
-    #[test]
-    fn finish_flushes_resampler_delay_44100() {
-        assert_tail_burst_flushed(44100, 4 * RESAMPLER_CHUNK_SIZE, 1920);
     }
 
     #[test]

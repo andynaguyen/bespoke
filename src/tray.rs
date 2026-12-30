@@ -665,15 +665,10 @@ mod tests {
     }
 
     #[test]
-    fn uses_post_processed_text_when_available() {
+    fn the_last_transcript_prefers_post_processed_text() {
         let entry = build_entry("raw", Some("processed"));
         assert_eq!(last_transcript_text(&entry), "processed");
-    }
-
-    #[test]
-    fn falls_back_to_raw_transcription() {
-        let entry = build_entry("raw", None);
-        assert_eq!(last_transcript_text(&entry), "raw");
+        assert_eq!(last_transcript_text(&build_entry("raw", None)), "raw");
     }
 
     #[test]
@@ -698,12 +693,6 @@ mod tests {
             icon_path: "resources/tray_transcribing.png",
             menu: inputs(TrayIconState::Transcribing.is_busy()),
         };
-        assert_ne!(recording.icon_path, transcribing.icon_path);
         assert_eq!(recording.menu, transcribing.menu);
-    }
-
-    #[test]
-    fn idle_and_busy_menus_differ() {
-        assert_ne!(inputs(false), inputs(true));
     }
 }

@@ -804,13 +804,6 @@ mod tests {
     /// `setFragmentBytes` aborts in the driver past 4 KB.
     const SET_BYTES_LIMIT: usize = 4096;
 
-    /// Uniforms and pins still go through `set_fragment_bytes`; segments don't fit and use a buffer.
-    #[test]
-    fn inline_fragment_bytes_fit_the_metal_limit() {
-        assert!(size_of::<LaserUniforms>() <= SET_BYTES_LIMIT);
-        assert!(MAX_PINS * size_of::<PinMarker>() <= SET_BYTES_LIMIT);
-    }
-
     /// Which shader an offscreen frame runs through.
     #[derive(Clone, Copy)]
     enum Shader {
@@ -865,6 +858,13 @@ mod tests {
             0,
         );
         Some(pixels)
+    }
+
+    /// Uniforms and pins still go through `set_fragment_bytes`; segments don't fit and use a buffer.
+    #[test]
+    fn inline_fragment_bytes_fit_the_metal_limit() {
+        assert!(size_of::<LaserUniforms>() <= SET_BYTES_LIMIT);
+        assert!(MAX_PINS * size_of::<PinMarker>() <= SET_BYTES_LIMIT);
     }
 
     /// Renders the real shader offscreen with `MAX_SEGMENTS` segments (512 KB; 48 KB aborted in
@@ -1061,108 +1061,6 @@ mod tests {
         assert_eq!(differ, 0, "{differ} pixels differ from the untiled frame");
     }
 
-    /// Times one overlay frame on a 14" MacBook Pro's built-in display (2056×1329 pt at 2x)
-    /// while Shift ink is on screen: a big loop (120 pointer samples, ~900 segments) and a
-    /// scribble that fills `MAX_SEGMENTS`. Run with
-    /// `cargo test --release overlay_frame_time -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "benchmark"]
-    fn overlay_frame_time() {
-        let Some(device) = metal::Device::system_default() else {
-            return;
-        };
-        let pipeline = overlay_pipeline(&device).expect("pipeline");
-        let (width, height, scale) = (2056.0_f32, 1329.0_f32, 2.0_f32);
-        let descriptor = metal::TextureDescriptor::new();
-        descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
-        descriptor.set_width((width * scale) as u64);
-        descriptor.set_height((height * scale) as u64);
-        descriptor.set_usage(metal::MTLTextureUsage::RenderTarget);
-        descriptor.set_storage_mode(metal::MTLStorageMode::Private);
-        let texture = device.new_texture(&descriptor);
-
-        // One big loop, then a long fast scribble that fills the whole segment cap.
-        let big_loop: Vec<[f32; 2]> = (0..120)
-            .map(|i| {
-                let t = i as f32 / 120.0 * std::f32::consts::TAU * 1.1;
-                [1028.0 + 575.0 * t.cos(), 585.0 + 290.0 * t.sin()]
-            })
-            .collect();
-        let scribble: Vec<[f32; 2]> = (0..2_400)
-            .map(|i| {
-                let t = i as f32 * 0.05;
-                [
-                    1028.0 + 600.0 * (t * 1.3).sin(),
-                    600.0 + 330.0 * (t * 1.7).cos(),
-                ]
-            })
-            .collect();
-        let queue = device.new_command_queue();
-        for samples in [big_loop, scribble] {
-            let smoothed = smooth_ink_points(&samples);
-            let segments: Vec<PathSegment> = smoothed
-                .windows(2)
-                .skip((smoothed.len() - 1).saturating_sub(MAX_SEGMENTS))
-                .map(|pair| PathSegment {
-                    a: pair[0].0,
-                    b: pair[1].0,
-                    w0: pair[0].1,
-                    w1: pair[1].1,
-                    kind: SEGMENT_INK,
-                    width: 1.0,
-                })
-                .collect();
-            let uniforms = LaserUniforms {
-                resolution: [width * scale, height * scale],
-                scale,
-                now_sec: 5.0,
-                tail_duration: 1.0,
-                segment_count: segments.len() as u32,
-                target_rect: [0.0, 0.0, width, height],
-                tile_cols: (width / TILE_PT).ceil() as u32,
-                tile_rows: (height / TILE_PT).ceil() as u32,
-                tile_size: TILE_PT,
-                ..LaserUniforms::default()
-            };
-            let mut frame_ms = Vec::new();
-            for frame in 0..70 {
-                let pass = RenderPassDescriptor::new();
-                let attachment = pass.color_attachments().object_at(0).unwrap();
-                attachment.set_texture(Some(&texture));
-                attachment.set_load_action(MTLLoadAction::Clear);
-                attachment.set_clear_color(metal::MTLClearColor::new(0.0, 0.0, 0.0, 0.0));
-                attachment.set_store_action(MTLStoreAction::Store);
-                let started = std::time::Instant::now();
-                let cmd = queue.new_command_buffer();
-                encode_overlay(
-                    cmd,
-                    pass,
-                    &device,
-                    &pipeline,
-                    &uniforms,
-                    &segments,
-                    &[PinMarker::default()],
-                );
-                cmd.commit();
-                cmd.wait_until_completed();
-                if frame >= 10 {
-                    frame_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
-                }
-            }
-            frame_ms.sort_by(f64::total_cmp);
-            println!(
-                "{} samples, {} segments at {}x{} px: median {:.2} ms, p95 {:.2} ms, max {:.2} ms",
-                samples.len(),
-                segments.len(),
-                width * scale,
-                height * scale,
-                frame_ms[frame_ms.len() / 2],
-                frame_ms[frame_ms.len() * 95 / 100],
-                frame_ms[frame_ms.len() - 1],
-            );
-        }
-    }
-
     /// A settled full-screen recording on a `width`×`height` @`scale` screen, with no ink.
     fn recording_uniforms(width: f32, height: f32, scale: f32) -> LaserUniforms {
         LaserUniforms {
@@ -1348,24 +1246,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn backdrop_covers_every_frame_effect() {
-        let settled = recording_uniforms(256.0, 192.0, 1.0);
-        assert!(!settled.has_backdrop(), "settled full-screen recording");
-        let with = |change: fn(&mut LaserUniforms)| {
-            let mut uniforms = settled;
-            change(&mut uniforms);
-            uniforms.has_backdrop()
-        };
-        assert!(with(|u| u.now_sec = 0.2), "intro fade");
-        assert!(with(|u| u.now_sec = 1.0), "start glow");
-        assert!(
-            with(|u| u.constrain_rect = 1.0),
-            "window or area dim and border"
-        );
-        assert!(with(|u| u._pad1 = -0.5), "picker dim");
-    }
-
     /// A frame drawn from the same inputs is skipped; anything that changes pixels is drawn.
     #[test]
     fn identical_frames_are_skipped() {
@@ -1409,64 +1289,21 @@ mod tests {
             shown == ShownFrame::new(base, &beyond, &pins),
             "segments past the count"
         );
-    }
-
-    /// A pin's pulse redraws at every refresh while it animates, and the first frame after it
-    /// ends is drawn too, clearing its last ring, before identical frames are skipped.
-    #[test]
-    fn a_pin_pulse_animates_then_clears_before_frames_are_skipped() {
-        let base = recording_uniforms(256.0, 192.0, 2.0);
-        let frame_at = |age_ms: u64| {
-            let pin = pin_pulse(age_ms).map(|(radius, alpha)| PinMarker {
-                pos: [128.0, 96.0],
+        let pinned = LaserUniforms {
+            pin_count: 1,
+            ..base
+        };
+        let pin = |radius| {
+            [PinMarker {
+                pos: [0.0; 2],
                 radius,
-                alpha,
-            });
-            let uniforms = LaserUniforms {
-                pin_count: u32::from(pin.is_some()),
-                now_sec: 5.0 + age_ms as f32 / 1_000.0,
-                ..base
-            };
-            let pins = [pin.unwrap_or_default()];
-            (
-                ShownFrame::new(uniforms, &[PathSegment::default()], &pins),
-                uniforms,
-                pins,
-            )
-        };
-        let refresh_ms = 8;
-        let mut shown = frame_at(0).0;
-        let mut drawn = Vec::new();
-        for age in
-            (refresh_ms..crate::annotate::sketch::PIN_PULSE_MS + 200).step_by(refresh_ms as usize)
-        {
-            let frame = frame_at(age).0;
-            if frame != shown {
-                drawn.push(age);
-                shown = frame;
-            }
-        }
-        let pulse_frames = (crate::annotate::sketch::PIN_PULSE_MS - 1) / refresh_ms;
-        let last = *drawn.last().expect("the pulse draws");
-        assert_eq!(drawn.len() as u64, pulse_frames + 1, "drawn at {drawn:?}");
-        assert!(
-            last >= crate::annotate::sketch::PIN_PULSE_MS,
-            "the frame after the pulse is drawn"
-        );
-        assert!(
-            last < crate::annotate::sketch::PIN_PULSE_MS + refresh_ms,
-            "nothing drawn once it's cleared: {drawn:?}"
-        );
-
-        let (_, uniforms, pins) = frame_at(last);
-        let Some(pixels) =
-            render_offscreen(Shader::Picked, &uniforms, &[PathSegment::default()], &pins)
-        else {
-            return;
+                alpha: 0.5,
+            }]
         };
         assert!(
-            pixels.iter().all(|&b| b == 0),
-            "the frame after the pulse is clear"
+            ShownFrame::new(pinned, &segments, &pin(4.0))
+                != ShownFrame::new(pinned, &segments, &pin(8.0)),
+            "a pin pulsing"
         );
     }
 

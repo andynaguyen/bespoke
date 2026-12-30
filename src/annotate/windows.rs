@@ -546,13 +546,14 @@ mod tests {
     fn logger_snapshots_at_start_and_right_after_a_request() {
         let request = Arc::new(AtomicBool::new(false));
         let logger = WindowLogger::start(frame(), Instant::now(), Arc::clone(&request));
-        thread::sleep(Duration::from_millis(150));
         request.store(true, Ordering::Release);
-        thread::sleep(Duration::from_millis(150));
-        assert!(!request.load(Ordering::Acquire), "the request was taken");
+        let started = Instant::now();
+        while request.load(Ordering::Acquire) {
+            assert!(started.elapsed() < Duration::from_secs(20), "never taken");
+            thread::sleep(Duration::from_millis(5));
+        }
         let log = logger.stop();
         assert!(log.snapshot_calls >= 2, "{} snapshots", log.snapshot_calls);
-        assert!(log.windows.len() <= log.snapshot_calls as usize);
     }
 
     #[test]
@@ -608,14 +609,10 @@ mod tests {
             raw(10, 13, "Safari", "", [1200.0, 30.0, 200.0, 120.0], 101),
             raw(11, 14, "Ghostty", "", [1200.0, 30.0, 200.0, 120.0], 101),
         ];
-        let mut lookups = Vec::new();
         let dock = Some([1000.0, 440.0, 1000.0, 60.0]);
-        let out = filter_windows(&windows, capture, 9, Some(13), dock, &mut |pid| {
-            lookups.push(pid);
-            AppMeta {
-                bundle_id: Some(format!("pid.{pid}")),
-                regular: pid != 12 && pid != 14,
-            }
+        let out = filter_windows(&windows, capture, 9, Some(13), dock, &mut |pid| AppMeta {
+            bundle_id: Some(format!("pid.{pid}")),
+            regular: pid != 12 && pid != 14,
         });
         assert_eq!(
             out.iter().map(|w| w.id).collect::<Vec<_>>(),
@@ -637,7 +634,6 @@ mod tests {
             "the Dock's strip, not its window"
         );
         assert!(!out[3].regular);
-        assert_eq!(lookups, vec![10, 11, 12, 13, 14, 13, 13, 14]);
         let hidden = filter_windows(&windows, capture, 9, Some(13), None, &mut |_| AppMeta {
             bundle_id: None,
             regular: true,

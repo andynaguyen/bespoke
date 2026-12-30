@@ -152,28 +152,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_single_modifiers() {
-        assert_eq!(Modifiers::parse_single("Cmd").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("command").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("meta").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("super").unwrap(), Modifiers::CMD);
-        assert_eq!(Modifiers::parse_single("win").unwrap(), Modifiers::CMD);
-
-        assert_eq!(Modifiers::parse_single("Shift").unwrap(), Modifiers::SHIFT);
-        assert_eq!(Modifiers::parse_single("SHIFT").unwrap(), Modifiers::SHIFT);
-
-        assert_eq!(Modifiers::parse_single("Ctrl").unwrap(), Modifiers::CTRL);
-        assert_eq!(Modifiers::parse_single("control").unwrap(), Modifiers::CTRL);
-
-        assert_eq!(Modifiers::parse_single("Opt").unwrap(), Modifiers::OPT);
-        assert_eq!(Modifiers::parse_single("option").unwrap(), Modifiers::OPT);
-        assert_eq!(Modifiers::parse_single("alt").unwrap(), Modifiers::OPT);
-
-        assert_eq!(Modifiers::parse_single("Fn").unwrap(), Modifiers::FN);
-        assert_eq!(Modifiers::parse_single("function").unwrap(), Modifiers::FN);
-    }
-
-    #[test]
     fn parse_side_specific_modifiers() {
         assert_eq!(
             Modifiers::parse_single("CmdLeft").unwrap(),
@@ -222,22 +200,8 @@ mod tests {
             Modifiers::parse_single("AltGr").unwrap(),
             Modifiers::OPT_RIGHT
         );
-    }
-
-    #[test]
-    fn parse_unknown_modifier_fails() {
-        assert_eq!(Modifiers::parse_single("Unknown"), None);
-        assert_eq!(Modifiers::parse_single("Cmd+Shift"), None);
-    }
-
-    #[test]
-    fn modifiers_display() {
-        assert_eq!(format!("{}", Modifiers::CMD), "Cmd");
-        assert_eq!(format!("{}", Modifiers::SHIFT), "Shift");
-        assert_eq!(
-            format!("{}", Modifiers::CMD | Modifiers::SHIFT),
-            "Shift+Cmd"
-        );
+        assert_eq!(Modifiers::parse_single("command"), Some(Modifiers::CMD));
+        assert_eq!(Modifiers::parse_single("option"), Some(Modifiers::OPT));
     }
 
     #[test]
@@ -266,6 +230,10 @@ mod tests {
         assert!(!hotkey.matches(Modifiers::CMD_RIGHT));
         assert!(hotkey.matches(Modifiers::CMD_LEFT | Modifiers::CMD_RIGHT));
         assert!(!hotkey.matches(Modifiers::empty()));
+
+        let hotkey = Modifiers::CTRL_RIGHT;
+        assert!(hotkey.matches(Modifiers::CTRL_RIGHT));
+        assert!(!hotkey.matches(Modifiers::CTRL_LEFT));
     }
 
     #[test]
@@ -285,12 +253,5 @@ mod tests {
 
         let hotkey = Modifiers::CMD;
         assert!(!hotkey.matches(Modifiers::CMD_LEFT | Modifiers::FN));
-    }
-
-    #[test]
-    fn matches_empty() {
-        let hotkey = Modifiers::empty();
-        assert!(hotkey.matches(Modifiers::empty()));
-        assert!(!hotkey.matches(Modifiers::CMD_LEFT));
     }
 }

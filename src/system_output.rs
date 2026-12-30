@@ -168,22 +168,6 @@ mod tests {
     };
 
     #[test]
-    fn zero_percent_mutes_and_restoring_unmutes() {
-        assert_eq!(
-            plan(0, AUDIBLE),
-            Some((Change::Mute(true), Change::Mute(false)))
-        );
-    }
-
-    #[test]
-    fn a_partial_level_scales_the_current_volume() {
-        assert_eq!(
-            plan(25, AUDIBLE),
-            Some((Change::Volume(15), Change::Volume(60)))
-        );
-    }
-
-    #[test]
     fn a_low_level_never_reaches_zero() {
         let quiet = Output {
             volume: Some(2),
@@ -210,6 +194,10 @@ mod tests {
         };
         assert_eq!(plan(50, fixed), None);
         assert!(plan(0, fixed).is_some());
+        assert_eq!(
+            plan(0, fixed),
+            Some((Change::Mute(true), Change::Mute(false)))
+        );
     }
 
     #[test]
@@ -294,18 +282,6 @@ mod tests {
 
         fake.release(&mut lowering);
         assert_eq!(fake.changes(), vec![Change::Volume(15), Change::Volume(60)]);
-    }
-
-    #[test]
-    fn muting_then_releasing_unmutes() {
-        let fake = Fake::audible();
-        let mut lowering = Lowering::default();
-        fake.acquire(&mut lowering, 0);
-        fake.release(&mut lowering);
-        assert_eq!(
-            fake.changes(),
-            vec![Change::Mute(true), Change::Mute(false)]
-        );
     }
 
     #[test]

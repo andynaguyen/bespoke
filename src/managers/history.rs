@@ -1031,9 +1031,11 @@ mod tests {
             HistoryManager::record_usage_with_conn(&conn, timestamp, text, 1_000, app.as_ref())
                 .expect("record usage");
         };
-        record(day, "one two", Some("Slack"));
-        record(day + 60, "one two three", Some("Codex"));
-        record(day + 120, "one two", Some("Slack"));
+        // Slack wins on words alone: both have two dictations, and Codex sorts first.
+        record(day, "one two three", Some("Slack"));
+        record(day + 60, "one two three four", Some("Codex"));
+        record(day + 90, "one", Some("Codex"));
+        record(day + 120, "one two three", Some("Slack"));
         record(day + 180, "one two three four five", None);
         record(next_day, "one two three", None);
 
@@ -1062,7 +1064,8 @@ mod tests {
             HistoryManager::record_capture_with_conn(&conn, &capture).expect("record capture");
         };
         record(day, 30_000, 2, Some("Slack"));
-        record(day + 60, 10_000, 0, Some("Ghostty"));
+        // Ghostty has the longest capture and the most marks, but fewer captures.
+        record(day + 60, 60_000, 9, Some("Ghostty"));
         record(day + 120, 20_000, 3, Some("Slack"));
         record(day + 2 * 86_400, 5_000, 1, None);
 
@@ -1070,7 +1073,7 @@ mod tests {
         assert_eq!(days.len(), 2);
         assert_eq!(
             (days[0].captures, days[0].duration_ms, days[0].marks),
-            (3, 60_000, 5)
+            (3, 110_000, 14)
         );
         assert_eq!(days[0].top_app.as_deref(), Some("Slack"));
         assert_eq!(days[1].top_app, None);
@@ -1101,39 +1104,18 @@ mod tests {
     }
 
     #[test]
-    fn get_latest_completed_entry_returns_none_when_empty() {
+    fn latest_completed_entry_is_the_newest_with_text() {
         let conn = setup_conn();
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest entry");
-        assert!(entry.is_none());
-    }
-
-    #[test]
-    fn get_latest_completed_entry_returns_newest_entry() {
-        let conn = setup_conn();
+        let latest = || HistoryManager::get_latest_completed_entry_with_conn(&conn).expect("fetch");
+        assert!(latest().is_none());
         insert_entry(&conn, 100, "first", None);
         insert_entry(&conn, 200, "second", Some("processed"));
+        insert_entry(&conn, 300, "", None);
 
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest entry")
-            .expect("entry exists");
+        let entry = latest().expect("entry exists");
 
         assert_eq!(entry.timestamp, 200);
         assert_eq!(entry.transcription_text, "second");
         assert_eq!(entry.post_processed_text.as_deref(), Some("processed"));
-    }
-
-    #[test]
-    fn get_latest_completed_entry_skips_empty_entries() {
-        let conn = setup_conn();
-        insert_entry(&conn, 100, "completed", None);
-        insert_entry(&conn, 200, "", None);
-
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest completed entry")
-            .expect("completed entry exists");
-
-        assert_eq!(entry.timestamp, 100);
-        assert_eq!(entry.transcription_text, "completed");
     }
 }

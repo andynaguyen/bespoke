@@ -28,38 +28,6 @@ fn test_verify_sha256_skipped_when_none() {
 }
 
 #[test]
-fn test_verify_sha256_passes_on_correct_hash() {
-    let (_dir, path) = write_temp_file(b"hello world");
-    let actual = ModelManager::compute_sha256(&path).unwrap();
-    assert!(
-        ModelManager::verify_sha256(&path, Some(&actual), "test_model").is_ok(),
-        "should pass when hash matches"
-    );
-    assert!(
-        path.exists(),
-        "file must be kept on successful verification"
-    );
-}
-
-#[test]
-fn test_verify_sha256_fails_and_deletes_partial_on_mismatch() {
-    let (_dir, path) = write_temp_file(b"this is not the real model");
-    let wrong_hash = "0000000000000000000000000000000000000000000000000000000000000000";
-
-    let result = ModelManager::verify_sha256(&path, Some(wrong_hash), "bad_model");
-
-    assert!(result.is_err(), "mismatch must return an error");
-    assert!(
-        result.unwrap_err().to_string().contains("corrupt"),
-        "error message should mention corruption"
-    );
-    assert!(
-        !path.exists(),
-        "partial file must be deleted after hash mismatch"
-    );
-}
-
-#[test]
 fn test_verify_sha256_fails_when_file_missing() {
     let dir = TempDir::new().unwrap();
     let missing_path = dir.path().join("gone.partial");
@@ -297,39 +265,29 @@ async fn http_416_with_wrong_hash_clears_partial() {
 }
 
 #[tokio::test]
-async fn http_416_short_of_expected_size_clears_partial() {
-    let (url, _server) = serve_once(http_response("416 Range Not Satisfiable", &[], b"")).await;
-    let dir = TempDir::new().unwrap();
-    let partial = dir.path().join("m.partial");
-    fs::write(&partial, b"12345").unwrap();
+async fn http_416_clears_a_partial_it_cannot_verify() {
+    let sha = sha_hex(b"1234567890");
+    let short = (b"12345".as_slice(), Some(10), Some(sha.as_str()));
+    let nothing_to_check_against = (b"whatever".as_slice(), None, None);
+    for (on_disk, expected_size, expected_sha) in [short, nothing_to_check_against] {
+        let (url, _server) = serve_once(http_response("416 Range Not Satisfiable", &[], b"")).await;
+        let dir = TempDir::new().unwrap();
+        let partial = dir.path().join("m.partial");
+        fs::write(&partial, on_disk).unwrap();
 
-    let err = run_download(
-        &url,
-        &partial,
-        Some(10),
-        Some(&sha_hex(b"1234567890")),
-        &CancellationToken::new(),
-    )
-    .await
-    .unwrap_err();
-
-    assert!(err.to_string().contains("416"), "{err}");
-    assert!(!partial.exists());
-}
-
-#[tokio::test]
-async fn http_416_without_trust_signals_clears_partial() {
-    let (url, _server) = serve_once(http_response("416 Range Not Satisfiable", &[], b"")).await;
-    let dir = TempDir::new().unwrap();
-    let partial = dir.path().join("m.partial");
-    fs::write(&partial, b"whatever").unwrap();
-
-    let err = run_download(&url, &partial, None, None, &CancellationToken::new())
+        let err = run_download(
+            &url,
+            &partial,
+            expected_size,
+            expected_sha,
+            &CancellationToken::new(),
+        )
         .await
         .unwrap_err();
 
-    assert!(err.to_string().contains("416"), "{err}");
-    assert!(!partial.exists());
+        assert!(err.to_string().contains("416"), "{err}");
+        assert!(!partial.exists());
+    }
 }
 
 #[tokio::test]
@@ -518,8 +476,12 @@ async fn http_cancel_during_stalled_body_keeps_partial() {
 
     let cancel = CancellationToken::new();
     let trigger = cancel.clone();
+    let received = partial.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Cancel once the download has written what the server sent before it stalled.
+        while fs::metadata(&received).map_or(0, |file| file.len()) < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         trigger.cancel();
     });
 

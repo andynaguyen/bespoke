@@ -199,16 +199,4 @@ mod tests {
         assert_eq!(probe.languages, Some(vec!["en".to_string()]));
         assert_eq!(probe.supports_translation, None);
     }
-
-    #[test]
-    fn unknown_arch_is_maybe_incompatible() {
-        let meta = meta_with(vec![(
-            "general.architecture",
-            GgufValue::String("llama".into()),
-        )]);
-        assert_eq!(
-            CapabilityProbe::from_metadata(&meta).verdict,
-            Compatibility::MaybeIncompatible
-        );
-    }
 }

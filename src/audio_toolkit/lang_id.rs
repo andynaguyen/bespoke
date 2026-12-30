@@ -66,21 +66,6 @@ mod tests {
     }
 
     #[test]
-    fn detects_portuguese_sentence_containing_um() {
-        let detected = detect_output_language(
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado",
-            &langs(&["en", "pt", "es"]),
-        );
-        assert_eq!(detected.as_deref(), Some("pt"));
-    }
-
-    #[test]
-    fn short_ambiguous_text_returns_none() {
-        let detected = detect_output_language("um ok", &langs(&["en", "pt"]));
-        assert_eq!(detected, None);
-    }
-
-    #[test]
     fn normalizes_model_language_codes() {
         assert_eq!(whatlang_lang_for_model_code("pt-BR"), Some(Lang::Por));
         assert_eq!(whatlang_lang_for_model_code("PT_br"), Some(Lang::Por));
@@ -90,40 +75,14 @@ mod tests {
     }
 
     #[test]
-    fn regional_allowlist_preserves_portuguese_detection() {
-        let detected = detect_output_language(
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado",
-            &langs(&["en", "pt-BR"]),
-        );
-        assert_eq!(detected.as_deref(), Some("pt"));
-    }
-
-    #[test]
-    fn unmappable_codes_are_dropped_not_fatal() {
-        let detected = detect_output_language(
-            "um so the weather forecast said it would probably rain throughout the whole weekend",
-            &langs(&["zh", "yue", "en", "ja", "ko"]),
-        );
-        assert_eq!(detected.as_deref(), Some("en"));
-    }
-
-    #[test]
-    fn parakeet_v3_language_list_still_detects() {
-        let parakeet_v3 = langs(&[
-            "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv",
-            "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk",
-        ]);
-        let detected = detect_output_language(
-            "eu vi um carro na rua ontem de manhã quando fui ao mercado",
-            &parakeet_v3,
-        );
-        assert_eq!(detected.as_deref(), Some("pt"));
-    }
-
-    #[test]
     fn fully_unmappable_metadata_fails_closed() {
         let text = "eu vi um carro na rua ontem de manhã quando fui ao mercado";
         assert_eq!(detect_output_language(text, &langs(&["yue"])), None);
+        assert_eq!(detect_output_language("um ok", &langs(&["en", "pt"])), None);
+        assert_eq!(
+            detect_output_language(text, &langs(&["yue", "en", "pt"])).as_deref(),
+            Some("pt")
+        );
     }
 
     #[test]

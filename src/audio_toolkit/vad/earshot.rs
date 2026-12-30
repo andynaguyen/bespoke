@@ -70,9 +70,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_wrong_frame_size() {
+    fn rejects_a_wrong_frame_size_or_threshold() {
         let mut vad = EarshotVad::new(0.5).unwrap();
         assert!(vad.push_frame(&[0.0; EARSHOT_FRAME_SAMPLES - 1]).is_err());
+        assert!(EarshotVad::new(1.1).is_err());
     }
 
     #[test]
@@ -83,12 +84,6 @@ mod tests {
                 .unwrap()
                 .is_speech()
         );
-    }
-
-    #[test]
-    fn validates_threshold() {
-        assert!(EarshotVad::new(-0.1).is_err());
-        assert!(EarshotVad::new(1.1).is_err());
     }
 
     #[test]

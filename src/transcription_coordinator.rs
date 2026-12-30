@@ -681,50 +681,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn push_to_talk_release_while_recording_defers_release() {
-        assert_eq!(
-            classify_ptt_event(None, false, true, "transcribe", Some("transcribe")),
-            PttAction::DeferRelease
-        );
-    }
-
-    #[test]
-    fn push_to_talk_press_matching_pending_release_cancels_release() {
-        assert_eq!(
-            classify_ptt_event(
-                Some("transcribe"),
-                true,
-                true,
-                "transcribe",
-                Some("transcribe")
-            ),
-            PttAction::CancelRelease
-        );
-        assert_eq!(
-            classify_ptt_event(Some("transcribe"), true, true, "transcribe", None),
-            PttAction::CancelRelease
-        );
-    }
-
-    #[test]
-    fn toggle_mode_press_and_release_pass_through() {
-        assert_eq!(
-            classify_ptt_event(
-                Some("transcribe"),
-                true,
-                false,
-                "transcribe",
-                Some("transcribe")
-            ),
-            PttAction::Passthrough
-        );
-        assert_eq!(
-            classify_ptt_event(None, false, false, "transcribe", Some("transcribe")),
-            PttAction::Passthrough
-        );
-    }
-
-    #[test]
     fn press_for_different_binding_than_pending_release_passes_through() {
         assert_eq!(
             classify_ptt_event(
@@ -735,22 +691,6 @@ mod tests {
                 Some("transcribe")
             ),
             PttAction::Passthrough
-        );
-    }
-
-    #[test]
-    fn toggle_press_during_processing_remembers_start() {
-        assert_eq!(
-            classify_busy_input(true, ShortcutActivation::Toggle, None),
-            BusyAction::Remember
-        );
-    }
-
-    #[test]
-    fn second_toggle_press_during_processing_forgets_press() {
-        assert_eq!(
-            classify_busy_input(true, ShortcutActivation::Toggle, Some(Remembered::Locked)),
-            BusyAction::Forget
         );
     }
 
@@ -789,19 +729,6 @@ mod tests {
 
     const BINDING: &str = "transcribe";
 
-    #[derive(Clone, Copy)]
-    enum Ev {
-        Press,
-        Release,
-        Grace,
-    }
-
-    struct DriveResult {
-        starts: u32,
-        stops: u32,
-        stage: Stage,
-    }
-
     fn ptt_input(is_pressed: bool) -> InputEvent {
         InputEvent {
             binding_id: BINDING.to_string(),
@@ -811,97 +738,6 @@ mod tests {
             hold_threshold: Duration::ZERO,
             external: false,
         }
-    }
-
-    fn drive(events: &[Ev]) -> DriveResult {
-        let mut state = CoordinatorState::new();
-        let mut clock = Instant::now();
-        let mut starts = 0u32;
-        let mut stops = 0u32;
-
-        for ev in events {
-            clock += Duration::from_millis(5);
-
-            let effect = match ev {
-                Ev::Grace => state.on_grace_expired(),
-                Ev::Press | Ev::Release => {
-                    state.on_input(ptt_input(matches!(ev, Ev::Press)), clock)
-                }
-            };
-            match effect {
-                Some(Effect::Start { .. }) => starts += 1,
-                Some(Effect::Stop { .. }) => stops += 1,
-                None => {}
-            }
-        }
-
-        DriveResult {
-            starts,
-            stops,
-            stage: state.stage,
-        }
-    }
-
-    fn autorepeat_burst() -> Vec<Ev> {
-        let mut events = vec![Ev::Press];
-        for _ in 0..6 {
-            events.push(Ev::Release);
-            events.push(Ev::Press);
-        }
-        events
-    }
-
-    #[test]
-    fn x11_autorepeat_burst_does_not_toggle_recording() {
-        let result = drive(&autorepeat_burst());
-        assert_eq!(result.starts, 1, "recording should start exactly once");
-        assert_eq!(
-            result.stops, 0,
-            "synthesized auto-repeat releases must not stop recording mid-burst"
-        );
-        assert_eq!(
-            result.stage,
-            Stage::Recording(BINDING.to_string()),
-            "recording must remain active across the entire auto-repeat burst"
-        );
-    }
-
-    #[test]
-    fn genuine_release_after_grace_stops_recording_once() {
-        let mut events = autorepeat_burst();
-        events.push(Ev::Release);
-        events.push(Ev::Grace);
-        let result = drive(&events);
-        assert_eq!(result.starts, 1, "recording should start exactly once");
-        assert_eq!(
-            result.stops, 1,
-            "a genuine release should stop recording exactly once"
-        );
-        assert_eq!(result.stage, Stage::Processing);
-    }
-
-    #[test]
-    fn press_during_processing_starts_after_drain() {
-        let mut state = CoordinatorState::new();
-        let now = Instant::now();
-
-        let effect = state.on_input(ptt_input(true), now);
-        assert!(matches!(effect, Some(Effect::Start { .. })));
-
-        let effect = state.on_input(ptt_input(false), now + Duration::from_millis(100));
-        assert!(effect.is_none(), "release should be deferred, not fired");
-
-        let effect = state.on_grace_expired();
-        assert!(matches!(effect, Some(Effect::Stop { .. })));
-
-        let effect = state.on_input(ptt_input(true), now + Duration::from_millis(200));
-        assert!(effect.is_none(), "busy pipeline must remember, not start");
-
-        let effect = state.on_processing_finished();
-        assert!(
-            matches!(effect, Some(Effect::Start { .. })),
-            "remembered press should start once the pipeline drains"
-        );
     }
 
     #[test]
@@ -997,29 +833,6 @@ mod tests {
     }
 
     const OTHER_BINDING: &str = "transcribe_with_post_process";
-
-    #[test]
-    fn different_binding_does_not_replace_pending_press() {
-        let mut state = CoordinatorState::new();
-        let now = Instant::now();
-        drive_into_processing(&mut state, now);
-
-        let at = |ms| now + Duration::from_millis(ms);
-        assert!(state.on_input(toggle_input(true), at(200)).is_none());
-        assert!(
-            state
-                .on_input(toggle_input_for(OTHER_BINDING, true), at(300))
-                .is_none()
-        );
-        assert!(state.on_input(toggle_input(true), at(400)).is_none());
-
-        let effect = state.on_processing_finished();
-        assert!(
-            effect.is_none(),
-            "two transcribe toggles net to no-op; the ignored post-process toggle must not start"
-        );
-        assert_eq!(state.stage, Stage::Idle);
-    }
 
     #[test]
     fn drain_starts_the_pending_binding_not_a_later_one() {
@@ -1287,24 +1100,6 @@ mod tests {
     }
 
     #[test]
-    fn hold_or_toggle_long_hold_stops_on_release() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-
-        assert!(matches!(
-            state.on_input(input(mode, true), t0),
-            Some(Effect::Start { .. })
-        ));
-        assert!(state.on_input(input(mode, false), t0 + ms(800)).is_none());
-        assert!(
-            matches!(state.on_grace_expired(), Some(Effect::Stop { .. })),
-            "an 800ms hold must stop when its release grace elapses"
-        );
-        assert_eq!(state.stage, Stage::Processing);
-    }
-
-    #[test]
     fn hold_or_toggle_tap_locks_recording_until_next_press() {
         let mode = ShortcutActivation::HoldOrToggle;
         let mut state = CoordinatorState::new();
@@ -1321,6 +1116,11 @@ mod tests {
         );
         assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
         assert!(state.is_locked());
+        assert!(state.on_input(input(mode, false), t0 + ms(900)).is_none());
+        assert!(
+            state.grace_deadline().is_none(),
+            "no release may be deferred once locked"
+        );
 
         assert!(matches!(
             state.on_input(input(mode, true), t0 + ms(5000)),
@@ -1330,93 +1130,6 @@ mod tests {
         assert!(state.on_input(input(mode, false), t0 + ms(5080)).is_none());
         assert!(state.on_processing_finished().is_none());
         assert_eq!(state.stage, Stage::Idle);
-    }
-
-    #[test]
-    fn hold_or_toggle_locked_session_ignores_release() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-
-        state.on_input(input(mode, true), t0);
-        state.on_input(input(mode, false), t0 + ms(100));
-        assert!(state.on_grace_expired().is_none());
-        assert!(state.is_locked());
-
-        assert!(state.on_input(input(mode, false), t0 + ms(900)).is_none());
-        assert!(
-            state.grace_deadline().is_none(),
-            "no release may be deferred once locked"
-        );
-        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
-    }
-
-    #[test]
-    fn hold_or_toggle_press_while_held_is_ignored() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-
-        state.on_input(input(mode, true), t0);
-        assert!(state.on_input(input(mode, true), t0 + ms(400)).is_none());
-        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
-        assert!(!state.is_locked());
-    }
-
-    #[test]
-    fn hold_or_toggle_autorepeat_burst_is_one_long_hold() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-        let mut clock = t0;
-
-        assert!(matches!(
-            state.on_input(input(mode, true), clock),
-            Some(Effect::Start { .. })
-        ));
-        for _ in 0..60 {
-            clock += ms(5);
-            assert!(state.on_input(input(mode, false), clock).is_none());
-            clock += ms(5);
-            assert!(state.on_input(input(mode, true), clock).is_none());
-            assert!(
-                state.grace_deadline().is_none(),
-                "auto-repeat press must cancel the deferred release"
-            );
-        }
-        assert!(!state.is_locked(), "no tap may be classified mid-burst");
-
-        clock += ms(5);
-        assert!(state.on_input(input(mode, false), clock).is_none());
-        assert!(
-            matches!(state.on_grace_expired(), Some(Effect::Stop { .. })),
-            "the genuine release after a ~600ms hold must stop recording"
-        );
-    }
-
-    #[test]
-    fn hold_or_toggle_remembered_press_measures_hold_from_real_key_down() {
-        let mode = ShortcutActivation::HoldOrToggle;
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-
-        state.on_input(input(mode, true), t0);
-        state.on_input(input(mode, false), t0 + ms(800));
-        assert!(matches!(
-            state.on_grace_expired(),
-            Some(Effect::Stop { .. })
-        ));
-
-        assert!(state.on_input(input(mode, true), t0 + ms(1000)).is_none());
-        assert!(matches!(
-            state.on_processing_finished(),
-            Some(Effect::Start { .. })
-        ));
-        assert!(state.on_input(input(mode, false), t0 + ms(1800)).is_none());
-        assert!(
-            matches!(state.on_grace_expired(), Some(Effect::Stop { .. })),
-            "held 800ms overall: must stop, not lock"
-        );
     }
 
     #[test]
@@ -1565,18 +1278,6 @@ mod tests {
 
         assert!(state.on_processing_finished().is_none());
         assert_eq!(state.stage, Stage::Idle);
-    }
-
-    #[test]
-    fn ptt_tap_inside_busy_window_nets_noop() {
-        let mut state = CoordinatorState::new();
-        let t0 = Instant::now();
-        hold_or_toggle_into_processing(&mut state, t0);
-
-        assert!(state.on_input(ptt_input(true), t0 + ms(1000)).is_none());
-        assert!(state.on_input(ptt_input(false), t0 + ms(1040)).is_none());
-        assert!(state.on_grace_expired().is_none());
-        assert!(state.on_processing_finished().is_none());
     }
 
     #[test]

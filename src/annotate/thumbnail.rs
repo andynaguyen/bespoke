@@ -133,6 +133,7 @@ mod tests {
         let source = dir.join("frame.png");
         image::RgbaImage::new(2560, 1440).save(&source).unwrap();
 
+        assert_eq!(existing(&dir), None);
         write(&source, &dir).unwrap();
 
         let thumbnail = existing(&dir).unwrap();
@@ -143,13 +144,6 @@ mod tests {
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "tmp"))
             .count();
         assert_eq!(leftovers, 0);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn existing_is_none_before_a_write() {
-        let dir = temp_dir("none");
-        assert_eq!(existing(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

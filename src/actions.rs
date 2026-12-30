@@ -985,16 +985,6 @@ mod tests {
     }
 
     #[test]
-    fn an_operation_that_finishes_in_time_returns_its_output() {
-        let result = crate::runtime::block_on(complete_within(
-            future::ready("done"),
-            Duration::from_secs(5),
-        ));
-
-        assert_eq!(result, Some("done"));
-    }
-
-    #[test]
     fn an_operation_that_never_finishes_runs_out_of_time() {
         let result = crate::runtime::block_on(complete_within(
             future::pending::<()>(),

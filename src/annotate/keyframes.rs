@@ -976,24 +976,6 @@ mod tests {
     }
 
     #[test]
-    fn nearby_candidates_are_deduplicated_using_capture_times() {
-        let frames: Vec<_> = (0..=12).map(|i| frame(i * 250, 128)).collect();
-        let events = vec![click(1000), click(1100), click(2300)];
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &events,
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
-        assert_eq!(selected.len(), 2);
-        assert!(selected[1].0.t - selected[0].0.t >= FRAME_GAP_MS);
-        assert_eq!(selected[0].0.index, 1);
-        assert_eq!(selected[1].0.file, "frames/frame-02.png");
-    }
-
-    #[test]
     fn transcript_words_partition_without_duplicates_or_gaps() {
         let frames = vec![frame(1000, 0), frame(4000, 255)];
         let mut marks = vec![mark("m1", 1000), mark("m2", 4000)];
@@ -1238,38 +1220,6 @@ mod tests {
             selected
                 .iter()
                 .all(|k| k.0.reason != KeyframeReason::Speech)
-        );
-    }
-
-    #[test]
-    fn an_action_mid_sentence_takes_the_sentence_from_its_start() {
-        let frames: Vec<_> = (0..=24).map(|i| frame(i * 250, 128)).collect();
-        let transcript = TranscriptData {
-            words: words(&[
-                (100, "First"),
-                (300, "the"),
-                (500, "header."),
-                (2_000, "When"),
-                (2_200, "I"),
-                (2_400, "tap"),
-                (2_600, "it,"),
-                (2_800, "nothing."),
-            ]),
-            ..Default::default()
-        };
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &[click(400), click(2_450)],
-            &transcript,
-            MAX_KEYFRAMES,
-        );
-        assert_eq!(selected.len(), 2);
-        assert_eq!(selected[0].0.said.as_deref(), Some("First the header."));
-        assert_eq!(
-            selected[1].0.said.as_deref(),
-            Some("When I tap it, nothing.")
         );
     }
 

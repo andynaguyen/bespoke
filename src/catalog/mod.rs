@@ -153,43 +153,31 @@ pub fn rank_of(model_id: &str) -> u32 {
 mod tests {
     use super::*;
     use crate::managers::model_capabilities::KNOWN_ARCHES;
-    use std::collections::BTreeSet;
 
     #[test]
-    fn catalog_parses_and_is_nonempty() {
-        assert!(!CATALOG.is_empty(), "bundled catalog should contain models");
-    }
-
-    #[test]
-    fn ids_are_unique() {
-        let mut ids: Vec<&str> = CATALOG.iter().map(|d| d.id.as_str()).collect();
-        ids.sort_unstable();
-        let before = ids.len();
-        ids.dedup();
-        assert_eq!(before, ids.len(), "catalog descriptor ids must be unique");
-    }
-
-    #[test]
-    fn pure_diarization_models_are_not_downloadable() {
-        assert!(
-            CATALOG
-                .iter()
-                .all(|model| model.caps.architecture.as_deref() != Some("sortformer")),
-            "Sortformer produces speaker segments, not transcription text"
-        );
-    }
-
-    #[test]
-    fn scores_are_normalised_0_to_1() {
+    fn every_catalog_model_is_unique_supported_and_downloadable() {
+        let mut seen = std::collections::HashSet::new();
         for d in CATALOG.iter() {
-            assert!((0.0..=1.0).contains(&d.speed_score), "{} speed", d.id);
-            assert!((0.0..=1.0).contains(&d.accuracy_score), "{} acc", d.id);
-        }
-    }
-
-    #[test]
-    fn every_catalog_model_has_mirror_fallbacks_with_hashes() {
-        for d in CATALOG.iter() {
+            assert!(seen.insert(&d.id), "{}: duplicate id", d.id);
+            let architecture = d.caps.architecture.as_deref();
+            assert_ne!(
+                architecture,
+                Some("sortformer"),
+                "{}: diarization only",
+                d.id
+            );
+            assert!(
+                architecture.is_none_or(|a| KNOWN_ARCHES.contains(&a)),
+                "{}: unknown architecture",
+                d.id
+            );
+            assert!(
+                [d.speed_score, d.accuracy_score]
+                    .iter()
+                    .all(|s| (0.0..=1.0).contains(s)),
+                "{}: score out of range",
+                d.id
+            );
             let mirrors = mirror_fallbacks(&d.id);
             assert!(!mirrors.is_empty(), "{}: no mirror fallbacks", d.id);
             for m in &mirrors {
@@ -202,20 +190,5 @@ mod tests {
                 assert!(m.url.starts_with("https://"), "{}: bad url {}", d.id, m.url);
             }
         }
-    }
-
-    #[test]
-    fn catalog_architectures_are_known_to_capability_probe() {
-        let missing: BTreeSet<&str> = CATALOG
-            .iter()
-            .filter_map(|d| d.caps.architecture.as_deref())
-            .filter(|arch| !KNOWN_ARCHES.contains(arch))
-            .collect();
-
-        assert!(
-            missing.is_empty(),
-            "catalog architecture(s) missing from KNOWN_ARCHES: {:?}",
-            missing
-        );
     }
 }

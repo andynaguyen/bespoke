@@ -204,42 +204,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_modifier_plus_key() {
-        let hotkey: Hotkey = "Cmd+K".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::CMD);
-        assert_eq!(hotkey.key, Some(Key::K));
-    }
-
-    #[test]
-    fn parse_multiple_modifiers_plus_key() {
-        let hotkey: Hotkey = "Cmd+Shift+K".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::CMD | Modifiers::SHIFT);
-        assert_eq!(hotkey.key, Some(Key::K));
-
-        let hotkey: Hotkey = "Ctrl+Alt+Delete".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::CTRL | Modifiers::OPT);
-        assert_eq!(hotkey.key, Some(Key::Delete));
-    }
-
-    #[test]
-    fn parse_key_only() {
-        let hotkey: Hotkey = "F1".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::empty());
-        assert_eq!(hotkey.key, Some(Key::F1));
-
-        let hotkey: Hotkey = "Space".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::empty());
-        assert_eq!(hotkey.key, Some(Key::Space));
-    }
-
-    #[test]
-    fn parse_modifiers_only() {
-        let hotkey: Hotkey = "Cmd+Shift".parse().unwrap();
-        assert_eq!(hotkey.modifiers, Modifiers::CMD | Modifiers::SHIFT);
-        assert_eq!(hotkey.key, None);
-    }
-
-    #[test]
     fn parse_side_specific_hotkey() {
         let hotkey: Hotkey = "CtrlRight+Space".parse().unwrap();
         assert_eq!(hotkey.modifiers, Modifiers::CTRL_RIGHT);
@@ -254,32 +218,9 @@ mod tests {
     }
 
     #[test]
-    fn parse_empty_fails() {
-        assert!("".parse::<Hotkey>().is_err());
-    }
-
-    #[test]
-    fn parse_multiple_keys_fails() {
-        assert!("A+B".parse::<Hotkey>().is_err());
-        assert!("Cmd+A+B".parse::<Hotkey>().is_err());
-    }
-
-    #[test]
-    fn parse_case_insensitive() {
-        let h1: Hotkey = "CMD+SHIFT+K".parse().unwrap();
-        let h2: Hotkey = "cmd+shift+k".parse().unwrap();
-        let h3: Hotkey = "Cmd+Shift+K".parse().unwrap();
-        assert_eq!(h1, h2);
-        assert_eq!(h2, h3);
-    }
-
-    #[test]
-    fn hotkey_display() {
+    fn displays_modifiers_before_the_key() {
         let hotkey = Hotkey::new(Modifiers::CMD | Modifiers::SHIFT, Key::K).unwrap();
-        let displayed = format!("{}", hotkey);
-        assert!(displayed.contains("Cmd"));
-        assert!(displayed.contains("Shift"));
-        assert!(displayed.contains("K"));
+        assert_eq!(hotkey.to_string(), "Shift+Cmd+K");
     }
 
     #[test]

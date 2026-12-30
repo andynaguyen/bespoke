@@ -645,10 +645,7 @@ mod tests {
         let view = [328.5, 37.0, 1395.5, 1076.0];
         assert_eq!(shift([0.0, 41.0, 1395.0, 1076.0], view), [328.5, -4.0]);
         assert_eq!(shift([328.0, 37.0, 1395.0, 1076.0], view), [0.0; 2]);
-    }
-
-    #[test]
-    fn a_page_that_moves_as_it_scrolls_stays_where_it_says() {
+        // Safari: a page taller than its view moves as it scrolls.
         let view = [0.0, 100.0, 1000.0, 800.0];
         assert_eq!(shift([0.0, -300.0, 1000.0, 3000.0], view), [0.0; 2]);
     }
@@ -675,20 +672,5 @@ mod tests {
         let circle = [100.0, 100.0, 200.0, 100.0];
         assert!(fits([90.0, 105.0, 190.0, 80.0], circle));
         assert!(!fits([0.0, 105.0, 400.0, 80.0], circle));
-    }
-
-    #[test]
-    fn without_the_permission_a_search_says_what_to_do() {
-        if crate::ui::platform::accessibility_granted() {
-            return;
-        }
-        let app = Wanted {
-            pid: 1,
-            name: "App".into(),
-            id: None,
-        };
-        let error = find(&app, &Query::default()).err().unwrap_or_default();
-        assert!(error.contains("Pass `rect`"), "{error}");
-        assert!(describe_at([10.0, 10.0]).is_none());
     }
 }
