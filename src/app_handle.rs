@@ -1,8 +1,8 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::{Mutex, RwLock};
@@ -305,64 +305,84 @@ fn resource_dir() -> &'static Path {
 
 pub struct Store {
     path: PathBuf,
-    values: Mutex<serde_json::Map<String, serde_json::Value>>,
-    /// The file holds something this store lost, so `write` moves it to a backup first.
-    damaged: AtomicBool,
+    contents: Mutex<StoreContents>,
+}
+
+struct StoreContents {
+    values: serde_json::Map<String, serde_json::Value>,
+    file: StoreFile,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum StoreFile {
+    Missing,
+    Loaded,
+    /// Holds something this store lost, so the next write backs it up first.
+    Damaged,
+    Written,
 }
 
 impl Store {
     fn load(path: PathBuf) -> Self {
         let read = std::fs::read(&path);
-        let missing = matches!(&read, Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let missing = matches!(&read, Err(e) if e.kind() == ErrorKind::NotFound);
         let values =
             read.map_err(Error::from)
                 .and_then(|bytes| match serde_json::from_slice(&bytes)? {
                     serde_json::Value::Object(map) => Ok(map),
                     _ => Err(anyhow::anyhow!("not a JSON object")),
                 });
-        let damaged = !missing && values.is_err();
-        if let (true, Err(e)) = (damaged, &values) {
-            log::error!("Failed to load store {}: {}", path.display(), e);
-        }
+        let file = match &values {
+            Ok(_) => StoreFile::Loaded,
+            Err(_) if missing => StoreFile::Missing,
+            Err(e) => {
+                log::error!("Failed to load store {}: {}", path.display(), e);
+                StoreFile::Damaged
+            }
+        };
+        let values = values.unwrap_or_default();
         Self {
             path,
-            values: Mutex::new(values.unwrap_or_default()),
-            damaged: AtomicBool::new(damaged),
+            contents: Mutex::new(StoreContents { values, file }),
         }
     }
 
-    pub fn is_damaged(&self) -> bool {
-        self.damaged.load(Ordering::Relaxed)
+    /// Whether there was no file to load.
+    pub fn is_new(&self) -> bool {
+        self.contents.lock().file == StoreFile::Missing
     }
 
     /// Makes the next write keep a backup of the file, for a caller that can't use a value in it.
     pub fn mark_damaged(&self) {
-        self.damaged.store(true, Ordering::Relaxed);
+        let mut contents = self.contents.lock();
+        if contents.file == StoreFile::Loaded {
+            contents.file = StoreFile::Damaged;
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<serde_json::Value> {
-        self.values.lock().get(key).cloned()
+        self.contents.lock().values.get(key).cloned()
     }
 
     pub fn set(&self, key: impl Into<String>, value: serde_json::Value) {
-        let mut values = self.values.lock();
-        values.insert(key.into(), value);
-        self.write(&values);
+        let mut contents = self.contents.lock();
+        contents.values.insert(key.into(), value);
+        self.write(&mut contents);
     }
 
-    fn write(&self, values: &serde_json::Map<String, serde_json::Value>) {
+    fn write(&self, contents: &mut StoreContents) {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let result = serde_json::to_vec_pretty(values)
+        let result = serde_json::to_vec_pretty(&contents.values)
             .map_err(anyhow::Error::from)
             .and_then(|bytes| {
                 let tmp = self.path.with_extension("json.tmp");
                 std::fs::write(&tmp, bytes)?;
-                if self.is_damaged() {
-                    self.move_to_backup()?;
-                    self.damaged.store(false, Ordering::Relaxed);
+                if contents.file == StoreFile::Damaged {
+                    self.back_up()?;
                 }
+                contents.file = StoreFile::Written;
                 std::fs::rename(&tmp, &self.path)?;
                 Ok(())
             });
@@ -371,21 +391,22 @@ impl Store {
         }
     }
 
-    /// Moves the file rather than copying it, which keeps its permissions and works on a file
-    /// this process can't read.
-    fn move_to_backup(&self) -> Result<(), Error> {
+    /// Hard links the file under a backup name. The store's own path never goes missing, so a
+    /// crash before the new file lands can't look like a first launch.
+    fn back_up(&self) -> Result<(), Error> {
         let mut n = 1;
-        let backup = loop {
+        loop {
             let backup = self.path.with_extension(format!("damaged-{n}.json"));
-            if !backup.try_exists()? {
-                break backup;
+            match std::fs::hard_link(&self.path, &backup) {
+                Ok(()) => {
+                    log::warn!("Kept the damaged store as {}", backup.display());
+                    return Ok(());
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => n += 1,
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(e) => anyhow::bail!("no backup at {}: {e}", backup.display()),
             }
-            n += 1;
-        };
-        std::fs::rename(&self.path, &backup)
-            .map_err(|e| anyhow::anyhow!("no backup at {}: {e}", backup.display()))?;
-        log::warn!("Kept the damaged store as {}", backup.display());
-        Ok(())
+        }
     }
 }
 
@@ -456,6 +477,45 @@ mod tests {
         store.set("settings", 2.into());
         let backup = dir.path().join("settings_store.damaged-1.json");
         assert_eq!(fs::read_to_string(backup).ok().as_deref(), Some("damaged"));
+    }
+
+    #[test]
+    fn a_crash_after_the_backup_leaves_the_damaged_store_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, "damaged").unwrap();
+
+        Store::load(path.clone()).back_up().unwrap();
+
+        assert!(!Store::load(path).is_new());
+        assert!(dir.path().join("settings_store.damaged-1.json").exists());
+    }
+
+    #[test]
+    fn a_damaged_store_that_vanished_can_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, "damaged").unwrap();
+        let store = Store::load(path.clone());
+        fs::remove_file(&path).unwrap();
+
+        store.set("settings", 1.into());
+        assert_eq!(Store::load(path).get("settings"), Some(1.into()));
+    }
+
+    #[test]
+    fn a_store_this_process_wrote_is_never_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, r#"{"settings": "unusable"}"#).unwrap();
+        let store = Store::load(path);
+        store.mark_damaged();
+        store.set("settings", 1.into());
+
+        // Another thread parsed the old value before that write.
+        store.mark_damaged();
+        store.set("settings", 2.into());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

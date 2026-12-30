@@ -986,11 +986,10 @@ fn read_settings(store: &Store) -> AppSettings {
                 Err(e) => {
                     warn!("Failed to parse stored settings ({e}); salvaging valid fields");
                     store.mark_damaged();
-                    let mut settings = salvage_settings(&settings_value);
-                    keep_history_if_its_limits_were_lost(&mut settings, &settings_value);
-                    settings
+                    salvage_settings(&settings_value)
                 }
             };
+            keep_history_if_its_limits_were_lost(&mut settings, &settings_value);
             apply_settings_migrations(&mut settings, &settings_value);
 
             for (key, value) in get_default_settings().bindings {
@@ -1014,7 +1013,7 @@ fn read_settings(store: &Store) -> AppSettings {
         }
         None => {
             let mut settings = get_default_settings();
-            if store.is_damaged() {
+            if !store.is_new() {
                 keep_history_if_its_limits_were_lost(&mut settings, &serde_json::Value::Null);
             }
             settings
@@ -1504,10 +1503,22 @@ mod tests {
     fn history_is_kept_when_its_limits_are_lost() {
         use RecordingRetentionPeriod::*;
 
-        for contents in [r#"{"settings": {},}"#, r#"{"settings": "corrupt"}"#] {
+        for contents in [
+            r#"{"settings": {},}"#,
+            r#"{"settings": "corrupt"}"#,
+            r#"{"settings": {}}"#,
+            r#"{"settings": {"recording_retention_period": "preserve_limit"}}"#,
+            "{}",
+        ] {
             let settings = read_store(contents);
             assert_eq!(settings.recording_retention_period, Never, "{contents}");
         }
+        let missing = tempfile::tempdir()
+            .unwrap()
+            .path()
+            .join(SETTINGS_STORE_PATH);
+        let first_launch = read_settings(&AppHandle::detached().store(&missing).unwrap());
+        assert_eq!(first_launch.recording_retention_period, PreserveLimit);
 
         for (name, period, limit, theme, expected) in [
             ("bad period", "forever", "50", "marimba", Never),
