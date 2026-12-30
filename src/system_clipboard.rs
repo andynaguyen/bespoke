@@ -34,6 +34,16 @@ impl Clipboard {
     pub fn restore(&self, snapshot: &ClipboardSnapshot) {
         restore(&NSPasteboard::generalPasteboard(), snapshot);
     }
+
+    /// Changes each time an app copies something.
+    pub fn change_count(&self) -> isize {
+        NSPasteboard::generalPasteboard().changeCount()
+    }
+
+    /// Restores unless something was copied since `change_count`.
+    pub fn restore_if_unchanged(&self, snapshot: &ClipboardSnapshot, change_count: isize) {
+        restore_if_unchanged(&NSPasteboard::generalPasteboard(), snapshot, change_count);
+    }
 }
 
 /// Each type of a clipboard item and its data.
@@ -89,6 +99,14 @@ fn restore(board: &NSPasteboard, snapshot: &ClipboardSnapshot) {
     board.clearContents();
     if !board.writeObjects(&NSArray::from_retained_slice(&items)) {
         log::warn!("Couldn't restore the previous clipboard");
+    }
+}
+
+fn restore_if_unchanged(board: &NSPasteboard, snapshot: &ClipboardSnapshot, change_count: isize) {
+    if board.changeCount() == change_count {
+        restore(board, snapshot);
+    } else {
+        log::info!("Something was copied during the paste, leaving the clipboard untouched");
     }
 }
 
@@ -151,7 +169,7 @@ mod tests {
             let saved = snapshot(&self.0);
             self.declare(&[TEXT]);
             self.set(TEXT, "the dictation");
-            restore(&self.0, &saved);
+            restore_if_unchanged(&self.0, &saved, self.0.changeCount());
         }
     }
 
@@ -226,5 +244,18 @@ mod tests {
             board.contents(),
             [[(TEXT.into(), Some("the dictation".into()))]]
         );
+    }
+
+    #[test]
+    fn something_copied_during_the_paste_stays() {
+        let board = PrivateBoard::new(&[&[(TEXT, "old")]]);
+        let saved = snapshot(&board.0);
+        board.declare(&[TEXT]);
+        board.set(TEXT, "the dictation");
+        let ours = board.0.changeCount();
+        board.declare(&[TEXT]);
+        board.set(TEXT, "new");
+        restore_if_unchanged(&board.0, &saved, ours);
+        assert_eq!(board.contents(), [[(TEXT.into(), Some("new".into()))]]);
     }
 }

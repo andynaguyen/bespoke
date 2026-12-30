@@ -46,13 +46,14 @@ fn paste_via_clipboard(
     let saved = clipboard.snapshot();
 
     write_text_to_clipboard(app_handle, text)?;
+    let change_count = clipboard.change_count();
 
     std::thread::sleep(Duration::from_millis(paste_delay_ms));
 
     let paste_result = with_enigo(app_handle, input::send_paste_ctrl_v);
 
     finish_clipboard_paste(paste_result, paste_delay_after_ms, || {
-        clipboard.restore(&saved)
+        clipboard.restore_if_unchanged(&saved, change_count)
     })
 }
 
