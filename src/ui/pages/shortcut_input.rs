@@ -1,6 +1,6 @@
 use gpui::{
-    Bounds, Context, Entity, FontWeight, Modifiers, MouseButton, MouseDownEvent,
-    NavigationDirection, Pixels, SharedString, Window, canvas, div, prelude::*, px,
+    Bounds, Context, Entity, FontWeight, MouseButton, MouseDownEvent, Pixels, SharedString, Window,
+    canvas, div, prelude::*, px,
 };
 
 use crate::app_handle::{AppEvent, AppHandle};
@@ -32,37 +32,7 @@ pub struct ShortcutInput {
     original: String,
     keyed: String,
     modifier_only: String,
-    committing: bool,
     chip: Bounds<Pixels>,
-}
-
-fn mouse_shortcut(button: MouseButton, modifiers: &Modifiers) -> Option<String> {
-    let name = match button {
-        MouseButton::Left => "mouseleft",
-        MouseButton::Middle => "mousemiddle",
-        MouseButton::Right => "mouseright",
-        MouseButton::Navigate(NavigationDirection::Back) => "mousex1",
-        MouseButton::Navigate(NavigationDirection::Forward) => "mousex2",
-    };
-    let modified = modifiers.control || modifiers.alt || modifiers.shift || modifiers.platform;
-    if matches!(button, MouseButton::Left | MouseButton::Right) && !modified {
-        return None;
-    }
-    let mut parts = Vec::new();
-    if modifiers.control {
-        parts.push("ctrl");
-    }
-    if modifiers.alt {
-        parts.push("alt");
-    }
-    if modifiers.shift {
-        parts.push("shift");
-    }
-    if modifiers.platform {
-        parts.push("super");
-    }
-    parts.push(name);
-    Some(parts.join("+"))
 }
 
 impl ShortcutInput {
@@ -78,7 +48,7 @@ impl ShortcutInput {
         })
         .detach();
         cx.on_release(|this, _| {
-            if this.recording && !this.committing {
+            if this.recording {
                 this.stop_backend_recording();
             }
         })
@@ -92,7 +62,6 @@ impl ShortcutInput {
             original: String::new(),
             keyed: String::new(),
             modifier_only: String::new(),
-            committing: false,
             chip: Bounds::default(),
         }
     }
@@ -107,7 +76,6 @@ impl ShortcutInput {
         if self.recording {
             return;
         }
-        self.committing = false;
         self.original = match &target {
             Target::Current => self
                 .store
@@ -157,10 +125,6 @@ impl ShortcutInput {
     }
 
     fn commit(&mut self, keys: String, cx: &mut Context<Self>) {
-        if self.committing {
-            return;
-        }
-        self.committing = true;
         let previous = match &self.target {
             Target::Current => None,
             Target::Extra { replacing } => Some(Some(replacing.clone())),
@@ -231,10 +195,9 @@ impl ShortcutInput {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        if !self.recording || self.committing {
+        if !self.recording {
             return;
         }
-        self.committing = true;
         self.stop_backend_recording();
         if self.target == Target::Current && !self.original.is_empty() {
             let original = self.original.clone();
@@ -256,7 +219,7 @@ impl ShortcutInput {
     }
 
     fn on_handy_keys_event(&mut self, event: FrontendKeyEvent, cx: &mut Context<Self>) {
-        if !self.recording || self.committing {
+        if !self.recording {
             return;
         }
         if event.is_key_down && !event.hotkey_string.is_empty() {
@@ -296,13 +259,12 @@ impl ShortcutInput {
         if !self.recording {
             return;
         }
-        let shortcut = mouse_shortcut(event.button, &event.modifiers);
+        // The key tap records a click with a modifier.
+        let m = &event.modifiers;
+        let plain_left =
+            event.button == MouseButton::Left && !(m.control || m.alt || m.shift || m.platform);
         let keyed_has_mouse = self.keyed.split('+').any(|k| k.starts_with("mouse"));
-        let key_tap_records_it = shortcut.is_some() || keyed_has_mouse;
-        if self.committing || key_tap_records_it {
-            return;
-        }
-        if event.button == MouseButton::Left && !self.chip.contains(&event.position) {
+        if plain_left && !keyed_has_mouse && !self.chip.contains(&event.position) {
             self.cancel(cx);
         }
     }
