@@ -186,6 +186,12 @@ fn a_release_queued_behind_an_unregister_still_reaches_its_binding() {
     drop(open_gate);
     assert_eq!(rig.next(), released("a"));
 
+    // Until the late reply to the unregister lands, `register` queues without waiting.
+    let asked = Instant::now();
+    while rig.state.manager.manager_owes_a_reply() {
+        assert!(asked.elapsed() < DEADLINE, "no reply to the unregister");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     rig.state.register(&binding("b", "ctrl+k")).unwrap();
     rig.keys.send(ctrl(Key::K, true));
     assert_eq!(rig.next(), pressed("b"));
