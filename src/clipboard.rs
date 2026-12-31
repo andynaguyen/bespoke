@@ -41,18 +41,23 @@ fn paste_via_clipboard(
     app_handle: &AppHandle,
     paste_delay_ms: u64,
     paste_delay_after_ms: u64,
+    clipboard_handling: ClipboardHandling,
 ) -> Result<(), String> {
     let clipboard = app_handle.clipboard();
-    let saved = clipboard.snapshot();
+    let saved = (clipboard_handling == ClipboardHandling::DontModify).then(|| clipboard.snapshot());
 
-    write_text_to_clipboard(app_handle, text)?;
+    let change_count = clipboard
+        .publish(text)
+        .map_err(|e| format!("Failed to write to clipboard: {}", e))?;
 
     std::thread::sleep(Duration::from_millis(paste_delay_ms));
 
     let paste_result = with_enigo(app_handle, input::send_paste_ctrl_v);
 
     finish_clipboard_paste(paste_result, paste_delay_after_ms, || {
-        clipboard.restore(&saved)
+        if let Some(saved) = &saved {
+            clipboard.restore_if_unchanged(saved, change_count);
+        }
     })
 }
 
@@ -180,7 +185,13 @@ pub fn paste(
                     }
                 }
             }
-            paste_via_clipboard(&text, &app_handle, paste_delay_ms, paste_delay_after_ms)?;
+            paste_via_clipboard(
+                &text,
+                &app_handle,
+                paste_delay_ms,
+                paste_delay_after_ms,
+                settings.clipboard_handling,
+            )?;
             if type_trailing_space {
                 send_trailing_space(&app_handle);
             }
@@ -196,7 +207,8 @@ pub fn paste(
         }
     }
 
-    if settings.clipboard_handling == ClipboardHandling::CopyToClipboard {
+    let already_on_clipboard = clipboard_paste;
+    if settings.clipboard_handling == ClipboardHandling::CopyToClipboard && !already_on_clipboard {
         write_text_to_clipboard(&app_handle, &text)?;
     }
 

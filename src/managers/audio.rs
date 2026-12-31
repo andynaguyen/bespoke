@@ -205,7 +205,7 @@ impl AudioRecordingManager {
         app: &crate::app_handle::AppHandle,
         stream_router: Arc<StreamRouter>,
         frame_observer: Arc<dyn FrameObserver>,
-    ) -> Result<Self, anyhow::Error> {
+    ) -> Self {
         let settings = get_settings(app);
         let mode = if settings.always_on_microphone {
             MicrophoneMode::AlwaysOn
@@ -233,10 +233,16 @@ impl AudioRecordingManager {
         };
 
         if matches!(mode, MicrophoneMode::AlwaysOn) {
-            manager.start_microphone_stream()?;
+            manager.try_opening_microphone_at_launch();
         }
 
-        Ok(manager)
+        manager
+    }
+
+    fn try_opening_microphone_at_launch(&self) {
+        if let Err(e) = self.start_microphone_stream() {
+            error!("Failed to open the always-on microphone, so the next dictation will: {e}");
+        }
     }
 
     pub fn invalidate_device_cache(&self) {
@@ -427,9 +433,9 @@ impl AudioRecordingManager {
     }
 
     pub fn update_mode(&self, new_mode: MicrophoneMode) -> Result<(), anyhow::Error> {
-        let cur_mode = self.mode.lock().unwrap().clone();
+        let old_mode = std::mem::replace(&mut *self.mode.lock().unwrap(), new_mode.clone());
 
-        match (cur_mode, &new_mode) {
+        match (old_mode, new_mode) {
             (MicrophoneMode::AlwaysOn, MicrophoneMode::OnDemand) => {
                 if matches!(*self.state.lock().unwrap(), RecordingState::Idle) {
                     self.close_generation.fetch_add(1, Ordering::SeqCst);
@@ -443,7 +449,6 @@ impl AudioRecordingManager {
             _ => {}
         }
 
-        *self.mode.lock().unwrap() = new_mode;
         Ok(())
     }
 

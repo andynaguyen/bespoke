@@ -12,7 +12,8 @@ mod reference {
     use natural::phonetics::soundex;
     use strsim::levenshtein;
 
-    use super::super::{WordSpan, build_match_key, extract_punctuation, preserve_case_pattern};
+    use super::super::build_match_key;
+    use super::Found;
 
     struct Key {
         word_index: usize,
@@ -86,52 +87,45 @@ mod reference {
         best_match.map(|m| (m, best_score))
     }
 
-    pub fn spans(words: &[&str], custom_words: &[String], threshold: f64) -> Vec<WordSpan> {
+    pub fn matches(candidates: &[String], custom_words: &[String], threshold: f64) -> Vec<Found> {
         let keys: Vec<Key> = custom_words
             .iter()
             .enumerate()
             .flat_map(|(index, word)| self::keys(word, index))
             .collect();
-        let mut result = Vec::new();
-        let mut i = 0;
-        while i < words.len() {
-            let mut best_match: Option<(usize, &String, f64)> = None;
-            for n in (1..=3).rev() {
-                if i + n > words.len() {
-                    continue;
-                }
-                let ngram_words = &words[i..i + n];
-                if ngram_words[..n.saturating_sub(1)]
-                    .iter()
-                    .any(|word| !extract_punctuation(word).1.is_empty())
-                {
-                    continue;
-                }
-                let ngram: String = ngram_words.iter().map(|w| build_match_key(w)).collect();
-                if let Some((replacement, score)) = best(&ngram, custom_words, &keys, threshold)
-                    && best_match.as_ref().is_none_or(|(_, _, best)| score < *best)
-                {
-                    best_match = Some((n, replacement, score));
-                }
-            }
-            let (len, text) = match best_match {
-                Some((n, replacement, _)) => {
-                    let (prefix, _) = extract_punctuation(words[i]);
-                    let (_, suffix) = extract_punctuation(words[i + n - 1]);
-                    let corrected = preserve_case_pattern(words[i], replacement);
-                    (n, format!("{prefix}{corrected}{suffix}"))
-                }
-                None => (1, words[i].to_string()),
-            };
-            result.push(WordSpan {
-                start: i,
-                len,
-                text,
-            });
-            i += len;
-        }
-        result
+        candidates
+            .iter()
+            .map(|candidate| {
+                best(candidate, custom_words, &keys, threshold)
+                    .map(|(entry, score)| (entry.clone(), score))
+            })
+            .collect()
     }
+}
+
+type Found = Option<(String, f64)>;
+
+fn matches(candidates: &[String], custom_words: &[String], threshold: f64) -> Vec<Found> {
+    let keys: Vec<CustomWordMatchKey> = custom_words
+        .iter()
+        .enumerate()
+        .flat_map(|(index, word)| build_custom_word_match_keys(word, index))
+        .collect();
+    candidates
+        .iter()
+        .map(|candidate| {
+            find_best_match(candidate, custom_words, &keys, threshold)
+                .map(|(entry, score)| (entry.clone(), score))
+        })
+        .collect()
+}
+
+/// The keys of every run of one to three words, which is what the dictionary looks up.
+fn candidates(text: &str) -> Vec<String> {
+    let keys: Vec<String> = text.split_whitespace().map(build_match_key).collect();
+    (1..=3)
+        .flat_map(|n| keys.windows(n).map(|run| run.concat()))
+        .collect()
 }
 
 struct Rng(u64);
@@ -254,35 +248,25 @@ fn random_text(rng: &mut Rng, dictionary: &[String]) -> String {
     text
 }
 
-fn parts(spans: Vec<WordSpan>) -> Vec<(usize, usize, String)> {
-    spans
-        .into_iter()
-        .map(|span| (span.start, span.len, span.text))
-        .collect()
-}
-
-/// Compares both matchers over `cases` random texts and returns how many words they corrected.
+/// Compares both matchers over `cases` random texts and returns how many matches they found.
 fn compare(seed: u64, cases: usize) -> usize {
     let mut rng = Rng(seed);
-    let mut fixed = 0;
+    let mut found = 0;
     for case in 0..cases {
         let dictionary = random_dictionary(&mut rng);
         let text = random_text(&mut rng, &dictionary);
-        let words: Vec<&str> = text.split_whitespace().collect();
+        let candidates = candidates(&text);
         for threshold in THRESHOLDS {
-            let new = parts(custom_word_spans(&words, &dictionary, threshold));
-            let old = parts(reference::spans(&words, &dictionary, threshold));
+            let new = matches(&candidates, &dictionary, threshold);
+            let old = reference::matches(&candidates, &dictionary, threshold);
             assert_eq!(
                 new, old,
                 "seed {seed} case {case} threshold {threshold} {dictionary:?}"
             );
-            fixed += new
-                .iter()
-                .filter(|(start, len, text)| *len > 1 || text != words[*start])
-                .count();
+            found += new.iter().flatten().count();
         }
     }
-    fixed
+    found
 }
 
 /// `compare` on four threads, because the reference is slow in a debug build.
@@ -297,16 +281,16 @@ fn compare_on_threads(first_seed: u64, cases_each: usize) -> usize {
 
 #[test]
 fn matcher_agrees_with_the_reference_on_random_text() {
-    let fixed = compare_on_threads(1, 750);
-    assert!(fixed > 50_000, "only {fixed} corrections compared");
+    let found = compare_on_threads(1, 750);
+    assert!(found > 50_000, "only {found} matches compared");
 }
 
 /// The same over 200,000 texts, for a change to the matcher. Takes about 30 seconds in release.
 #[test]
 #[ignore = "slow in a debug build"]
 fn matcher_agrees_with_the_reference_on_much_random_text() {
-    let fixed = compare_on_threads(10, 50_000);
-    println!("{fixed} corrections agree");
+    let found = compare_on_threads(10, 50_000);
+    println!("{found} matches agree");
 }
 
 #[test]
@@ -429,15 +413,15 @@ fn bench_matcher() {
     let number = |index: usize| parts[index].parse::<usize>().unwrap();
     let dictionary = bench_dictionary(number(1));
     let text = bench_text(number(2), &dictionary);
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let candidates = candidates(&text);
     let matcher = match parts[0] {
-        "old" => reference::spans,
-        _ => custom_word_spans,
+        "old" => reference::matches,
+        _ => matches,
     };
     let mut runs: Vec<f64> = (0..number(3))
         .map(|_| {
             let begun = Instant::now();
-            black_box(matcher(&words, &dictionary, 0.18));
+            black_box(matcher(&candidates, &dictionary, 0.18));
             begun.elapsed().as_secs_f64() * 1e6
         })
         .collect();

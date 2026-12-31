@@ -12,6 +12,18 @@ pub fn build_match_key(word: &str) -> String {
         .collect()
 }
 
+/// Splits a possessive or plural s from a word: `Karat's,` is `Karat` and `'s`. The ending is
+/// empty without one, and neither part has the punctuation around the word.
+pub fn split_s_ending(word: &str) -> (&str, &str) {
+    let word = trim_punctuation(word);
+    let stem = word
+        .strip_suffix(['s', 'S'])
+        .map(|stem| stem.trim_end_matches(['\'', '’']))
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or(word);
+    word.split_at(stem.len())
+}
+
 struct CustomWordMatchKey {
     word_index: usize,
     letters: u64,
@@ -198,6 +210,86 @@ pub fn apply_custom_words_to_timed(
         .collect()
 }
 
+fn every_word_fits(parts: &[String], entry: &String, score: f64, threshold: f64) -> bool {
+    let Some((last, head)) = parts.split_last().filter(|(_, head)| !head.is_empty()) else {
+        return true;
+    };
+    if score == 0. {
+        return true;
+    }
+    let keys = build_custom_word_match_keys(entry, 0);
+    let score_of = |key: &str| {
+        find_best_match(key, std::slice::from_ref(entry), &keys, threshold).map(|m| m.1)
+    };
+
+    let closer_without_a_word = (0..head.len()).any(|skip| {
+        let rest = [&parts[..skip], &parts[skip + 1..]].concat().concat();
+        score_of(&rest).is_some_and(|rest| rest <= score)
+    });
+    if closer_without_a_word {
+        return false;
+    }
+
+    let head = head.concat();
+    let head_matches_alone = score_of(&head).is_some();
+    keys.iter().any(|entry| {
+        (0..=entry.key.len())
+            .rev()
+            .map(|at| entry.key.split_at(at))
+            .min_by_key(|(start, tail)| {
+                let misheard = levenshtein(&head, start);
+                (misheard + levenshtein(last, tail), misheard)
+            })
+            .is_some_and(|(_, tail)| spells_tail(last, tail, head_matches_alone, threshold))
+    })
+}
+
+fn spells_tail(word: &str, tail: &str, head_matches_alone: bool, threshold: f64) -> bool {
+    if word.is_empty() || tail.is_empty() {
+        return false;
+    }
+    if word == tail || is_letter_name(word, tail) {
+        return true;
+    }
+    let too_short_to_mishear = tail.len() == 1;
+    if too_short_to_mishear
+        || FUNCTION_WORDS.contains(&word)
+        || !supports_soundex(word)
+        || !supports_soundex(tail)
+    {
+        return false;
+    }
+    let distance = levenshtein(word, tail) as f64 / word.len().max(tail.len()) as f64;
+    if distance < threshold {
+        return true;
+    }
+    let (word, tail) = (word.replace("ph", "f"), tail.replace("ph", "f"));
+    if head_matches_alone {
+        soundex(&word, &tail)
+    } else {
+        // Soundex never encodes the first letter, so the added one lets "sell" match "cel".
+        distance <= 0.5 || soundex(&format!("a{word}"), &format!("a{tail}"))
+    }
+}
+
+fn is_letter_name(word: &str, letter: &str) -> bool {
+    word.strip_prefix('e') == Some(letter)
+}
+
+const FUNCTION_WORDS: &[&str] = &[
+    "a", "about", "after", "all", "am", "an", "and", "any", "are", "as", "at", "be", "been", "but",
+    "by", "can", "did", "do", "does", "down", "for", "from", "get", "go", "got", "had", "has",
+    "have", "he", "her", "here", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its",
+    "just", "let", "may", "me", "my", "no", "not", "now", "of", "off", "on", "or", "our", "out",
+    "over", "she", "so", "some", "than", "that", "the", "their", "them", "then", "there", "they",
+    "this", "to", "too", "up", "us", "was", "we", "were", "what", "when", "where", "who", "why",
+    "will", "with", "you", "your",
+];
+
+const CONTRACTION_STEMS: &[&str] = &[
+    "he", "here", "how", "it", "let", "she", "that", "there", "what", "when", "where", "who", "why",
+];
+
 struct WordSpan {
     start: usize,
     len: usize,
@@ -216,7 +308,7 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
     let mut i = 0;
 
     while i < words.len() {
-        let mut best_match: Option<(usize, &String, f64)> = None;
+        let mut best_match: Option<(usize, &String, f64, &str)> = None;
 
         for n in (1..=3).rev() {
             if i + n > words.len() {
@@ -230,31 +322,65 @@ fn custom_word_spans(words: &[&str], custom_words: &[String], threshold: f64) ->
             {
                 continue;
             }
-            let ngram = word_keys[i..i + n].concat();
+            let find = |last: &str| {
+                let mut parts = word_keys[i..i + n].to_vec();
+                parts[n - 1] = build_match_key(last);
+                let (entry, score) = find_best_match(
+                    &parts.concat(),
+                    custom_words,
+                    &custom_word_match_keys,
+                    threshold,
+                )?;
+                every_word_fits(&parts, entry, score, threshold).then_some((entry, score))
+            };
+            let whole = find(ngram_words[n - 1]);
+            let (stem, s_ending) = split_s_ending(ngram_words[n - 1]);
+            let contraction = n == 1 && CONTRACTION_STEMS.contains(&build_match_key(stem).as_str());
+            let possessive = s_ending.len() > 1 && !contraction;
+            let maybe_plural = s_ending.len() == 1 && stem.len() > 1 && !stem.ends_with(['s', 'S']);
+            let takes_plural_s = |entry: &str| !build_match_key(entry).ends_with(['s', 'x', 'z']);
+            let stemmed = if possessive {
+                find(stem)
+            } else if maybe_plural && whole.is_some() {
+                find(stem).filter(|(entry, _)| takes_plural_s(entry))
+            } else {
+                None
+            };
+            let is_exact = |score: f64| score == 0.;
+            let (found, ending) = match (whole, stemmed) {
+                (Some(whole), Some(stemmed)) if is_exact(whole.1) || whole.1 < stemmed.1 => {
+                    (Some(whole), "")
+                }
+                (_, Some(stemmed)) => (Some(stemmed), s_ending),
+                (whole, None) => (whole, ""),
+            };
 
-            if let Some((replacement, score)) =
-                find_best_match(&ngram, custom_words, &custom_word_match_keys, threshold)
-            {
+            if let Some((replacement, score)) = found {
                 let is_better = best_match
                     .as_ref()
-                    .is_none_or(|(_, _, best_score)| score < *best_score);
+                    .is_none_or(|(_, _, best_score, _)| score < *best_score);
                 if is_better {
-                    best_match = Some((n, replacement, score));
+                    best_match = Some((n, replacement, score, ending));
                 }
             }
         }
 
-        if let Some((n, replacement, _)) = best_match {
+        if let Some((n, replacement, _, ending)) = best_match {
             let ngram_words = &words[i..i + n];
             let (prefix, _) = extract_punctuation(ngram_words[0]);
             let (_, suffix) = extract_punctuation(ngram_words[n - 1]);
 
-            let corrected = preserve_case_pattern(ngram_words[0], replacement);
+            let cased_like = if n == 1 && !ending.is_empty() {
+                split_s_ending(ngram_words[0]).0
+            } else {
+                ngram_words[0]
+            };
+            let corrected = preserve_case_pattern(cased_like, replacement);
 
             result.push(WordSpan {
                 start: i,
                 len: n,
-                text: format!("{}{}{}", prefix, corrected, suffix),
+                text: format!("{prefix}{corrected}{ending}{suffix}"),
             });
             i += n;
         } else {
@@ -705,14 +831,14 @@ mod tests {
     fn custom_words_report_what_they_heard_and_wrote() {
         let words = ["IntraFi".to_string(), "Karat".to_string()];
         let (text, fixes) =
-            apply_custom_words_with_fixes("ping the karet team about intra fi.", &words, 0.18);
-        assert_eq!(text, "ping the Karat team about IntraFi.");
+            apply_custom_words_with_fixes("ping karet's team about intra fi.", &words, 0.18);
+        assert_eq!(text, "ping Karat's team about IntraFi.");
         assert_eq!(
             fixes,
             [
                 Fix {
-                    heard: "karet".into(),
-                    written: "Karat".into(),
+                    heard: "karet's".into(),
+                    written: "Karat's".into(),
                     replacement: false,
                 },
                 Fix {
@@ -1112,19 +1238,106 @@ mod tests {
         let heard = vec![
             word(0, 200, "ask"),
             word(250, 400, "Charge"),
-            word(400, 600, "B,"),
-            word(700, 900, "today"),
+            word(400, 600, "B"),
+            word(700, 900, "a"),
         ];
         let custom_words = vec!["ChargeBee".to_string()];
         assert_eq!(
             apply_custom_words_to_timed(&heard, &custom_words, 0.5),
             vec![
                 word(0, 200, "ask"),
-                word(250, 600, "ChargeBee,"),
-                word(700, 900, "today"),
+                word(250, 600, "ChargeBee"),
+                word(700, 900, "a"),
             ]
         );
         assert_eq!(apply_custom_words_to_timed(&heard, &[], 0.5), heard);
+    }
+
+    fn assert_corrections(cases: &[(&str, &str, &str)]) {
+        let threshold = crate::settings::get_default_settings().word_correction_threshold;
+        let wrong: Vec<_> = cases
+            .iter()
+            .map(|(word, heard, written)| {
+                let result = apply_custom_words(heard, &[word.to_string()], threshold);
+                (word, heard, written, result)
+            })
+            .filter(|(_, _, written, result)| result != **written)
+            .collect();
+        assert!(wrong.is_empty(), "(word, heard, want, got): {wrong:#?}");
+    }
+
+    #[test]
+    fn joining_a_split_name_keeps_the_words_around_it() {
+        assert_corrections(&[
+            ("Claude", "I gave cloud a task", "I gave Claude a task"),
+            ("Claude", "ask a Claude agent", "ask a Claude agent"),
+            ("ChargeBee", "Charge B is great", "ChargeBee is great"),
+            ("ChargeBee", "Charge B he said", "ChargeBee he said"),
+            ("ChargeBee", "a charge bee a day", "a ChargeBee a day"),
+            ("ChargeBee", "I charge a B rate", "I charge a B rate"),
+            ("IntraFi", "intra fi for us", "IntraFi for us"),
+            ("IntraFi", "intra for us", "IntraFi for us"),
+            ("IntraFi", "the intra fee team", "the IntraFi team"),
+            ("IntraFi", "the intra phi team", "the IntraFi team"),
+            ("Karat", "send Kara to me", "send Kara to me"),
+            ("OpenAI", "open a ticket", "OpenAI a ticket"),
+            ("OpenAI", "ask Open A I to", "ask OpenAI to"),
+            ("ChatGPT", "Chat GP T for this", "ChatGPT for this"),
+            ("Cloudflare", "the cloud for us", "the cloud for us"),
+            ("Cloudflare", "the cloud flair site", "the Cloudflare site"),
+            ("Vercel", "ver sell is up", "Vercel is up"),
+            ("Codex", "code ex is up", "Codex is up"),
+            ("Anthropic", "ant tropic is up", "Anthropic is up"),
+            ("iPhone 16", "my iPhone 15", "my iPhone 15"),
+            ("iPhone 16", "my i phone 16 too", "my iPhone 16 too"),
+            (
+                "ChargeBee",
+                "you charge by default",
+                "you charge by default",
+            ),
+            ("GitHub", "I get up early", "I get up early"),
+            ("CloudKit", "the cloud it runs on", "the cloud it runs on"),
+            ("Linear", "draw a line a bit", "draw a line a bit"),
+            ("Linear", "line her up", "line her up"),
+            ("Datadog", "what data do we have", "what data do we have"),
+            ("Microsoft", "it is micro so we", "it is micro so we"),
+            ("Cloudflare", "was a loud flare", "was a Cloudflare"),
+            ("Andy Nguyen", "andy newen is", "Andy Nguyen is"),
+            ("Salesforce", "sales fours is", "Salesforce is"),
+            ("Perplexity", "perplex city is", "Perplexity is"),
+        ]);
+    }
+
+    #[test]
+    fn possessives_and_plurals_survive_a_correction() {
+        assert_corrections(&[
+            ("Karat", "Karat's cards", "Karat's cards"),
+            ("Karat", "Karat’s cards", "Karat’s cards"),
+            ("Karat", "it is \"karat's,\" not", "it is \"Karat's,\" not"),
+            ("Karat", "KARAT'S CARDS", "KARAT'S CARDS"),
+            ("Karat", "two Karats", "two Karats"),
+            ("Karat", "the Karats' cards", "the Karats' cards"),
+            ("iPhone", "two iphones.", "two iPhones."),
+            ("Claude", "cloud's answer", "Claude's answer"),
+            ("Claude", "the clouds", "the clouds"),
+            ("ChargeBee", "the charge bee's API", "the ChargeBee's API"),
+            ("ChargeBee", "Charge B's API", "ChargeBee's API"),
+            ("ChargeBee", "both charge bees", "both ChargeBees"),
+            ("Reuters", "a reuter's story", "a Reuters story"),
+            ("Reuters", "Reuters' story", "Reuters' story"),
+            ("McDonald's", "at mcdonalds", "at McDonald's"),
+            ("McDonald's", "at McDonald’s", "at McDonald's"),
+            ("Claude's", "cloud's answer", "Claude's answer"),
+            ("Linux", "on linus", "on Linux"),
+            ("Codex", "ask codecs", "ask Codex"),
+            ("Supabase", "in supa bass", "in Supabase"),
+            ("ClickHouse", "in click hows", "in ClickHouse"),
+            ("IT", "it's working", "it's working"),
+            ("Watt", "what's up", "what's up"),
+            ("Leet", "let's go", "let's go"),
+        ]);
+        let both = ["HTTP".to_string(), "HTTPS".to_string()];
+        assert_eq!(apply_custom_words("use https", &both, 0.18), "use HTTPS");
     }
 
     #[test]

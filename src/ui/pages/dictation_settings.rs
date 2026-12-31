@@ -94,10 +94,33 @@ impl DictationSettings {
             }
         })
         .detach();
-        cx.subscribe(&history_limit, |_, input, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change)
-                && let Ok(limit) = input.read(cx).value().trim().parse::<usize>()
-            {
+        cx.subscribe_in(
+            &history_limit,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                if !ends_edit(event, window.is_window_active()) {
+                    return;
+                }
+                let stored = this.store.read(cx).settings.history_limit;
+                let typed = input.read(cx).value();
+                let limit = typed_limit(&typed, stored);
+                if typed.as_ref() != limit.to_string() {
+                    input.update(cx, |input, cx| {
+                        input.set_value(limit.to_string(), window, cx)
+                    });
+                }
+                if limit != stored {
+                    save_history_limit(limit, cx);
+                }
+            },
+        )
+        .detach();
+
+        // Closing Settings removes the window before the field reports a blur.
+        cx.on_release(|this, cx| {
+            let stored = this.store.read(cx).settings.history_limit;
+            let limit = typed_limit(&this.history_limit.read(cx).value(), stored);
+            if limit != stored {
                 save_history_limit(limit, cx);
             }
         })
@@ -393,24 +416,21 @@ impl DictationSettings {
                         div()
                             .capture_key_down(cx.listener(
                                 |this, event: &KeyDownEvent, window, cx| {
-                                    let step: i64 = match event.keystroke.key.as_str() {
-                                        "up" => 1,
-                                        "down" => -1,
+                                    let stored = this.store.read(cx).settings.history_limit;
+                                    let current =
+                                        typed_limit(&this.history_limit.read(cx).value(), stored);
+                                    let next = match event.keystroke.key.as_str() {
+                                        "up" => current.saturating_add(1).min(1000),
+                                        "down" => current.saturating_sub(1),
+                                        "escape" => limit_that_deletes_nothing(current, stored),
                                         _ => return,
                                     };
-                                    cx.stop_propagation();
-                                    let current = this
-                                        .history_limit
-                                        .read(cx)
-                                        .value()
-                                        .trim()
-                                        .parse::<i64>()
-                                        .unwrap_or(0);
-                                    let next = (current + step).clamp(0, 1000);
+                                    if event.keystroke.key != "escape" {
+                                        cx.stop_propagation();
+                                    }
                                     this.history_limit.update(cx, |input, cx| {
                                         input.set_value(next.to_string(), window, cx)
                                     });
-                                    save_history_limit(next as usize, cx);
                                 },
                             ))
                             .child(
@@ -428,6 +448,23 @@ impl DictationSettings {
             )
             .into_any_element()
     }
+}
+
+fn ends_edit(event: &InputEvent, window_active: bool) -> bool {
+    match event {
+        InputEvent::PressEnter { .. } => true,
+        // Switching to another app blurs the field too, and the user may come back to finish.
+        InputEvent::Blur => window_active,
+        InputEvent::Change | InputEvent::Focus => false,
+    }
+}
+
+fn typed_limit(text: &str, stored: usize) -> usize {
+    text.trim().parse().unwrap_or(stored)
+}
+
+fn limit_that_deletes_nothing(typed: usize, stored: usize) -> usize {
+    typed.max(stored)
 }
 
 fn save_history_limit(limit: usize, cx: &mut App) {
@@ -578,5 +615,28 @@ impl DictationSettings {
                 .child(rows::submit_key(s, cx));
         }
         group
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_history_limit_saves_only_when_the_edit_ends() {
+        assert!(!ends_edit(&InputEvent::Change, true));
+        assert!(!ends_edit(&InputEvent::Blur, false));
+        assert!(ends_edit(&InputEvent::Blur, true));
+        assert!(ends_edit(
+            &InputEvent::PressEnter { secondary: false },
+            true
+        ));
+    }
+
+    #[test]
+    fn an_unreadable_history_limit_falls_back_to_the_stored_one() {
+        assert_eq!(typed_limit("100", 50), 100);
+        assert_eq!(typed_limit("", 50), 50);
+        assert_eq!(typed_limit("99999999999999999999999", 50), 50);
     }
 }

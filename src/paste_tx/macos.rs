@@ -133,7 +133,9 @@ fn settle(
         let _ = app_handle.clipboard().write_text(&p.transcript);
         info!("[reliable-paste] left transcript on clipboard as plain text");
     } else {
-        app_handle.clipboard().restore(&p.saved);
+        app_handle
+            .clipboard()
+            .restore_if_unchanged(&p.saved, p.change_count);
         info!("[reliable-paste] restored previous clipboard");
     }
 

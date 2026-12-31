@@ -1,5 +1,6 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -304,52 +305,220 @@ fn resource_dir() -> &'static Path {
 
 pub struct Store {
     path: PathBuf,
-    values: Mutex<serde_json::Map<String, serde_json::Value>>,
+    contents: Mutex<StoreContents>,
+}
+
+struct StoreContents {
+    values: serde_json::Map<String, serde_json::Value>,
+    file: StoreFile,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum StoreFile {
+    Missing,
+    Loaded,
+    NeedsBackup,
+    Written,
 }
 
 impl Store {
     fn load(path: PathBuf) -> Self {
-        let values = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| match serde_json::from_slice(&bytes) {
-                Ok(serde_json::Value::Object(map)) => Some(map),
-                Ok(_) => None,
-                Err(e) => {
-                    log::error!("Failed to parse store {}: {}", path.display(), e);
-                    None
-                }
-            })
-            .unwrap_or_default();
+        let read = std::fs::read(&path);
+        let missing = matches!(&read, Err(e) if e.kind() == ErrorKind::NotFound);
+        let values =
+            read.map_err(Error::from)
+                .and_then(|bytes| match serde_json::from_slice(&bytes)? {
+                    serde_json::Value::Object(map) => Ok(map),
+                    _ => Err(anyhow::anyhow!("not a JSON object")),
+                });
+        let file = match &values {
+            Ok(_) => StoreFile::Loaded,
+            Err(_) if missing => StoreFile::Missing,
+            Err(e) => {
+                log::error!("Failed to load store {}: {}", path.display(), e);
+                StoreFile::NeedsBackup
+            }
+        };
+        let values = values.unwrap_or_default();
         Self {
             path,
-            values: Mutex::new(values),
+            contents: Mutex::new(StoreContents { values, file }),
+        }
+    }
+
+    pub fn has_no_file(&self) -> bool {
+        self.contents.lock().file == StoreFile::Missing
+    }
+
+    /// Makes the next write keep a backup of the file, for a caller that can't use a value in it.
+    pub fn mark_damaged(&self) {
+        let mut contents = self.contents.lock();
+        if contents.file == StoreFile::Loaded {
+            contents.file = StoreFile::NeedsBackup;
         }
     }
 
     pub fn get(&self, key: &str) -> Option<serde_json::Value> {
-        self.values.lock().get(key).cloned()
+        self.contents.lock().values.get(key).cloned()
     }
 
     pub fn set(&self, key: impl Into<String>, value: serde_json::Value) {
-        let mut values = self.values.lock();
-        values.insert(key.into(), value);
-        self.write(&values);
+        let mut contents = self.contents.lock();
+        contents.values.insert(key.into(), value);
+        self.write(&mut contents);
     }
 
-    fn write(&self, values: &serde_json::Map<String, serde_json::Value>) {
+    fn write(&self, contents: &mut StoreContents) {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let result = serde_json::to_vec_pretty(values)
+        let result = serde_json::to_vec_pretty(&contents.values)
             .map_err(anyhow::Error::from)
             .and_then(|bytes| {
                 let tmp = self.path.with_extension("json.tmp");
                 std::fs::write(&tmp, bytes)?;
+                if contents.file == StoreFile::NeedsBackup {
+                    self.hard_link_to_backup()?;
+                }
+                contents.file = StoreFile::Written;
                 std::fs::rename(&tmp, &self.path)?;
                 Ok(())
             });
         if let Err(e) = result {
             log::error!("Failed to write store {}: {}", self.path.display(), e);
         }
+    }
+
+    fn hard_link_to_backup(&self) -> Result<(), Error> {
+        let mut n = 1;
+        loop {
+            let backup = self.path.with_extension(format!("damaged-{n}.json"));
+            match std::fs::hard_link(&self.path, &backup) {
+                Ok(()) => {
+                    log::warn!("Kept the damaged store as {}", backup.display());
+                    return Ok(());
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => n += 1,
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(e) => anyhow::bail!("no backup at {}: {e}", backup.display()),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_damaged_store_is_backed_up_before_the_first_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        let backup = |n: usize| dir.path().join(format!("settings_store.damaged-{n}.json"));
+
+        let damaged = [r#"{"settings": 1,}"#, "null", ""];
+        for (n, contents) in damaged.iter().enumerate() {
+            fs::write(&path, contents).unwrap();
+            fs::set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+
+            let store = Store::load(path.clone());
+            assert_eq!(store.get("settings"), None);
+            assert_eq!(fs::read_to_string(&path).unwrap(), *contents);
+
+            store.set("settings", 2.into());
+            store.set("settings", 3.into());
+            assert_eq!(Store::load(path.clone()).get("settings"), Some(3.into()));
+            assert!(backup(n + 1).exists(), "no backup of {contents:?}");
+            let mode = fs::metadata(backup(n + 1)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        for (n, contents) in damaged.iter().enumerate() {
+            assert_eq!(fs::read_to_string(backup(n + 1)).unwrap(), *contents);
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_is_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, r#"{"settings": 1}"#).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o000)).unwrap();
+
+        Store::load(path.clone()).set("settings", 2.into());
+
+        let backup = dir.path().join("settings_store.damaged-1.json");
+        assert!(backup.exists(), "no backup");
+        fs::set_permissions(&backup, Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), r#"{"settings": 1}"#);
+    }
+
+    #[test]
+    fn a_failed_backup_leaves_the_store_alone_and_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, "damaged").unwrap();
+        // The write can fill this file in a read-only folder, so the backup is what fails.
+        fs::write(dir.path().join("settings_store.json.tmp"), "").unwrap();
+        let store = Store::load(path.clone());
+
+        fs::set_permissions(dir.path(), Permissions::from_mode(0o500)).unwrap();
+        store.set("settings", 1.into());
+        fs::set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "damaged");
+
+        store.set("settings", 2.into());
+        let backup = dir.path().join("settings_store.damaged-1.json");
+        assert_eq!(fs::read_to_string(backup).ok().as_deref(), Some("damaged"));
+    }
+
+    #[test]
+    fn a_crash_after_the_backup_leaves_the_damaged_store_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, "damaged").unwrap();
+
+        Store::load(path.clone()).hard_link_to_backup().unwrap();
+
+        assert!(!Store::load(path).has_no_file());
+        assert!(dir.path().join("settings_store.damaged-1.json").exists());
+    }
+
+    #[test]
+    fn a_damaged_store_that_vanished_can_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, "damaged").unwrap();
+        let store = Store::load(path.clone());
+        fs::remove_file(&path).unwrap();
+
+        store.set("settings", 1.into());
+        assert_eq!(Store::load(path).get("settings"), Some(1.into()));
+    }
+
+    #[test]
+    fn a_store_this_process_wrote_is_never_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        fs::write(&path, r#"{"settings": "unusable"}"#).unwrap();
+        let store = Store::load(path);
+        store.mark_damaged();
+        store.set("settings", 1.into());
+
+        store.mark_damaged();
+        store.set("settings", 2.into());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_missing_store_is_empty_and_leaves_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings_store.json");
+        Store::load(path.clone()).set("settings", 1.into());
+        assert_eq!(Store::load(path).get("settings"), Some(1.into()));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

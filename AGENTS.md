@@ -128,7 +128,7 @@ Bespoke supports macOS only, and a build for another OS fails at compile time.
 
 ## Data location
 
-Settings, history, recordings, and downloaded models live in `~/Library/Application Support/com.andynguyen.bespoke`. Annotate keeps its captures, `config.json` and the Agent Access token (`mcp-token`) in its `annotate/` folder and logs to `annotate.log`. Logs go to `~/Library/Logs/com.andynguyen.bespoke`. On first launch, Bespoke moves data from the old `com.pais.handy` folders.
+Settings, history, recordings, and downloaded models live in `~/Library/Application Support/com.andynguyen.bespoke`. Annotate keeps its captures, `config.json` and the Agent Access token (`mcp-token`) in its `annotate/` folder and logs to `annotate.log`. Logs go to `~/Library/Logs/com.andynguyen.bespoke`. On first launch, Bespoke moves data from the old `com.pais.handy` folders. When `settings_store.json` can't be read in full, the first write moves it to `settings_store.damaged-<n>.json`, which still holds the API keys.
 
 ## Commits
 
