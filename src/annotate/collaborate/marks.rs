@@ -187,7 +187,7 @@ fn picture(
 ) -> Option<Vec<u8>> {
     if let Some(pointed) = pointed {
         let display = target.frame.rect();
-        pointed.draw(&mut frame, display, display);
+        pointed.draw_ink(&mut frame, display, display);
     }
     draw(&mut frame, drawn);
     let per_point = f64::from(frame.width) / target.frame.width.max(1.0);

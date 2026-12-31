@@ -17,8 +17,7 @@ const LONGEST_SIDE: u32 = 1_600;
 
 pub struct Picture {
     pub frame: RgbaFrame,
-    /// Where the page draws the caption's ring. `None` for ink, which is on the picture already.
-    pub ring: Option<PictureBox>,
+    pub undrawn_ring: Option<PictureBox>,
     pub ring_color: AgentColor,
     pub pins: Vec<Pin>,
 }
@@ -43,16 +42,14 @@ pub fn photograph(telemetry: &SharedCaptureTelemetry, display: &TargetInfo) -> O
     Some(Photo { screen, windows })
 }
 
-/// The window of `app` that a caption is about, or its front one when it points at nothing.
-/// `None` when `never` holds for `app` or for an app with a window over that one.
 pub fn picture_caption(
     photo: Photo,
     display: Rect,
     pointed: Option<Pointed>,
     app: Option<i32>,
-    never: impl Fn(i32) -> bool,
+    is_never_app: impl Fn(i32) -> bool,
 ) -> Option<Picture> {
-    let app = app.filter(|&app| !never(app))?;
+    let app = app.filter(|&app| !is_never_app(app))?;
     let (at, window) = photo.windows.iter().enumerate().find(|(_, window)| {
         window.pid == app
             && shows(window, display)
@@ -60,7 +57,7 @@ pub fn picture_caption(
     })?;
     let area = clamp_to(window.bounds, display);
     let hidden = photo.windows[..at].iter().any(|over| {
-        over.alpha > 0.01 && meets(over.bounds, area) && over.pid != app && never(over.pid)
+        over.alpha > 0.01 && meets(over.bounds, area) && over.pid != app && is_never_app(over.pid)
     });
     (!hidden).then(|| picture(photo.screen, display, area, pointed, &[]))
 }
@@ -74,7 +71,7 @@ fn picture(
 ) -> Picture {
     let boxes: Vec<Rect> = ink.iter().map(|(_, drawn)| drawn.region(display)).collect();
     if let Some(pointed) = pointed {
-        pointed.draw(&mut frame, display, area);
+        pointed.draw_ink(&mut frame, display, area);
     }
     for (_, drawn) in ink {
         marks::draw(&mut frame, drawn);
@@ -104,7 +101,7 @@ fn picture(
         });
     Picture {
         pins: pins.collect(),
-        ring: pointed
+        undrawn_ring: pointed
             .filter(|pointed| !pointed.highlight.outline.is_ink())
             .and_then(|pointed| fractions_of(pointed.element, shown)),
         ring_color: pointed.map_or_else(AgentColor::default, |pointed| pointed.highlight.color),
@@ -331,7 +328,7 @@ mod tests {
         let ring = ringed([400.0, 250.0, 100.0, 60.0]);
         let shown = captioned(&windows, ring).expect("a picture");
         assert_eq!(size(&shown), (400, 300));
-        let ring = shown.ring.expect("a ring");
+        let ring = shown.undrawn_ring.expect("a ring");
         for (at, expected) in ring.into_iter().zip([0.25, 0.5, 0.25, 0.2]) {
             assert!((at - expected).abs() < 1e-5, "{ring:?}");
         }
@@ -350,7 +347,7 @@ mod tests {
         };
         let shown = captioned(&windows, Some(circled)).expect("a picture");
         assert_eq!(size(&shown), (400, 300));
-        assert_eq!(shown.ring, None);
+        assert_eq!(shown.undrawn_ring, None);
         let is_ink = |pixel: &&[u8; 4]| pixel[..3] == [0x3b, 0x5c, 0xf6];
         let ink = shown.frame.rgba.as_chunks::<4>().0.iter().filter(is_ink);
         assert!(ink.count() > 500);

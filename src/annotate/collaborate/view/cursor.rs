@@ -53,13 +53,13 @@ struct Ring {
 }
 
 #[derive(Debug, PartialEq)]
-struct NameSide {
+pub struct NameSide {
     right: bool,
     below: bool,
 }
 
 impl NameSide {
-    fn of([x, y]: StagePoint, [stage_w, stage_h]: [f32; 2]) -> Self {
+    pub fn of([x, y]: StagePoint, [stage_w, stage_h]: [f32; 2]) -> Self {
         Self {
             right: x + LONGEST_NAME_WIDTH <= stage_w,
             below: y + NAME_DEPTH <= stage_h,
@@ -164,18 +164,21 @@ impl AgentCursor {
                 .border_2()
                 .border_color(agent(color).a(ring.opacity))
         });
-        let cursor = pointer(name, self.at(clock), self.to, stage, opacity, color);
+        let cursor = pointer(
+            name,
+            self.at(clock),
+            NameSide::of(self.to, stage),
+            opacity,
+            color,
+        );
         Some(div().absolute().inset_0().children(ring).child(cursor))
     }
 }
 
-/// The agent's arrow and name with its tip at `[x, y]`. The name takes the side that fits at
-/// `rests_at`, so it doesn't switch on the way there.
 pub fn pointer(
     name: String,
     [x, y]: StagePoint,
-    rests_at: StagePoint,
-    stage: [f32; 2],
+    name_side: NameSide,
     opacity: f32,
     color: AgentColor,
 ) -> Div {
@@ -187,14 +190,13 @@ pub fn pointer(
             .top(px(-SIZE * TIP_AS_PART_OF_ICON[1]))
             .size(px(SIZE))
     };
-    let side = NameSide::of(rests_at, stage);
     let name = div()
         .absolute()
-        .map(|el| match side.right {
+        .map(|el| match name_side.right {
             true => el.left(px(SIZE * 0.62)),
             false => el.right(px(SIZE * 0.2)),
         })
-        .map(|el| match side.below {
+        .map(|el| match name_side.below {
             true => el.top(px(SIZE * 0.78)),
             false => el.bottom(px(SIZE * 0.2)),
         })

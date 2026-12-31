@@ -6,6 +6,7 @@ use gpui::{
     rgb,
 };
 
+use crate::annotate::collaborate::outline::{LOOP_STARTS_LOWER_RIGHT, LOOP_TURNS};
 use crate::ui::ink;
 use crate::ui::popup::{Placement, PopupWindow, Spec, anchor};
 use crate::ui::theme::{Alpha, palette};
@@ -13,8 +14,6 @@ use crate::ui::theme::{Alpha, palette};
 const WIDTH: f32 = 220.;
 const HEIGHT: f32 = 170.;
 const LOOP_RADII: [f32; 2] = [46., 19.];
-const LOOP_START_LOWER_RIGHT: f32 = 0.07 * TAU;
-const LOOP_TURNS: f32 = 1.06;
 const LOOP_WIDENING: f32 = 0.12;
 const LOOP_POINTS: usize = 72;
 const INK: u32 = 0xff3b30;
@@ -82,7 +81,7 @@ fn loop_path(drawn: f32) -> Vec<[f32; 2]> {
     let last = LOOP_POINTS as f32 * drawn.clamp(0., 1.);
     let at = |step: f32| {
         let t = step / LOOP_POINTS as f32;
-        let angle = LOOP_START_LOWER_RIGHT + TAU * LOOP_TURNS * t;
+        let angle = LOOP_STARTS_LOWER_RIGHT + TAU * LOOP_TURNS * t;
         let reach = 1. + LOOP_WIDENING * t;
         [
             WIDTH / 2. + LOOP_RADII[0] * reach * angle.cos(),

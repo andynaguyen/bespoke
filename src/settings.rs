@@ -277,7 +277,6 @@ impl SentencePause {
     }
 }
 
-/// The color of an agent's cursor and marks in a Collaborate session, saved as `#RRGGBB`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(try_from = "String", into = "String")]
 pub struct AgentColor(pub [u8; 3]);
@@ -291,21 +290,19 @@ impl AgentColor {
         u32::from_be_bytes([0, red, green, blue])
     }
 
-    /// Black or white, whichever reads on this color. White needs a contrast of at least 3:1,
-    /// which WCAG asks of large text and graphics.
     pub fn contrast(self) -> Self {
-        const LIGHTEST_UNDER_WHITE: f32 = 0.3;
+        const WCAG_GRAPHICS_CONTRAST: f32 = 3.;
         let linear = |channel: u8| (f32::from(channel) / 255.).powf(2.2);
         let [red, green, blue] = self.0.map(linear);
         let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-        if luminance <= LIGHTEST_UNDER_WHITE {
+        let contrast_with_white = 1.05 / (luminance + 0.05);
+        if contrast_with_white >= WCAG_GRAPHICS_CONTRAST {
             Self::WHITE
         } else {
             Self::BLACK
         }
     }
 
-    /// The color and opacity of the edge around a line of this color, so it shows on any page.
     pub fn edge(self) -> (Self, f32) {
         let edge = self.contrast();
         (edge, if edge == Self::WHITE { 0.7 } else { 0.3 })

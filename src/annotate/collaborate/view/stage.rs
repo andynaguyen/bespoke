@@ -9,8 +9,8 @@ use gpui::{
 use super::super::agent_color;
 use super::super::control::shows_cursor;
 use super::super::hub::{Caption, Snapshot};
-use super::super::outline::{EDGE_SIZE, INK_SIZE, Outline, RING_PAD, drawn};
-use super::cursor::{AgentCursor, Clock, FADE, REDRAW_TO_FADE_AFTER, pointer};
+use super::super::outline::{EDGE_SIZE, INK_SIZE, Outline, RING_PAD, first_part};
+use super::cursor::{AgentCursor, Clock, FADE, NameSide, REDRAW_TO_FADE_AFTER, pointer};
 use super::{AGENT_CHARS, Display, float_click_through, open_window};
 use crate::annotate::capsule::EDGE_GAP;
 use crate::annotate::capture::{self, shorten};
@@ -232,7 +232,7 @@ struct Pen {
 
 impl Stage {
     fn drawing(&self, outline: Outline, clock: Clock) -> Option<Drawing> {
-        let path = outline.path(self.to.ring?, self.visible_area);
+        let path = outline.ink_path(self.to.ring?, self.visible_area);
         let started = self.ink_started?;
         let rests_at = *path.last()?;
         if clock.reduce_motion() {
@@ -244,7 +244,7 @@ impl Stage {
         }
         let time = outline.draw_time();
         let t = clock.part_done(started, time);
-        let path = drawn(&path, t * t * (3. - 2. * t));
+        let path = first_part(&path, t * t * (3. - 2. * t));
         let opacity = clock.part_done(started, PEN_APPEARS) - clock.part_done(started + time, FADE);
         let pen = Pen {
             at: *path.last()?,
@@ -331,7 +331,7 @@ fn place(
         } else {
             ay + GAP
         };
-        let path = outline.path(ring, area);
+        let path = outline.ink_path(ring, area);
         let covers_ink = |&[x, y]: &[f32; 2]| {
             let edge = EDGE_SIZE / 2.;
             let card = [x - edge, y - edge, w + EDGE_SIZE, h + EDGE_SIZE];
@@ -430,9 +430,16 @@ impl Render for Stage {
             ));
         let color = caption.highlight.color;
         let pen = drawing.as_ref().and_then(|drawing| drawing.pen.as_ref());
-        let pen = pen.map(|pen| pointer(name, pen.at, pen.rests_at, self.size, pen.opacity, color));
-        // An edge around the colored line, so the ring shows on any page. No shadow: GPUI
-        // fills it in under the element, which would tint what the ring points at.
+        let pen = pen.map(|pen| {
+            pointer(
+                name,
+                pen.at,
+                NameSide::of(pen.rests_at, self.size),
+                pen.opacity,
+                color,
+            )
+        });
+        // No shadow: GPUI fills it in under the element, which would tint what the ring points at.
         let ring = layout.ring.filter(|_| !caption.highlight.outline.is_ink());
         let ring = ring.map(|[x, y, w, h]| {
             div()
@@ -518,7 +525,7 @@ mod tests {
         ] {
             let [x, y] = place(CARD, Some(too_big_to_sit_beside), outline, AREA, bar_at_top);
             let card = [x, y, CARD[0], CARD[1]];
-            let path = outline.path(too_big_to_sit_beside, AREA);
+            let path = outline.ink_path(too_big_to_sit_beside, AREA);
             assert!(
                 !path.iter().any(|&[x, y]| touches([x, y, 0., 0.], card)),
                 "{outline:?} at {card:?}"

@@ -11,7 +11,6 @@ use objc2_foundation::{NSNotification, NSNotificationCenter};
 
 use crate::settings::AgentColor;
 
-/// The macOS color panel, open until this is dropped.
 pub struct ColorPanel {
     panel: Retained<NSColorPanel>,
     observer: Retained<ProtocolObject<dyn NSObjectProtocol>>,
@@ -19,8 +18,8 @@ pub struct ColorPanel {
 }
 
 impl ColorPanel {
-    /// Opens the panel on its color wheel. AppKit calls `changed` on the main thread for each
-    /// color picked, sometimes while GPUI holds the app, so it must not touch the app.
+    /// AppKit calls `changed` on the main thread for each color picked, sometimes while GPUI
+    /// holds the app, so it must not touch the app.
     pub fn open(
         color: AgentColor,
         changed: impl Fn(AgentColor) + 'static,
@@ -56,12 +55,13 @@ impl ColorPanel {
         Some(this)
     }
 
-    /// Runs on the next main-thread turn, as in `show_window`.
     pub fn bring_forward(&self) {
+        self.on_next_turn(|panel| panel.makeKeyAndOrderFront(None));
+    }
+
+    fn on_next_turn(&self, act: impl FnOnce(&NSColorPanel) + 'static) {
         let panel = self.panel.clone();
-        self.main_thread
-            .spawn(async move { panel.makeKeyAndOrderFront(None) })
-            .detach();
+        self.main_thread.spawn(async move { act(&panel) }).detach();
     }
 
     pub fn show_color(&self, color: AgentColor) {
@@ -74,10 +74,7 @@ impl Drop for ColorPanel {
         let observer: &ProtocolObject<dyn NSObjectProtocol> = &self.observer;
         // SAFETY: `observer` is what `addObserverForName` returned.
         unsafe { NSNotificationCenter::defaultCenter().removeObserver(observer.as_ref()) };
-        let panel = self.panel.clone();
-        self.main_thread
-            .spawn(async move { panel.orderOut(None) })
-            .detach();
+        self.on_next_turn(|panel| panel.orderOut(None));
     }
 }
 

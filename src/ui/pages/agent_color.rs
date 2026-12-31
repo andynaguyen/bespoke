@@ -14,7 +14,6 @@ use crate::ui::theme::palette;
 const SWATCH: f32 = 28.;
 const FIELD: f32 = 88.;
 
-/// The row that sets the agent's color: a hex field, and a swatch that opens the color wheel.
 pub struct AgentColorRow {
     hex: Entity<InputState>,
     panel: Option<ColorPanel>,

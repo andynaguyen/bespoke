@@ -11,25 +11,20 @@ pub const RING_PAD: f32 = 6.;
 pub const INK_SIZE: f32 = 5.;
 pub const EDGE_SIZE: f32 = INK_SIZE + 3.;
 
-/// `freehand_outline` thins a line whose points are far apart, as a fast pen would, so this keeps
-/// the ink as thick around a large element as around a small one.
-const POINT_SPACING: f32 = 3.;
-const CIRCLE_TURNS: f32 = 1.06;
-/// The pen's name hangs below and right of its tip, so it starts and ends clear of the element.
-const CIRCLE_STARTS_LOWER_RIGHT: f32 = 0.07 * TAU;
-const CIRCLE_WIDENS: f32 = 5.;
-const CIRCLE_WOBBLE: f32 = 1.5;
+const SPACING_THAT_KEEPS_INK_THICK: f32 = 3.;
+pub const LOOP_TURNS: f32 = 1.06;
+pub const LOOP_STARTS_LOWER_RIGHT: f32 = 0.07 * TAU;
+const LOOP_WIDENS: f32 = 5.;
+const LOOP_WOBBLE: f32 = 1.5;
 const BOXIEST: i32 = 64;
 const LINE_OVERHANG: f32 = 3.;
 const LINE_BELOW: f32 = 5.;
 const LINE_RISE: f32 = 1.5;
 const LINE_BOW: f32 = 2.;
 
-/// A box in points: `[x, y, width, height]`.
-type Box = [f32; 4];
+type LocalRect = [f32; 4];
 type Path = Vec<[f32; 2]>;
 
-/// The shape a caption marks its element with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Outline {
     #[default]
@@ -62,15 +57,13 @@ impl Outline {
         })
     }
 
-    /// The pen's path around or under the part of `element` in `area`, kept inside `area`. Empty
-    /// for a ring, and when no part of `element` is in `area`.
-    pub fn path(self, element: Box, area: Box) -> Path {
+    pub fn ink_path(self, element: LocalRect, area: LocalRect) -> Path {
         let Some(element) = clip(element, area) else {
             return Path::new();
         };
         let mut path = match self {
             Self::Ring => Vec::new(),
-            Self::Circle => circle(element),
+            Self::Circle => loop_around(element),
             Self::Underline => underline(element),
         };
         let edge = EDGE_SIZE / 2.;
@@ -83,10 +76,9 @@ impl Outline {
         path
     }
 
-    /// The box around `element` and what is drawn at it.
-    pub fn reach(self, element: Box, area: Box) -> Box {
+    pub fn reach(self, element: LocalRect, area: LocalRect) -> LocalRect {
         let [x, y, w, h] = element;
-        let path = self.path(element, area);
+        let path = self.ink_path(element, area);
         if path.is_empty() {
             return [
                 x - RING_PAD,
@@ -103,7 +95,7 @@ impl Outline {
     }
 }
 
-fn clip([x, y, w, h]: Box, area: Box) -> Option<Box> {
+fn clip([x, y, w, h]: LocalRect, area: LocalRect) -> Option<LocalRect> {
     let (left, top) = (x.max(area[0]), y.max(area[1]));
     let right = (x + w).min(area[0] + area[2]);
     let bottom = (y + h).min(area[1] + area[3]);
@@ -111,26 +103,20 @@ fn clip([x, y, w, h]: Box, area: Box) -> Option<Box> {
 }
 
 fn steps(length: f32) -> impl Iterator<Item = f32> {
-    let count = (length / POINT_SPACING).ceil().max(8.) as usize;
+    let count = (length / SPACING_THAT_KEEPS_INK_THICK).ceil().max(8.) as usize;
     (0..=count).map(move |step| step as f32 / count as f32)
 }
 
-/// A loop that clears the element's corners. A plain ellipse would reach far past the ends of a
-/// wide element, so this one gets boxier as the element gets longer.
-fn circle([x, y, w, h]: Box) -> Path {
+fn loop_around([x, y, w, h]: LocalRect) -> Path {
     let element = [w / 2., h / 2.];
     let half = element.map(|half| half + (half * 0.12).clamp(10., 24.));
-    let corner_is_inside = |power: &i32| {
-        let part = |axis: usize| (element[axis] / half[axis]).powi(*power);
-        part(0) + part(1) <= 1.
-    };
-    let power = (2..BOXIEST).find(corner_is_inside).unwrap_or(BOXIEST) as f32;
-    steps(4. * (half[0] + half[1]) * CIRCLE_TURNS)
+    let power = boxiness(element, half);
+    steps(4. * (half[0] + half[1]) * LOOP_TURNS)
         .map(|t| {
-            let angle = CIRCLE_STARTS_LOWER_RIGHT + TAU * CIRCLE_TURNS * t;
+            let angle = LOOP_STARTS_LOWER_RIGHT + TAU * LOOP_TURNS * t;
             let (sin, cos) = angle.sin_cos();
             let round = (cos.abs().powf(power) + sin.abs().powf(power)).powf(-1. / power);
-            let out = CIRCLE_WIDENS * t + CIRCLE_WOBBLE * (1. + (2. * angle).sin());
+            let out = LOOP_WIDENS * t + LOOP_WOBBLE * (1. + (2. * angle).sin());
             [
                 x + element[0] + (half[0] + out) * round * cos,
                 y + element[1] + (half[1] + out) * round * sin,
@@ -139,7 +125,15 @@ fn circle([x, y, w, h]: Box) -> Path {
         .collect()
 }
 
-fn underline([x, y, w, h]: Box) -> Path {
+fn boxiness(inner: [f32; 2], outer: [f32; 2]) -> f32 {
+    let corner_is_inside = |power: &i32| {
+        let part = |axis: usize| (inner[axis] / outer[axis]).powi(*power);
+        part(0) + part(1) <= 1.
+    };
+    (2..BOXIEST).find(corner_is_inside).unwrap_or(BOXIEST) as f32
+}
+
+fn underline([x, y, w, h]: LocalRect) -> Path {
     steps(w)
         .map(|t| {
             [
@@ -150,8 +144,7 @@ fn underline([x, y, w, h]: Box) -> Path {
         .collect()
 }
 
-/// The first `part` of `path`, by length.
-pub fn drawn(path: &[[f32; 2]], part: f32) -> Path {
+pub fn first_part(path: &[[f32; 2]], part: f32) -> Path {
     let length = |pair: &[[f32; 2]]| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
     let mut left = path.windows(2).map(length).sum::<f32>() * part.clamp(0., 1.);
     let mut shown: Path = path.first().copied().into_iter().collect();
@@ -170,14 +163,12 @@ pub fn drawn(path: &[[f32; 2]], part: f32) -> Path {
     shown
 }
 
-/// How a caption marks its element.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Highlight {
     pub outline: Outline,
     pub color: AgentColor,
 }
 
-/// The element a caption is about, in global points, and how the caption marks it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pointed {
     pub element: Rect,
@@ -185,9 +176,7 @@ pub struct Pointed {
 }
 
 impl Pointed {
-    /// Draws the agent's ink on a picture of `display`, inside `area` of it. A ring isn't ink, so
-    /// it draws nothing.
-    pub fn draw(&self, frame: &mut RgbaFrame, display: Rect, area: Rect) {
+    pub fn draw_ink(&self, frame: &mut RgbaFrame, display: Rect, area: Rect) {
         let Highlight { outline, color } = self.highlight;
         let (edge, edge_opacity) = color.edge();
         let with_opacity = |AgentColor([red, green, blue]): AgentColor, opacity: f32| {
@@ -199,7 +188,7 @@ impl Pointed {
             frame.width as f32 / (display[2] as f32).max(1.),
             frame.height as f32 / (display[3] as f32).max(1.),
         ];
-        let path = outline.path(on_display(self.element), on_display(area));
+        let path = outline.ink_path(on_display(self.element), on_display(area));
         let path: Path = path
             .iter()
             .map(|[x, y]| [x * scale[0], y * scale[1]])
@@ -218,8 +207,8 @@ impl Pointed {
 mod tests {
     use super::*;
 
-    const AREA: Box = [0., 0., 1_600., 1_000.];
-    const ELEMENTS: [Box; 5] = [
+    const AREA: LocalRect = [0., 0., 1_600., 1_000.];
+    const ELEMENTS: [LocalRect; 5] = [
         [600., 400., 24., 24.],
         [400., 260., 360., 44.],
         [400., 260., 44., 360.],
@@ -227,7 +216,7 @@ mod tests {
         [40., 40., 1_500., 900.],
     ];
 
-    fn distance_to([x, y, w, h]: Box, [px, py]: [f32; 2]) -> f32 {
+    fn distance_to([x, y, w, h]: LocalRect, [px, py]: [f32; 2]) -> f32 {
         let past = |at: f32, from: f32, length: f32| (from - at).max(at - from - length);
         past(px, x, w).max(past(py, y, h))
     }
@@ -235,7 +224,7 @@ mod tests {
     #[test]
     fn a_circle_goes_around_its_element_and_stays_close() {
         for element in ELEMENTS {
-            for point in Outline::Circle.path(element, AREA) {
+            for point in Outline::Circle.ink_path(element, AREA) {
                 let distance = distance_to(element, point);
                 assert!(
                     (-0.5..=36.).contains(&distance),
@@ -249,7 +238,7 @@ mod tests {
     fn an_underline_runs_just_below_its_element() {
         for element in ELEMENTS {
             let [x, y, w, h] = element;
-            let path = Outline::Underline.path(element, AREA);
+            let path = Outline::Underline.ink_path(element, AREA);
             assert!(path[0][0] < x && path[path.len() - 1][0] > x + w);
             for [_, at] in path {
                 let below = at - y - h;
@@ -266,7 +255,7 @@ mod tests {
                 x >= -20. && y >= 0. && x + w <= 1_600. && y + h <= 1_000.,
                 "{outline:?}"
             );
-            for [x, y] in outline.path([-20., 960., 200., 40.], AREA) {
+            for [x, y] in outline.ink_path([-20., 960., 200., 40.], AREA) {
                 assert!(x > 0. && y < 1_000., "{outline:?}: {x}, {y}");
             }
         }
@@ -276,10 +265,10 @@ mod tests {
     fn a_path_is_only_as_long_as_the_screen_needs() {
         for outline in [Outline::Circle, Outline::Underline] {
             for side in [1e9, f32::INFINITY] {
-                let path = outline.path([10., 10., side, 40.], AREA);
+                let path = outline.ink_path([10., 10., side, 40.], AREA);
                 assert!(path.len() < 3_000, "{outline:?}: {} points", path.len());
             }
-            let elsewhere = outline.path([1_700., 100., 200., 40.], AREA);
+            let elsewhere = outline.ink_path([1_700., 100., 200., 40.], AREA);
             assert!(elsewhere.is_empty(), "{outline:?} on another display");
         }
     }
@@ -287,10 +276,10 @@ mod tests {
     #[test]
     fn a_path_is_drawn_by_length() {
         let path = [[0., 0.], [10., 0.], [10., 30.]];
-        assert_eq!(drawn(&path, 0.), [[0., 0.], [0., 0.]]);
-        assert_eq!(drawn(&path, 0.5), [[0., 0.], [10., 0.], [10., 10.]]);
-        assert_eq!(drawn(&path, 1.), path);
-        assert!(drawn(&[], 0.5).is_empty());
+        assert_eq!(first_part(&path, 0.), [[0., 0.], [0., 0.]]);
+        assert_eq!(first_part(&path, 0.5), [[0., 0.], [10., 0.], [10., 10.]]);
+        assert_eq!(first_part(&path, 1.), path);
+        assert!(first_part(&[], 0.5).is_empty());
     }
 
     #[test]
@@ -312,10 +301,10 @@ mod tests {
                 color: AgentColor([255, 149, 0]),
             },
         };
-        pointed.draw(&mut frame, display, display);
+        pointed.draw_ink(&mut frame, display, display);
         assert!(frame.rgba.iter().all(|&byte| byte == 0), "a ring");
         pointed.highlight.outline = Outline::Underline;
-        pointed.draw(&mut frame, display, display);
+        pointed.draw_ink(&mut frame, display, display);
         let under_the_middle = (112 * 400 + 180) * 4;
         assert_eq!(
             frame.rgba[under_the_middle..under_the_middle + 4],

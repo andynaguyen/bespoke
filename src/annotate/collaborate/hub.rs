@@ -569,7 +569,6 @@ impl Hub {
         captions.iter().find(|c| c.number == number)?.pointed()
     }
 
-    /// What caption `number` points at, unless another caption is up by now.
     pub fn still_pointed_at(&self, session: u64, number: usize) -> Option<Pointed> {
         let mut current = self.lock();
         let newest = current.of(session)?.captions.last()?;

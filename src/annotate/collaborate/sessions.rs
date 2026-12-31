@@ -464,7 +464,7 @@ impl Recorder {
             file: format!("{number:02}-{}.png", self.pictures),
             width: picture.frame.width,
             height: picture.frame.height,
-            ring: picture.ring,
+            ring: picture.undrawn_ring,
             ring_color: picture.ring_color,
             pins: picture.pins.clone(),
         };

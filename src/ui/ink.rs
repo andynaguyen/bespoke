@@ -2,7 +2,6 @@ use gpui::{FillOptions, FillRule, Hsla, PathBuilder, PathStyle, Pixels, Point, W
 
 use crate::annotate::sketch::freehand_outline;
 
-/// Paints a line along `points` that looks like Annotate's ink, `size` points wide.
 pub fn paint(
     points: &[[f32; 2]],
     origin: Point<Pixels>,

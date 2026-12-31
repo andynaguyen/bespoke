@@ -7,7 +7,7 @@ mod ears;
 mod find;
 mod hub;
 mod marks;
-mod outline;
+pub mod outline;
 mod permissions;
 pub mod sessions;
 pub mod shortcuts;
@@ -238,10 +238,10 @@ fn picture_caption(session: u64, number: usize, photo: sessions::Photo) {
     };
     let app = HUB.lock().app.clone();
     let app = ax::running_app(app.as_deref()).ok().map(|app| app.pid);
-    let never = |pid| ax::app_with(pid).is_some_and(|app| control::is_blocked(&app));
+    let is_never_app = |pid| ax::app_with(pid).is_some_and(|app| control::is_blocked(&app));
     let pointed = HUB.pointed_at(session, number);
     let display = log.display.frame.rect();
-    if let Some(picture) = sessions::picture_caption(photo, display, pointed, app, never) {
+    if let Some(picture) = sessions::picture_caption(photo, display, pointed, app, is_never_app) {
         log.send(sessions::Event::Pictured { number, picture });
     }
 }

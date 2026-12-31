@@ -14,7 +14,7 @@ fn picture_of(size: u32, marks: &[usize]) -> Picture {
     let bytes = size as usize * size as usize * 4;
     Picture {
         frame: RgbaFrame::new(0, size, size, vec![200; bytes]),
-        ring: None,
+        undrawn_ring: None,
         ring_color: AgentColor::default(),
         pins: marks
             .iter()
