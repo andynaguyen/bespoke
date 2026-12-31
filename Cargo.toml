@@ -85,6 +85,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSString"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSPasteboard", "NSPasteboardItem"] }
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
 objc2-quartz-core = { version = "0.3", features = ["CALayer"] }

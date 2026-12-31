@@ -849,18 +849,20 @@ impl ShortcutAction for TranscribeAction {
                                 error!("Failed to record usage stats: {}", err);
                             }
 
-                            if wav_saved
-                                && let Err(err) = hm.save_entry(
-                                    file_name,
-                                    transcription,
-                                    post_process,
-                                    processed.post_processed_text.clone(),
-                                    processed.post_process_prompt.clone(),
-                                    &app,
-                                )
-                            {
-                                error!("Failed to save history entry: {}", err);
-                            }
+                            let saved = wav_saved
+                                && hm
+                                    .save_entry(
+                                        file_name,
+                                        transcription,
+                                        post_process,
+                                        processed.post_processed_text.clone(),
+                                        processed.post_process_prompt.clone(),
+                                        &app,
+                                    )
+                                    .inspect_err(|err| {
+                                        error!("Failed to save history entry: {}", err)
+                                    })
+                                    .is_ok();
 
                             if processed.final_text.is_empty() {
                                 utils::hide_recording_overlay(&ah);
@@ -906,6 +908,9 @@ impl ShortcutAction for TranscribeAction {
                                     set_tray_state(&ah_clone, TrayIconState::Idle);
                                 });
                             }
+                            if saved {
+                                clean_up_history(hm);
+                            }
                         }
                         Err(err) => {
                             if rm.was_cancelled_since(cancel_generation) {
@@ -919,20 +924,25 @@ impl ShortcutAction for TranscribeAction {
 
                             error!("Transcription failed: {}", err);
                             let _ = ah.emit("transcription-error", err.to_string());
-                            if wav_saved
-                                && let Err(save_err) = hm.save_entry(
-                                    file_name,
-                                    String::new(),
-                                    post_process,
-                                    None,
-                                    None,
-                                    &crate::managers::history::PasteTarget::frontmost(),
-                                )
-                            {
-                                error!("Failed to save failed history entry: {}", save_err);
-                            }
+                            let saved = wav_saved
+                                && hm
+                                    .save_entry(
+                                        file_name,
+                                        String::new(),
+                                        post_process,
+                                        None,
+                                        None,
+                                        &crate::managers::history::PasteTarget::frontmost(),
+                                    )
+                                    .inspect_err(|err| {
+                                        error!("Failed to save failed history entry: {}", err)
+                                    })
+                                    .is_ok();
                             utils::hide_recording_overlay(&ah);
                             set_tray_state(&ah, TrayIconState::Idle);
+                            if saved {
+                                clean_up_history(hm);
+                            }
                         }
                     }
                 }
@@ -949,6 +959,16 @@ impl ShortcutAction for TranscribeAction {
             stop_time.elapsed()
         );
     }
+}
+
+/// Deletes expired history on its own thread, so the dictation can finish and the next one can
+/// start before it ends.
+fn clean_up_history(history: Arc<HistoryManager>) {
+    crate::runtime::spawn_blocking(move || {
+        if let Err(err) = history.cleanup_old_entries() {
+            error!("Failed to delete old history entries: {}", err);
+        }
+    });
 }
 
 pub static ACTION_MAP: LazyLock<HashMap<String, Arc<dyn ShortcutAction>>> = LazyLock::new(|| {

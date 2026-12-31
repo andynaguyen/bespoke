@@ -1,9 +1,15 @@
+use super::super::{HfDownloadProgress, download_hf_file};
 use super::*;
+use crate::app_handle::AppHandle;
+use hf_hub::Cache;
+use hf_hub::api::tokio::{ApiBuilder, ApiError};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -501,4 +507,193 @@ async fn http_cancel_during_stalled_body_keeps_partial() {
         b"abc",
         "bytes received before the cancel must be kept for resume"
     );
+}
+
+const HF_CHUNK: usize = 1_000;
+const HF_SIZE: usize = 100 * HF_CHUNK + 7;
+
+fn hf_body() -> Vec<u8> {
+    (0..HF_SIZE as u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect()
+}
+
+/// A Hugging Face endpoint with one file, and a cache to download it to.
+struct HfServer {
+    endpoint: String,
+    cache: TempDir,
+    /// Where each chunk request started, in the order they arrived.
+    starts: Arc<Mutex<Vec<usize>>>,
+    /// How many chunk requests to answer before dropping every new one.
+    answers: Arc<AtomicUsize>,
+    ignore_range: Arc<AtomicBool>,
+}
+
+impl HfServer {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = Self {
+            endpoint: format!("http://{}", listener.local_addr().unwrap()),
+            cache: TempDir::new().unwrap(),
+            starts: Arc::default(),
+            answers: Arc::new(AtomicUsize::new(usize::MAX)),
+            ignore_range: Arc::default(),
+        };
+        let (starts, answers) = (server.starts.clone(), server.answers.clone());
+        let ignore_range = server.ignore_range.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let (starts, answers) = (starts.clone(), answers.clone());
+                let ignore_range = ignore_range.clone();
+                tokio::spawn(async move {
+                    let head = read_request_head(&mut sock).await.to_lowercase();
+                    let Some(range) = head.split("range: bytes=").nth(1) else {
+                        return;
+                    };
+                    let (from, to) = range.lines().next().unwrap().split_once('-').unwrap();
+                    let from: usize = from.parse().unwrap();
+                    let to = HF_SIZE.min(to.trim().parse::<usize>().unwrap() + 1);
+                    // hf-hub asks for the first byte alone to read the headers.
+                    if to > 1 {
+                        let asked = {
+                            let mut starts = starts.lock().unwrap();
+                            starts.push(from);
+                            starts.len()
+                        };
+                        if asked > answers.load(Ordering::SeqCst) {
+                            return;
+                        }
+                    }
+                    let (status, body) = if ignore_range.load(Ordering::SeqCst) && to > 1 {
+                        ("200 OK", hf_body())
+                    } else {
+                        ("206 Partial Content", hf_body()[from..to].to_vec())
+                    };
+                    let headers = [
+                        "ETag: \"etag\"".to_string(),
+                        "X-Repo-Commit: commit".to_string(),
+                        format!("X-Linked-Size: {HF_SIZE}"),
+                        format!("Content-Length: {}", body.len()),
+                    ];
+                    let _ = sock
+                        .write_all(&http_response(status, &headers, &body))
+                        .await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        server
+    }
+
+    async fn attempt(
+        &self,
+        streams: usize,
+        progress: &HfDownloadProgress,
+    ) -> Result<std::path::PathBuf, ApiError> {
+        let repo = ApiBuilder::from_cache(Cache::new(self.cache.path().to_path_buf()))
+            .with_endpoint(self.endpoint.clone())
+            .with_chunk_size(Some(HF_CHUNK))
+            .with_max_files(streams)
+            .build()
+            .unwrap()
+            .model("org/model".into());
+        let token = CancellationToken::new();
+        progress.start_attempt(token.clone());
+        download_hf_file(repo, "model.gguf".into(), progress.clone(), token).await
+    }
+
+    fn blob(&self, name: &str) -> std::path::PathBuf {
+        self.cache
+            .path()
+            .join("models--org--model/blobs")
+            .join(name)
+    }
+}
+
+fn hf_progress() -> (HfDownloadProgress, Arc<Mutex<Vec<DownloadProgress>>>) {
+    let app = AppHandle::detached();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    app.listen("model-download-progress", move |event| {
+        let progress = serde_json::from_value(event.payload.clone()).unwrap();
+        seen.lock().unwrap().push(progress);
+    });
+    (HfDownloadProgress::new(app, "org/model".into()), events)
+}
+
+/// Fails if the chunks start out of file order again, as they do on a multi-threaded runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hf_download_keeps_what_it_had_when_the_connection_drops() {
+    let server = HfServer::start().await;
+    let (progress, events) = hf_progress();
+
+    // One stream makes the order exact. The scheduler shuffles one stream as much as four.
+    server.answers.store(60, Ordering::SeqCst);
+    assert!(server.attempt(1, &progress).await.is_err());
+    server.answers.store(usize::MAX, Ordering::SeqCst);
+    let first_attempt = std::mem::take(&mut *server.starts.lock().unwrap());
+    let in_order: Vec<usize> = (0..=60).map(|chunk| chunk * HF_CHUNK).collect();
+    assert_eq!(first_attempt, in_order);
+
+    let path = server.attempt(4, &progress).await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), hf_body());
+    let resumed_at = server.starts.lock().unwrap().iter().min().copied();
+    assert_eq!(resumed_at, Some(60 * HF_CHUNK));
+
+    let events = events.lock().unwrap();
+    assert!(events.is_sorted_by_key(|e| e.downloaded), "{events:?}");
+    assert!(events.iter().all(|e| e.percentage <= 100.0));
+    assert_eq!(events.last().unwrap().downloaded, HF_SIZE as u64);
+}
+
+/// Earlier versions left files like these. The last eight bytes say how much of the file is good.
+#[tokio::test]
+async fn hf_download_trusts_a_partial_file_up_to_its_marker() {
+    for (marker, extra, resumes_at) in [
+        (30 * HF_CHUNK, 0, 30 * HF_CHUNK),
+        (0, 0, 0),
+        (30 * HF_CHUNK, 5, 0), // Not the length hf-hub leaves, so nothing in it counts.
+    ] {
+        let server = HfServer::start().await;
+        let mut partial = hf_body();
+        let good = if extra == 0 { marker } else { 0 };
+        partial[good..].fill(0xAA);
+        partial.extend((marker as u64).to_le_bytes());
+        partial.extend(vec![0xAA; extra]);
+        fs::create_dir_all(server.blob("")).unwrap();
+        fs::write(server.blob("etag.sync.part"), partial).unwrap();
+
+        let path = server.attempt(4, &hf_progress().0).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), hf_body());
+        assert_eq!(
+            fs::canonicalize(&path).unwrap(),
+            fs::canonicalize(server.blob("etag")).unwrap()
+        );
+        assert_eq!(
+            server.starts.lock().unwrap().iter().min(),
+            Some(&resumes_at)
+        );
+    }
+}
+
+#[tokio::test]
+async fn hf_download_refuses_a_server_that_ignores_range() {
+    let server = HfServer::start().await;
+    let (progress, _) = hf_progress();
+
+    server.answers.store(30, Ordering::SeqCst);
+    assert!(server.attempt(4, &progress).await.is_err());
+    server.answers.store(usize::MAX, Ordering::SeqCst);
+    server.ignore_range.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        server.attempt(4, &progress).await,
+        Err(ApiError::Cancelled)
+    ));
+    assert!(progress.ignores_range());
+    assert!(!server.blob("etag").exists());
+
+    server.ignore_range.store(false, Ordering::SeqCst);
+    let path = server.attempt(4, &progress).await.unwrap();
+    assert!(!progress.ignores_range());
+    assert_eq!(fs::read(&path).unwrap(), hf_body());
 }
