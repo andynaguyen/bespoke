@@ -63,6 +63,7 @@ pub fn registers_globally(id: &str) -> bool {
 pub(crate) fn registers_with(id: &str, settings: &settings::AppSettings) -> bool {
     registers_globally(id)
         && (id != "transcribe_with_post_process" || settings.post_process_enabled)
+        && crate::annotate::collaborate::shortcuts::is_useful_now(id)
 }
 
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
@@ -81,7 +82,7 @@ pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<
     }
 }
 
-fn register_all(app: &AppHandle, binding: &ShortcutBinding) {
+pub fn register_all(app: &AppHandle, binding: &ShortcutBinding) {
     for slot in binding.slots() {
         let slot_id = slot.id.clone();
         if let Err(e) = register_shortcut(app, slot) {
@@ -90,7 +91,7 @@ fn register_all(app: &AppHandle, binding: &ShortcutBinding) {
     }
 }
 
-fn unregister_all(app: &AppHandle, binding: &ShortcutBinding) {
+pub fn unregister_all(app: &AppHandle, binding: &ShortcutBinding) {
     for slot in binding.slots() {
         let slot_id = slot.id.clone();
         if let Err(e) = unregister_shortcut(app, slot) {
@@ -114,26 +115,21 @@ pub fn change_binding(app: AppHandle, id: String, binding: String) -> Result<(),
         return Err(format!("Shortcut '{}' is already in use", binding));
     }
 
-    if id == crate::annotate::CANCEL_BINDING {
-        if crate::annotate::capture::shortcut_from_binding(&binding).is_none() {
-            return Err(
-                "Annotate's cancel shortcut must be a key, with or without modifiers".into(),
-            );
-        }
+    if id == crate::annotate::CANCEL_BINDING
+        && crate::annotate::capture::shortcut_from_binding(&binding).is_none()
+    {
+        return Err("Annotate's cancel shortcut must be a key, with or without modifiers".into());
+    }
+
+    if !registers_with(&id, &settings) {
         let mut b = binding_to_modify;
         b.current_binding = binding;
         save_binding(&app, &id, b);
         return Ok(());
     }
 
-    if id == "cancel" {
-        let mut b = binding_to_modify;
-        b.current_binding = binding;
-        save_binding(&app, &id, b);
-        return Ok(());
-    }
-
-    if let Err(e) = unregister_shortcut(&app, binding_to_modify.clone()) {
+    let was_set = !binding_to_modify.current_binding.is_empty();
+    if was_set && let Err(e) = unregister_shortcut(&app, binding_to_modify.clone()) {
         let error_msg = format!("Failed to unregister shortcut: {}", e);
         error!("change_binding error: {}", error_msg);
     }
@@ -144,7 +140,9 @@ pub fn change_binding(app: AppHandle, id: String, binding: String) -> Result<(),
     if let Err(e) = register_shortcut(&app, updated_binding.clone()) {
         let error_msg = format!("Failed to register shortcut: {}", e);
         error!("change_binding error: {}", error_msg);
-        restore_registration(&app, &binding_to_modify);
+        if was_set {
+            restore_registration(&app, &binding_to_modify);
+        }
         return Err(error_msg);
     }
 
@@ -185,7 +183,7 @@ fn can_clash(other_id: &str, requested: &str) -> bool {
     registers_globally(other_id) || handy_keys::is_mouse_shortcut(requested)
 }
 
-fn same_shortcut(a: &str, b: &str) -> bool {
+pub fn same_shortcut(a: &str, b: &str) -> bool {
     match (a.parse::<keys::Hotkey>(), b.parse::<keys::Hotkey>()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a.trim().eq_ignore_ascii_case(b.trim()),
@@ -207,6 +205,9 @@ pub fn set_extra_binding(
 
     let settings = settings::get_settings(&app);
     let existing = settings::get_stored_binding(&settings, &id)?;
+    if previous.is_none() && existing.current_binding.is_empty() {
+        return change_binding(app, id, binding);
+    }
     let position = match &previous {
         Some(previous) => Some(
             existing
@@ -260,7 +261,7 @@ pub fn set_extra_binding(
 }
 
 /// Removes shortcut `binding` from binding `id`. Removing the first shortcut moves the next one
-/// into its place. A binding keeps at least one shortcut, so removing its only one fails.
+/// into its place. Removing the only one fails, unless the binding `may_be_unset`.
 pub fn remove_shortcut(app: AppHandle, id: String, binding: String) -> Result<(), String> {
     let settings = settings::get_settings(&app);
     let existing = settings::get_stored_binding(&settings, &id)?;
@@ -423,14 +424,16 @@ fn register_all_shortcuts_for_implementation(
     let mut current_settings = settings::get_settings(app);
 
     for (id, default_binding) in &default_bindings {
-        if !registers_with(id, &current_settings) {
+        let registers = registers_with(id, &current_settings);
+        if !registers && !settings::may_be_unset(id) {
             continue;
         }
 
         let mut binding = current_settings.bindings[id].clone();
 
-        if let Err(e) =
-            validate_shortcut_for_implementation(&binding.current_binding, implementation)
+        if !binding.current_binding.is_empty()
+            && let Err(e) =
+                validate_shortcut_for_implementation(&binding.current_binding, implementation)
         {
             info!(
                 "Shortcut '{}' ({}) is invalid for {:?}: {}. Resetting to default.",
@@ -462,7 +465,7 @@ fn register_all_shortcuts_for_implementation(
             }
         }
 
-        for slot in binding.slots() {
+        for slot in binding.slots().into_iter().filter(|_| registers) {
             let slot_id = slot.id.clone();
             if let Err(e) = register_shortcut(app, slot) {
                 error!("Failed to register shortcut '{slot_id}' for {implementation:?}: {e}");

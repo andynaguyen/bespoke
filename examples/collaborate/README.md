@@ -14,6 +14,8 @@ Things to say: "Why one code per order?", "Show me the error", or "Collapse this
 
 Turn on Control Apps in Bespoke, in Settings > Collaborate > Access, then restart Claude Code so it loads the new tools. Bespoke downloads Cua Driver, 17 MB, and runs it with its usage reporting off. The first time the agent uses an app in a Collaborate session, the bar asks you to allow it. Always Allow skips that question in later sessions. To decide ahead of time, press Add App under App Rules on the same page, then pick Ask first, Always allow or Never allow. The agent holds still while you talk, click or type in that app, and pressing End stops it.
 
+A cursor shows each place the agent is about to click or type. Show Agent's Cursor, in Settings > Collaborate > Session, turns it off.
+
 ## Limits
 
 - It stays on the display where you press Start.

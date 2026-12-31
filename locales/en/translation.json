@@ -269,6 +269,18 @@
           "annotate_paste": {
             "name": "Paste Last Capture",
             "description": "Pastes the latest capture's contact sheet and summary into the app in front."
+          },
+          "collaborate_start": {
+            "name": "Start Shortcut",
+            "description": "Presses Start when an agent invites you to a session."
+          },
+          "collaborate_mute": {
+            "name": "Mute Shortcut",
+            "description": "Mutes and unmutes you during a session. While you're muted, the agent can't hear you."
+          },
+          "collaborate_end": {
+            "name": "End Shortcut",
+            "description": "Ends the session from any app."
           }
         },
         "errors": {
@@ -830,6 +842,7 @@
       "sound": "Sound",
       "postProcessing": "Post-processing",
       "app": "App",
+      "session": "Session",
       "access": "Access"
     }
   },
@@ -903,11 +916,12 @@
         "forever": "Forever"
       },
       "notes": {
-        "week": "Video and audio go to the Trash after 7 days, the rest of each capture after 30 days. The pictures and the text of Collaborate sessions follow the same days.",
-        "month": "Video and audio go to the Trash after 30 days, the rest of each capture after 90 days. The pictures and the text of Collaborate sessions follow the same days.",
-        "forever": "Captures and Collaborate sessions are never deleted.",
+        "week": "Video and audio go to the Trash after 7 days, the rest of each capture after 30 days.",
+        "month": "Video and audio go to the Trash after 30 days, the rest of each capture after 90 days.",
+        "forever": "Captures are never deleted.",
         "custom": "The retention in config.json was set by hand."
-      }
+      },
+      "sessions": "Collaborate sessions follow this setting too."
     },
     "prepareVideos": {
       "title": "Prepare Videos While Recording",
@@ -1072,6 +1086,52 @@
     "saved": {
       "usage_one": "{{count}} session uses {{size}}.",
       "usage_other": "{{count}} sessions use {{size}}."
+    },
+    "groups": {
+      "shortcuts": "Shortcuts",
+      "talking": "Talking",
+      "onScreen": "On Screen"
+    },
+    "pause": {
+      "title": "Pause Before Sending",
+      "description": "How long you stay quiet before the agent gets your sentence. A longer pause delays each reply.",
+      "seconds": "{{seconds}} s"
+    },
+    "startMuted": {
+      "title": "Start Muted",
+      "description": "The agent can't hear you until you unmute."
+    },
+    "showCursor": {
+      "title": "Show Agent's Cursor",
+      "description": "Moves a cursor to each place the agent clicks or types when it controls an app."
+    },
+    "captionSize": {
+      "title": "Caption Size",
+      "description": "The text agents show on your screen.",
+      "options": {
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      }
+    },
+    "saveSessions": {
+      "title": "Save Sessions",
+      "description": "Keeps the captions, your replies and pictures of the screen. When this is off, a session is gone after it ends."
+    },
+    "keepSessions": {
+      "title": "Keep Sessions",
+      "options": {
+        "likeCaptures": "Like captures",
+        "week": "For 7 days",
+        "month": "For 30 days",
+        "forever": "Forever"
+      },
+      "notes": {
+        "likeCaptures": "Follows Keep Recordings in Annotate's History. Pictures go with a capture's video, and the text with the rest.",
+        "week": "Sessions go to the Trash after 7 days.",
+        "month": "Sessions go to the Trash after 30 days.",
+        "forever": "Sessions are never deleted."
+      }
     }
   },
   "mcp": {

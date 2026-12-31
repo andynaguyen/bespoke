@@ -478,7 +478,12 @@ fn settings(app: &AppHandle) -> Vec<String> {
         .values()
         .map(|b| {
             let keys: Vec<_> = b.keys().map(|key| format!("`{key}`")).collect();
-            format!("{} = {}", b.id, keys.join(" or "))
+            let keys = if keys.is_empty() {
+                "none".to_string()
+            } else {
+                keys.join(" or ")
+            };
+            format!("{} = {keys}", b.id)
         })
         .collect();
     bindings.sort();
@@ -526,6 +531,16 @@ fn settings(app: &AppHandle) -> Vec<String> {
             apps_with(AppAccess::Always),
             apps_with(AppAccess::Never),
             apps_with(AppAccess::Ask)
+        ),
+        format!(
+            "Collaborate: pause {:?}, starts muted: {}, shows the agent's cursor: {}, caption \
+             size {:?}, saves sessions: {}, keeps them: {:?}",
+            s.collaborate_pause,
+            s.collaborate_start_muted,
+            s.collaborate_show_cursor,
+            s.collaborate_caption_size,
+            s.collaborate_save_sessions,
+            s.collaborate_keep_sessions
         ),
         format!(
             "Annotate prepares videos while recording: {}",

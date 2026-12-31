@@ -42,6 +42,7 @@ pub enum SettingsSection {
     DictateHistory,
     AnnotateShortcut,
     AnnotateHistory,
+    CollaborateSession,
     CollaborateAccess,
     CollaborateHistory,
     System,
@@ -49,7 +50,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::General,
         Self::Appearance,
         Self::Sound,
@@ -59,6 +60,7 @@ impl SettingsSection {
         Self::DictateHistory,
         Self::AnnotateShortcut,
         Self::AnnotateHistory,
+        Self::CollaborateSession,
         Self::CollaborateAccess,
         Self::CollaborateHistory,
         Self::System,
@@ -76,6 +78,7 @@ impl SettingsSection {
             Self::DictateHistory => "dictate-history",
             Self::AnnotateShortcut => "annotate-shortcut",
             Self::AnnotateHistory => "annotate-history",
+            Self::CollaborateSession => "collaborate-session",
             Self::CollaborateAccess => "collaborate-access",
             Self::CollaborateHistory => "collaborate-history",
             Self::System => "system",
@@ -96,6 +99,7 @@ impl SettingsSection {
             Self::DictateShortcut | Self::AnnotateShortcut => "settings.advanced.groups.shortcut",
             Self::DictateLanguage => "settings.general.language.title",
             Self::DictatePostProcessing => "settings.nav.postProcessing",
+            Self::CollaborateSession => "settings.nav.session",
             Self::CollaborateAccess => "settings.nav.access",
             Self::DictateHistory | Self::AnnotateHistory | Self::CollaborateHistory => {
                 "settings.dictionary.tabs.history"
@@ -113,7 +117,9 @@ impl SettingsSection {
             | Self::DictatePostProcessing
             | Self::DictateHistory => Some("sidebar.dictate"),
             Self::AnnotateShortcut | Self::AnnotateHistory => Some("sidebar.annotate"),
-            Self::CollaborateAccess | Self::CollaborateHistory => Some("sidebar.collaborate"),
+            Self::CollaborateSession | Self::CollaborateAccess | Self::CollaborateHistory => {
+                Some("sidebar.collaborate")
+            }
             _ => None,
         }
     }
@@ -126,6 +132,7 @@ impl SettingsSection {
             Self::DictateShortcut | Self::AnnotateShortcut => "keyboard",
             Self::DictateLanguage => "languages",
             Self::DictatePostProcessing => "pencil-ruler",
+            Self::CollaborateSession => "nav-messages-square",
             Self::CollaborateAccess => "nav-bot",
             Self::DictateHistory | Self::AnnotateHistory | Self::CollaborateHistory => "history",
             Self::System => "hard-drive",
@@ -164,7 +171,11 @@ impl SettingsSection {
         ));
         groups.push((
             Some("sidebar.collaborate"),
-            vec![Self::CollaborateAccess, Self::CollaborateHistory],
+            vec![
+                Self::CollaborateSession,
+                Self::CollaborateAccess,
+                Self::CollaborateHistory,
+            ],
         ));
         let mut app = vec![Self::System];
         if experimental {
@@ -430,11 +441,13 @@ impl SettingsDialog {
                     .clone()
                     .update(cx, |annotate, cx| annotate.groups(page, cx))
             }
-            SettingsSection::CollaborateAccess | SettingsSection::CollaborateHistory => {
-                let page = if self.section == SettingsSection::CollaborateHistory {
-                    CollaborateSettingsPage::History
-                } else {
-                    CollaborateSettingsPage::Access
+            SettingsSection::CollaborateSession
+            | SettingsSection::CollaborateAccess
+            | SettingsSection::CollaborateHistory => {
+                let page = match self.section {
+                    SettingsSection::CollaborateSession => CollaborateSettingsPage::Session,
+                    SettingsSection::CollaborateAccess => CollaborateSettingsPage::Access,
+                    _ => CollaborateSettingsPage::History,
                 };
                 self.collaborate
                     .clone()

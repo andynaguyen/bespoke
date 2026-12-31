@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, ImageSource, Pixels, Resource, SharedString,
-    Subscription, Task, Window, WindowHandle, div, img, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Entity, Global, ImageSource, Pixels, Resource, SharedString,
+    Subscription, Task, WeakEntity, Window, WindowHandle, div, img, point, prelude::*, px, size,
 };
 
 use self::stage::{Stage, open_stage};
@@ -41,6 +41,21 @@ const AGENT_CHARS: usize = 18;
 const APP_CHARS: usize = 28;
 const CLAUDE_ORANGE: u32 = 0xd97757;
 
+struct NewestBar(WeakEntity<Bar>);
+
+impl Global for NewestBar {}
+
+/// Presses Start on the invitation. Does nothing when there is none.
+pub fn accept_invitation(cx: &mut App) {
+    if HUB.lock().phase != Phase::Invited {
+        return;
+    }
+    let bar = cx.try_global::<NewestBar>().and_then(|bar| bar.0.upgrade());
+    if let Some(bar) = bar {
+        bar.update(cx, |bar, cx| bar.accept(cx));
+    }
+}
+
 pub fn open(session: u64, cx: &mut App) {
     let bar = cx.new(|cx| Bar::new(HUB.snapshot(), cx));
     let Some(handle) = open_window(bar.clone(), [BAR_W, BAR_H], cx) else {
@@ -48,6 +63,7 @@ pub fn open(session: u64, cx: &mut App) {
         return;
     };
     let window = float_click_through(&handle, cx);
+    cx.set_global(NewestBar(bar.downgrade()));
     bar.update(cx, |bar, cx| {
         bar.window = window;
         bar.place(cx);

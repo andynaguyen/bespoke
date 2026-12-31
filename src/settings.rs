@@ -96,25 +96,33 @@ impl ShortcutBinding {
     /// Every shortcut of this binding: `current_binding`, then the extras.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.current_binding.as_str())
+            .filter(|key| !key.is_empty())
             .chain(self.extra_bindings.iter().map(String::as_str))
     }
 
     /// One single-shortcut binding per shortcut, to register with a listener that holds one
     /// shortcut per id. `current_binding` keeps `id`, and each extra gets `slot_id(id, key)`.
     pub fn slots(&self) -> Vec<ShortcutBinding> {
-        let mut slots = vec![ShortcutBinding {
-            extra_bindings: Vec::new(),
-            ..self.clone()
-        }];
+        let mut slots = Vec::new();
+        if !self.current_binding.is_empty() {
+            slots.push(ShortcutBinding {
+                extra_bindings: Vec::new(),
+                ..self.clone()
+            });
+        }
         slots.extend(self.extra_bindings.iter().map(|key| self.slot(key)));
         slots
     }
 
     /// This binding without shortcut `key`. Removing `current_binding` moves the first extra
-    /// into its place. `None` when `key` is the only shortcut.
+    /// into its place. `None` when `key` is the only shortcut of a binding that needs one.
     pub fn without(&self, key: &str) -> Option<ShortcutBinding> {
         let mut keys = self.keys().filter(|k| *k != key).map(str::to_string);
-        let current_binding = keys.next()?;
+        let current_binding = match keys.next() {
+            Some(key) => key,
+            None if may_be_unset(&self.id) => String::new(),
+            None => return None,
+        };
         Some(ShortcutBinding {
             current_binding,
             extra_bindings: keys.collect(),
@@ -145,7 +153,7 @@ pub fn base_binding_id(registered_id: &str) -> &str {
 }
 
 /// Whether binding `id` can have more than one shortcut: Dictate's, Annotate's record and
-/// paste shortcuts. The cancel shortcuts stay single.
+/// paste shortcuts, and Collaborate's. The cancel shortcuts stay single.
 pub fn allows_extra_bindings(id: &str) -> bool {
     matches!(
         id,
@@ -153,7 +161,12 @@ pub fn allows_extra_bindings(id: &str) -> bool {
             | "transcribe_with_post_process"
             | crate::annotate::RECORD_BINDING
             | crate::annotate::PASTE_BINDING
-    )
+    ) || may_be_unset(id)
+}
+
+/// Whether binding `id` can have no shortcut at all, so its `current_binding` is empty.
+pub fn may_be_unset(id: &str) -> bool {
+    crate::annotate::collaborate::shortcuts::is_ours(id)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -242,6 +255,46 @@ pub enum McpReach {
     Off,
     Local,
     Tailnet,
+}
+
+/// How long someone stays quiet in a Collaborate session before their sentence goes out.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SentencePause {
+    #[default]
+    Short,
+    Medium,
+    Long,
+}
+
+impl SentencePause {
+    pub fn ms(self) -> u64 {
+        match self {
+            Self::Short => 750,
+            Self::Medium => 1_500,
+            Self::Long => 3_000,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptionSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepSessions {
+    /// As long as Annotate's Keep Recordings keeps captures.
+    #[default]
+    LikeCaptures,
+    Week,
+    Month,
+    Forever,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -458,6 +511,12 @@ pub struct AppSettings {
     pub annotate_prepare_videos: bool,
     pub annotate_control_apps: bool,
     pub annotate_app_rules: Vec<AppRule>,
+    pub collaborate_pause: SentencePause,
+    pub collaborate_start_muted: bool,
+    pub collaborate_show_cursor: bool,
+    pub collaborate_caption_size: CaptionSize,
+    pub collaborate_save_sessions: bool,
+    pub collaborate_keep_sessions: KeepSessions,
 }
 
 const SCHEMA_VERSION: u32 = 2;
@@ -608,6 +667,8 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) {
 pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
 pub fn get_default_settings() -> AppSettings {
+    use crate::annotate::collaborate::shortcuts as collaborate;
+
     // Releases up to 1.2.0 need `name` and `description` to read a binding, so they stay, empty.
     let bindings = [
         ("transcribe", "option+space"),
@@ -615,6 +676,9 @@ pub fn get_default_settings() -> AppSettings {
         (crate::annotate::RECORD_BINDING, "option+shift+s"),
         (crate::annotate::CANCEL_BINDING, "escape"),
         (crate::annotate::PASTE_BINDING, "option+shift+v"),
+        (collaborate::START, "option+shift+c"),
+        (collaborate::MUTE, "option+shift+m"),
+        (collaborate::END, ""),
         ("cancel", "escape"),
     ]
     .into_iter()
@@ -704,6 +768,12 @@ pub fn get_default_settings() -> AppSettings {
         annotate_prepare_videos: true,
         annotate_control_apps: false,
         annotate_app_rules: Vec::new(),
+        collaborate_pause: SentencePause::default(),
+        collaborate_start_muted: false,
+        collaborate_show_cursor: true,
+        collaborate_caption_size: CaptionSize::default(),
+        collaborate_save_sessions: true,
+        collaborate_keep_sessions: KeepSessions::default(),
     }
 }
 
@@ -762,16 +832,10 @@ fn read_settings(store: &Store) -> AppSettings {
                 }
             };
             keep_history_if_its_limits_were_lost(&mut settings, &settings_value);
+            keep_sessions_if_their_limit_was_lost(&mut settings, &settings_value);
             apply_settings_migrations(&mut settings, &settings_value);
 
-            for (key, value) in get_default_settings().bindings {
-                if let std::collections::hash_map::Entry::Vacant(entry) =
-                    settings.bindings.entry(key)
-                {
-                    debug!("Adding missing binding: {}", entry.key());
-                    entry.insert(value);
-                }
-            }
+            add_missing_bindings(&mut settings.bindings);
             for (id, binding) in settings.bindings.iter_mut() {
                 if !allows_extra_bindings(id) {
                     binding.extra_bindings.clear();
@@ -794,6 +858,36 @@ fn read_settings(store: &Store) -> AppSettings {
 
     ensure_post_process_defaults(&mut settings);
     settings
+}
+
+/// Adds the bindings a store from an older release lacks. One that may be unset stays unset when
+/// the user already gave its default shortcut to something else.
+fn add_missing_bindings(bindings: &mut HashMap<String, ShortcutBinding>) {
+    for (id, mut binding) in get_default_settings().bindings {
+        if bindings.contains_key(&id) {
+            continue;
+        }
+        let taken = bindings
+            .values()
+            .flat_map(ShortcutBinding::keys)
+            .any(|key| crate::shortcut::same_shortcut(key, &binding.current_binding));
+        if taken && may_be_unset(&id) {
+            binding.current_binding.clear();
+        }
+        debug!("Adding missing binding: {id}");
+        bindings.insert(id, binding);
+    }
+}
+
+fn keep_sessions_if_their_limit_was_lost(settings: &mut AppSettings, stored: &serde_json::Value) {
+    let read = serde_json::json!(settings.collaborate_keep_sessions);
+    if stored
+        .get("collaborate_keep_sessions")
+        .is_some_and(|written| *written != read)
+    {
+        warn!("Lost how long to keep sessions, so they are kept until the user sets it again");
+        settings.collaborate_keep_sessions = KeepSessions::Forever;
+    }
 }
 
 fn keep_history_if_its_limits_were_lost(settings: &mut AppSettings, stored: &serde_json::Value) {
@@ -957,6 +1051,46 @@ mod tests {
         for slot in &slots {
             assert_eq!(base_binding_id(&slot.id), "transcribe");
         }
+    }
+
+    #[test]
+    fn a_collaborate_shortcut_can_be_unset() {
+        use crate::annotate::collaborate::shortcuts::{END, MUTE};
+        let settings = get_default_settings();
+        assert_eq!(settings.bindings[END].keys().count(), 0);
+        assert!(settings.bindings[END].slots().is_empty());
+        let mute = &settings.bindings[MUTE];
+        let unset = mute.without(&mute.current_binding).unwrap();
+        assert_eq!(unset.keys().count(), 0);
+        let annotate = &settings.bindings[crate::annotate::RECORD_BINDING];
+        assert!(annotate.without(&annotate.current_binding).is_none());
+    }
+
+    #[test]
+    fn a_new_shortcut_leaves_a_combination_in_use_alone() {
+        use crate::annotate::collaborate::shortcuts::{MUTE, START};
+        let mut bindings = get_default_settings().bindings;
+        bindings.remove(START);
+        bindings.remove(MUTE);
+        if let Some(transcribe) = bindings.get_mut("transcribe") {
+            transcribe.extra_bindings.push("shift+option+m".into());
+        }
+        add_missing_bindings(&mut bindings);
+        assert_eq!(bindings[MUTE].current_binding, "");
+        assert_eq!(bindings[START].current_binding, "option+shift+c");
+    }
+
+    #[test]
+    fn sessions_are_kept_when_their_limit_is_unreadable() {
+        let read = |stored: serde_json::Value| {
+            let mut settings = salvage_settings(&stored);
+            keep_sessions_if_their_limit_was_lost(&mut settings, &stored);
+            settings.collaborate_keep_sessions
+        };
+        let keep = |value: &str| serde_json::json!({ "collaborate_keep_sessions": value });
+        assert_eq!(read(keep("week")), KeepSessions::Week);
+        assert_eq!(read(keep("decade")), KeepSessions::Forever);
+        assert_eq!(read(serde_json::json!({})), KeepSessions::LikeCaptures);
     }
 
     #[test]

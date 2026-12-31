@@ -10,7 +10,7 @@ use super::permissions::{Decision, Permissions, Question, Wanted};
 use super::sessions::{self, Log, Reply};
 use crate::annotate::model::Stroke;
 use crate::annotate::screens::Rect;
-use crate::settings::AppRule;
+use crate::settings::{AppRule, SentencePause};
 
 const INVITATION_PATIENCE: Duration = Duration::from_secs(120);
 const LIVE_PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -344,7 +344,12 @@ impl Hub {
     }
 
     /// Starts the session they accepted. `record` opens its log before anyone can see it's live.
-    pub fn begin(&self, clock: Instant, record: impl FnOnce(&State) -> Option<Log>) -> Option<u64> {
+    pub fn begin(
+        &self,
+        clock: Instant,
+        muted: bool,
+        record: impl FnOnce(&State) -> Option<Log>,
+    ) -> Option<u64> {
         let mut state = self.lock();
         if state.phase != Phase::Invited {
             return None;
@@ -352,6 +357,7 @@ impl Hub {
         state.log = record(&state);
         state.phase = Phase::Live;
         state.clock = Some(clock);
+        state.muted = muted;
         let session = state.session;
         drop(state);
         self.changed();
@@ -513,6 +519,23 @@ impl Hub {
         self.changed();
     }
 
+    pub fn toggle_mute(&self) {
+        let muted = {
+            let state = self.lock();
+            if state.phase != Phase::Live {
+                return;
+            }
+            state.muted
+        };
+        self.mute(!muted);
+    }
+
+    pub fn set_pause(&self, pause: SentencePause) {
+        if let Some(ears) = &self.lock().ears {
+            ears.set_pause(pause);
+        }
+    }
+
     pub fn log(&self, session: u64) -> Option<Log> {
         self.lock().of(session)?.log.clone()
     }
@@ -545,7 +568,10 @@ impl Hub {
     }
 
     pub fn attach(&self, session: u64, ears: Ears) {
-        self.update(session, |state| state.ears = Some(ears));
+        self.update(session, |state| {
+            ears.mute(state.muted);
+            state.ears = Some(ears);
+        });
     }
 
     /// Notes how long the pen has been down, and composes what's ready. `false` once `session`

@@ -1,32 +1,207 @@
 use std::time::Duration;
 
-use gpui::{AnyElement, App, Context, Entity, Task, Window, prelude::*};
+use gpui::{AnyElement, App, Context, Entity, SharedString, Task, Window, prelude::*};
 
 use crate::annotate::collaborate::sessions::{self, Usage};
-use crate::annotate::cua;
+use crate::annotate::collaborate::{self, shortcuts};
+use crate::annotate::{cua, retention};
 use crate::i18n::{t, t_count, t_with};
-use crate::settings::McpReach;
-use crate::ui::components::{SettingContainer, SettingsGroup, ToggleSwitchRow};
+use crate::settings::{AppSettings, CaptionSize, KeepSessions, McpReach, SentencePause};
+use crate::ui::components::{
+    DropdownOption, SegmentedControl, SettingContainer, SettingsGroup, ToggleSwitchRow,
+};
 use crate::ui::stores::SettingsStore;
 
 use super::agent_access::{self, AgentAccess};
 use super::annotate::icon_button;
 use super::app_rules::AppRules;
 use super::rows;
+use super::shortcut_input::ShortcutInput;
 
 const CONTROL: &str = "annotate_control_apps";
 const POLL: Duration = Duration::from_millis(500);
 
+const PAUSES: [SentencePause; 3] = [
+    SentencePause::Short,
+    SentencePause::Medium,
+    SentencePause::Long,
+];
+const CAPTION_SIZES: [(CaptionSize, &str); 3] = [
+    (CaptionSize::Small, "small"),
+    (CaptionSize::Medium, "medium"),
+    (CaptionSize::Large, "large"),
+];
+const KEEPS: [(KeepSessions, &str); 4] = [
+    (KeepSessions::LikeCaptures, "likeCaptures"),
+    (KeepSessions::Week, "week"),
+    (KeepSessions::Month, "month"),
+    (KeepSessions::Forever, "forever"),
+];
+
+fn segmented_row<T: Copy + PartialEq + 'static>(
+    key: &'static str,
+    prefix: &str,
+    options: Vec<(T, SharedString)>,
+    selected: T,
+    on_select: impl Fn(T, &mut App) + 'static,
+) -> AnyElement {
+    let (values, labels): (Vec<T>, Vec<SharedString>) = options.into_iter().unzip();
+    let position = values.iter().position(|value| *value == selected);
+    let labels = labels
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| (index.to_string().into(), label))
+        .collect();
+    SettingContainer::new(t(&format!("{prefix}.title")))
+        .description(t(&format!("{prefix}.description")))
+        .child(SegmentedControl::new(
+            key,
+            labels,
+            position.unwrap_or_default().to_string(),
+            move |index, _, cx| {
+                let index = index.parse::<usize>().ok();
+                if let Some(value) = index.and_then(|index| values.get(index)) {
+                    on_select(*value, cx);
+                }
+            },
+        ))
+        .into_any_element()
+}
+
+fn pause_row(s: &AppSettings) -> AnyElement {
+    let label = |pause: SentencePause| {
+        let seconds = pause.ms() as f64 / 1_000.;
+        t_with("collaborate.pause.seconds", &[("seconds", &seconds)])
+    };
+    segmented_row(
+        "collaborate_pause",
+        "collaborate.pause",
+        PAUSES.map(|pause| (pause, label(pause))).into(),
+        s.collaborate_pause,
+        |pause, cx| {
+            rows::set(
+                cx,
+                "collaborate_pause",
+                move |s| s.collaborate_pause = pause,
+                move |app| {
+                    crate::settings::update(&app, |s| s.collaborate_pause = pause);
+                    collaborate::set_pause(pause);
+                    Ok(())
+                },
+            );
+        },
+    )
+}
+
+fn start_muted_row(s: &AppSettings, cx: &App) -> AnyElement {
+    rows::toggle(
+        "collaborate_start_muted",
+        "collaborate.startMuted.title",
+        "collaborate.startMuted.description",
+        s.collaborate_start_muted,
+        cx,
+        |muted, cx| {
+            rows::save(cx, "collaborate_start_muted", move |s| {
+                s.collaborate_start_muted = muted
+            });
+        },
+    )
+}
+
+fn show_cursor_row(s: &AppSettings, cx: &App) -> AnyElement {
+    rows::toggle(
+        "collaborate_show_cursor",
+        "collaborate.showCursor.title",
+        "collaborate.showCursor.description",
+        s.collaborate_show_cursor,
+        cx,
+        |shown, cx| {
+            rows::save(cx, "collaborate_show_cursor", move |s| {
+                s.collaborate_show_cursor = shown
+            });
+        },
+    )
+}
+
+fn caption_size_row(s: &AppSettings) -> AnyElement {
+    let label = |key: &str| t(&format!("collaborate.captionSize.options.{key}"));
+    segmented_row(
+        "collaborate_caption_size",
+        "collaborate.captionSize",
+        CAPTION_SIZES.map(|(size, key)| (size, label(key))).into(),
+        s.collaborate_caption_size,
+        |size, cx| {
+            rows::save(cx, "collaborate_caption_size", move |s| {
+                s.collaborate_caption_size = size
+            });
+        },
+    )
+}
+
+fn save_sessions_row(s: &AppSettings, cx: &App) -> AnyElement {
+    rows::toggle(
+        "collaborate_save_sessions",
+        "collaborate.saveSessions.title",
+        "collaborate.saveSessions.description",
+        s.collaborate_save_sessions,
+        cx,
+        |saved, cx| {
+            rows::save(cx, "collaborate_save_sessions", move |s| {
+                s.collaborate_save_sessions = saved
+            });
+        },
+    )
+}
+
+fn keep_sessions_row(s: &AppSettings, cx: &App) -> AnyElement {
+    let key = KEEPS
+        .iter()
+        .find(|(keep, _)| *keep == s.collaborate_keep_sessions)
+        .map_or("likeCaptures", |(_, key)| key);
+    let options = KEEPS
+        .map(|(_, key)| {
+            DropdownOption::new(key, t(&format!("collaborate.keepSessions.options.{key}")))
+        })
+        .into();
+    rows::dropdown(
+        "collaborate_keep_sessions",
+        "collaborate.keepSessions.title",
+        &format!("collaborate.keepSessions.notes.{key}"),
+        options,
+        key,
+        cx,
+        |value, cx| {
+            let Some((keep, _)) = KEEPS.into_iter().find(|(_, key)| *key == value.as_ref()) else {
+                return;
+            };
+            rows::set(
+                cx,
+                "collaborate_keep_sessions",
+                move |s| s.collaborate_keep_sessions = keep,
+                move |app| {
+                    crate::settings::update(&app, |s| s.collaborate_keep_sessions = keep);
+                    retention::nudge();
+                    Ok(())
+                },
+            );
+        },
+    )
+}
+
 /// A page of Collaborate's settings in the Settings dialog.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CollaborateSettingsPage {
+    Session,
     Access,
     History,
 }
 
-/// Collaborate's pages of the Settings dialog: what agents may reach and control, and its saved
-/// sessions.
+/// Collaborate's pages of the Settings dialog: how a session runs, what agents may reach and
+/// control, and the saved sessions.
 pub struct CollaborateSettings {
+    start_shortcut: Entity<ShortcutInput>,
+    mute_shortcut: Entity<ShortcutInput>,
+    end_shortcut: Entity<ShortcutInput>,
     access: Entity<AgentAccess>,
     rules: Entity<AppRules>,
     control: cua::Status,
@@ -54,6 +229,9 @@ impl CollaborateSettings {
             }
         });
         let this = Self {
+            start_shortcut: cx.new(|cx| ShortcutInput::new(shortcuts::START, cx)),
+            mute_shortcut: cx.new(|cx| ShortcutInput::new(shortcuts::MUTE, cx)),
+            end_shortcut: cx.new(|cx| ShortcutInput::new(shortcuts::END, cx)),
             access,
             rules: cx.new(|cx| AppRules::new(window, cx)),
             control: cua::status(),
@@ -143,7 +321,26 @@ impl CollaborateSettings {
         page: CollaborateSettingsPage,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let s = SettingsStore::get(cx).clone();
         match page {
+            CollaborateSettingsPage::Session => vec![
+                SettingsGroup::new()
+                    .title(t("collaborate.groups.shortcuts"))
+                    .child(self.start_shortcut.clone())
+                    .child(self.mute_shortcut.clone())
+                    .child(self.end_shortcut.clone())
+                    .into_any_element(),
+                SettingsGroup::new()
+                    .title(t("collaborate.groups.talking"))
+                    .child(pause_row(&s))
+                    .child(start_muted_row(&s, cx))
+                    .into_any_element(),
+                SettingsGroup::new()
+                    .title(t("collaborate.groups.onScreen"))
+                    .child(show_cursor_row(&s, cx))
+                    .child(caption_size_row(&s))
+                    .into_any_element(),
+            ],
             CollaborateSettingsPage::Access => {
                 let mut groups = vec![
                     SettingsGroup::new()
@@ -151,13 +348,15 @@ impl CollaborateSettings {
                         .child(self.control_row(cx))
                         .into_any_element(),
                 ];
-                if SettingsStore::get(cx).annotate_control_apps {
+                if s.annotate_control_apps {
                     groups.push(self.rules.clone().into_any_element());
                 }
                 groups
             }
             CollaborateSettingsPage::History => vec![
                 SettingsGroup::new()
+                    .child(save_sessions_row(&s, cx))
+                    .child(keep_sessions_row(&s, cx))
                     .child(self.sessions_row())
                     .into_any_element(),
             ],

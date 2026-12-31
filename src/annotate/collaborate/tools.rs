@@ -131,6 +131,11 @@ fn started() -> String {
             " Bespoke has no Microphone permission yet, so their words may not reach you.",
         );
     }
+    if HUB.snapshot().muted {
+        out.push_str(
+            " They start muted, so you can't hear them until they unmute. They can still draw.",
+        );
+    }
     if !crate::ui::platform::accessibility_granted() {
         out.push_str(
             " Bespoke has no Accessibility permission, so point with `rect`: ids and text \
@@ -240,10 +245,11 @@ async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
     if !content.is_empty() {
         return Ok(content);
     }
-    Ok(vec![text(format!(
-        "They stayed quiet for {} s.",
-        wait.as_secs()
-    ))])
+    let mut quiet = format!("They stayed quiet for {} s.", wait.as_secs());
+    if HUB.snapshot().muted {
+        quiet.push_str(" They're muted, so you can't hear them until they unmute.");
+    }
+    Ok(vec![text(quiet)])
 }
 
 async fn end() -> Result<Vec<Value>> {

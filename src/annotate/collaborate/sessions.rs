@@ -339,6 +339,11 @@ fn list_in(folder: &Path) -> Vec<Saved> {
     sessions
 }
 
+/// Clears `newest` for a session that isn't saved, so nothing shows the one before it as live.
+pub fn leave_unsaved(number: u64) {
+    publish(number, None);
+}
+
 /// Starts writing a session down. The recorder stops when the hub drops the log.
 pub fn record(number: u64, title: String, agent: String, display: TargetInfo) -> Option<Log> {
     publish(number, None);
