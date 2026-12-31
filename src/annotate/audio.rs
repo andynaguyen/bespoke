@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 
 use crate::annotate::capture::annotate_log;
+use crate::annotate::transcribe::{EarlyTranscript, Feed};
 use crate::app_handle::AppHandle;
 use crate::audio_feedback::{SoundType, play_feedback_sound, play_feedback_sound_blocking};
 use crate::audio_toolkit::{AudioRecorder as Microphone, RecordingStart, VadPolicy};
@@ -26,6 +27,14 @@ pub const MIC_LEVEL_EVENT: &str = "annotate-mic-level";
 pub struct AudioRecorder {
     worker: JoinHandle<Result<Heard>>,
     stop: mpsc::Sender<()>,
+    early: Option<EarlyTranscript>,
+}
+
+/// A capture's narration: 16 kHz samples from the start of its clock, and the work done to
+/// transcribe them while they were recorded.
+pub struct Narration {
+    pub samples: Vec<f32>,
+    pub early: Option<EarlyTranscript>,
 }
 
 /// What the microphone heard: 16 kHz samples, and where they begin.
@@ -35,30 +44,42 @@ struct Heard {
 }
 
 impl AudioRecorder {
-    pub fn start() -> Result<Self> {
+    /// `started_at` is the capture's clock.
+    pub fn start(started_at: Instant) -> Result<Self> {
         let (stop, stopped) = mpsc::channel();
+        let (feed, early) = EarlyTranscript::start().unzip();
         let worker = std::thread::Builder::new()
             .name("annotate-audio".into())
-            .spawn(move || record(&stopped))
+            .spawn(move || record(&stopped, feed, started_at))
             .context("Could not spawn microphone worker")?;
-        Ok(Self { worker, stop })
+        Ok(Self {
+            worker,
+            stop,
+            early,
+        })
     }
 
     /// Stops the microphone and returns its 16 kHz samples, lined up so that sample 0 is at
     /// `started_at`, the capture's clock.
-    pub fn stop(self, started_at: Instant) -> Result<Vec<f32>> {
-        let Self { worker, stop } = self;
+    pub fn stop(self, started_at: Instant) -> Result<Narration> {
+        let Self {
+            worker,
+            stop,
+            early,
+        } = self;
+        if let Some(early) = &early {
+            early.stop();
+        }
         let _ = stop.send(());
-        let Heard { mut samples, start } = worker
+        let Heard { samples, start } = worker
             .join()
             .map_err(|_| anyhow!("Microphone worker panicked"))??;
         if samples.is_empty() {
             bail!("Microphone heard nothing");
         }
         let Some(start) = start else {
-            return Ok(samples);
+            return Ok(Narration { samples, early });
         };
-        samples.drain(..start.leading_samples.min(samples.len()));
         let lag_ms = match start.heard_at.checked_duration_since(started_at) {
             Some(late) => late.as_millis() as i128,
             None => -(started_at.duration_since(start.heard_at).as_millis() as i128),
@@ -66,25 +87,35 @@ impl AudioRecorder {
         annotate_log(format!(
             "Microphone: first sample {lag_ms} ms after the capture started"
         ));
-        Ok(align_to_clock(samples, start.heard_at, started_at))
+        Ok(Narration {
+            samples: Offset::new(start, started_at).apply(samples),
+            early,
+        })
     }
 }
 
 /// Opens the microphone, records until `stopped` fires or its sender is dropped, then closes
 /// the microphone so the system's indicator turns off.
-fn record(stopped: &mpsc::Receiver<()>) -> Result<Heard> {
+fn record(stopped: &mpsc::Receiver<()>, feed: Option<Feed>, started_at: Instant) -> Result<Heard> {
     let app = AppHandle::try_global();
     let settings = app.map(get_settings);
     let channel = settings.as_ref().and_then(|s| s.selected_channel);
     let preferred = settings
         .as_ref()
         .and_then(crate::managers::audio::preferred_input_device);
-    let mut microphone = open(preferred, channel, None)?;
+    let listener = feed
+        .clone()
+        .map(|feed| -> Listener { Arc::new(move |samples: &[f32]| feed.samples(samples)) });
+    let mut microphone = open(preferred, channel, listener.as_ref())?;
     let started = microphone
         .start(VadPolicy::Disabled)
         .map_err(|e| anyhow!("Could not start the microphone: {e}"));
     let ended = match &started {
-        Ok(ready) => hold_until_stopped(ready, stopped, app),
+        Ok(ready) => hold_until_stopped(ready, stopped, app, || {
+            if let (Some(feed), Some(start)) = (&feed, microphone.recording_start()) {
+                feed.offset(Offset::new(start, started_at));
+            }
+        }),
         Err(_) => Ended::silently(),
     };
     let samples = started.and_then(|_| {
@@ -105,10 +136,12 @@ fn hold_until_stopped(
     ready: &mpsc::Receiver<()>,
     stopped: &mpsc::Receiver<()>,
     app: Option<&AppHandle>,
+    on_ready: impl FnOnce(),
 ) -> Ended {
     if wait_for(ready, stopped) != Waited::Arrived {
         return Ended::silently();
     }
+    on_ready();
     let Some(app) = app else {
         return Ended::after(None, wait_for_end(stopped));
     };
@@ -279,20 +312,38 @@ fn open(
     Ok(microphone)
 }
 
-/// Pads silence before `samples` when the first one was heard after `started_at`, or drops
-/// the ones heard before it, so that sample 0 falls at `started_at`.
-fn align_to_clock(mut samples: Vec<f32>, heard_at: Instant, started_at: Instant) -> Vec<f32> {
-    let in_samples = |gap: Duration| (gap.as_secs_f64() * f64::from(SAMPLE_RATE)).round() as usize;
-    match heard_at.checked_duration_since(started_at) {
-        Some(late) => {
-            samples.splice(0..0, std::iter::repeat_n(0.0, in_samples(late)));
-        }
-        None => {
-            let early = in_samples(started_at.duration_since(heard_at));
-            samples.drain(..early.min(samples.len()));
+/// What puts sample 0 of a recording at the capture's clock: how many samples to drop from its
+/// start, then how much silence to put there.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Offset {
+    pub skip: usize,
+    pub pad: usize,
+}
+
+impl Offset {
+    /// Pads when the microphone heard its first sample after `started_at`, and drops the ones it
+    /// heard before that.
+    fn new(start: RecordingStart, started_at: Instant) -> Self {
+        let in_samples =
+            |gap: Duration| (gap.as_secs_f64() * f64::from(SAMPLE_RATE)).round() as usize;
+        let skip = start.leading_samples;
+        match start.heard_at.checked_duration_since(started_at) {
+            Some(late) => Self {
+                skip,
+                pad: in_samples(late),
+            },
+            None => Self {
+                skip: skip + in_samples(started_at.duration_since(start.heard_at)),
+                pad: 0,
+            },
         }
     }
-    samples
+
+    pub fn apply<T: Copy + Default>(self, mut samples: Vec<T>) -> Vec<T> {
+        samples.drain(..self.skip.min(samples.len()));
+        samples.splice(0..0, std::iter::repeat_n(T::default(), self.pad));
+        samples
+    }
 }
 
 #[cfg(test)]
@@ -307,7 +358,12 @@ mod tests {
             let _ = seen.send(());
             heard
         });
-        (AudioRecorder { worker, stop }, saw_stop)
+        let recorder = AudioRecorder {
+            worker,
+            stop,
+            early: None,
+        };
+        (recorder, saw_stop)
     }
 
     #[test]
@@ -322,7 +378,7 @@ mod tests {
                 leading_samples: 3,
             }),
         }));
-        let audio = recorder.stop(started_at).unwrap();
+        let audio = recorder.stop(started_at).unwrap().samples;
         assert!(saw_stop.try_recv().is_ok());
         assert_eq!(audio.len(), 8_000 + 160);
         assert!(audio[..8_000].iter().all(|&s| s == 0.0));
@@ -332,7 +388,7 @@ mod tests {
     #[test]
     fn stop_reports_a_microphone_that_failed_or_heard_nothing() {
         let (failed, _) = recorder(Err(anyhow!("device unavailable")));
-        let error = failed.stop(Instant::now()).unwrap_err();
+        let error = failed.stop(Instant::now()).err().unwrap();
         assert!(error.to_string().contains("device unavailable"));
 
         let (silent, _) = recorder(Ok(Heard {
@@ -353,7 +409,12 @@ mod tests {
                 start: None,
             })
         });
-        AudioRecorder { worker, stop }.stop(Instant::now()).unwrap();
+        let recorder = AudioRecorder {
+            worker,
+            stop,
+            early: None,
+        };
+        recorder.stop(Instant::now()).unwrap();
         assert!(saw.recv().unwrap());
 
         let (stop, stopped) = mpsc::channel();
@@ -365,7 +426,11 @@ mod tests {
                 start: None,
             })
         });
-        drop(AudioRecorder { worker, stop });
+        drop(AudioRecorder {
+            worker,
+            stop,
+            early: None,
+        });
         assert!(!saw.recv().unwrap());
     }
 
@@ -400,6 +465,14 @@ mod tests {
         assert!(!waiter.is_finished());
         stop.send(()).unwrap();
         assert_eq!(waiter.join().unwrap(), Waited::Finished);
+    }
+
+    fn align_to_clock(samples: Vec<f32>, heard_at: Instant, started_at: Instant) -> Vec<f32> {
+        let start = RecordingStart {
+            heard_at,
+            leading_samples: 0,
+        };
+        Offset::new(start, started_at).apply(samples)
     }
 
     #[test]
