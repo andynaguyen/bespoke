@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use transcribe_cpp::{
     Backend, Capabilities, Feature, Model, ModelOptions, RunExtension, RunOptions, Session,
-    StreamOptions, StreamUpdate, Task, TranscriptStyle, WhisperRunOptions,
+    SessionOptions, StreamOptions, StreamUpdate, Task, TranscriptStyle, WhisperRunOptions,
 };
 use transcribe_rs::{
     SpeechModel, TranscribeOptions,
@@ -673,7 +673,11 @@ impl TranscriptionManager {
                     anyhow::anyhow!(error_msg)
                 })?;
                 let bound_backend = model.backend();
-                let session = model.session().map_err(|e| {
+                let session_options = SessionOptions {
+                    n_threads: session_threads(&model.arch(), model.device().ok().as_ref()),
+                    ..SessionOptions::default()
+                };
+                let session = model.session_with(&session_options).map_err(|e| {
                     let error_msg =
                         format!("Failed to create session for model {}: {}", model_id, e);
                     emit_loading_failed(&error_msg);
@@ -2033,6 +2037,21 @@ fn is_transcribe_gpu_device(device: &transcribe_cpp::Device) -> bool {
     )
 }
 
+/// CPU threads for a transcribe.cpp session. 0 is the engine's count, one per core up to 8.
+///
+/// Parakeet's encoder runs on the GPU, but its decoder computes a tiny graph on the CPU for every
+/// audio frame and every token. With more than one thread, each graph waits for the slowest one.
+/// For 28 seconds of speech on an M4 Pro, 8 threads took 4 times as long as one, and 29 times as
+/// long while other apps kept every core busy. Other models keep the engine's count: Moonshine
+/// runs part of its encoder on these threads, and without a GPU every encoder does.
+fn session_threads(architecture: &str, device: Option<&transcribe_cpp::Device>) -> i32 {
+    if architecture == "parakeet" && device.is_some_and(is_transcribe_gpu_device) {
+        1
+    } else {
+        0
+    }
+}
+
 fn transcribe_compute_devices() -> &'static [transcribe_cpp::Device] {
     static DEVICES: OnceLock<Vec<transcribe_cpp::Device>> = OnceLock::new();
     DEVICES.get_or_init(|| {
@@ -2325,6 +2344,17 @@ mod tests {
             }
         }
         assert!(resolve_device_index(usize::MAX).is_err());
+    }
+
+    #[test]
+    fn only_parakeet_on_a_gpu_decodes_on_one_thread() {
+        for device in transcribe_compute_devices() {
+            let on_gpu = is_transcribe_gpu_device(device);
+            let threads = |architecture| session_threads(architecture, Some(device));
+            assert_eq!(threads("parakeet"), i32::from(on_gpu), "{}", device.kind);
+            assert_eq!(threads("moonshine"), 0, "{}", device.kind);
+        }
+        assert_eq!(session_threads("parakeet", None), 0);
     }
 
     #[test]
