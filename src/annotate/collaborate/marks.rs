@@ -1,4 +1,5 @@
 use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
 
 use super::ax;
 use super::compose::SeenMark;
@@ -75,6 +76,10 @@ impl Pen {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        // The end of a session empties `strokes`, and `last` still needs `done` then.
+        if !telemetry.active.load(Ordering::Acquire) {
+            return Vec::new();
+        }
         self.done = self.done.min(strokes.len());
         let new = &strokes[self.done..];
         let Some(last) = new.last() else {
@@ -85,14 +90,23 @@ impl Pen {
             return Vec::new();
         }
         self.done = strokes.len();
-        marks_of(new)
-            .into_iter()
-            .map(|mark| Drawn {
-                strokes: mark.strokes.iter().map(|&i| new[i].clone()).collect(),
-                mark,
-            })
-            .collect()
+        drawn(new)
     }
+
+    /// What `finished` hasn't returned of `strokes`, all the ink of a session that ended.
+    pub fn last(&self, strokes: &[Stroke]) -> Vec<Drawn> {
+        drawn(&strokes[self.done.min(strokes.len())..])
+    }
+}
+
+fn drawn(strokes: &[Stroke]) -> Vec<Drawn> {
+    marks_of(strokes)
+        .into_iter()
+        .map(|mark| Drawn {
+            strokes: mark.strokes.iter().map(|&i| strokes[i].clone()).collect(),
+            mark,
+        })
+        .collect()
 }
 
 fn live_ink(telemetry: &SharedCaptureTelemetry) -> Option<u64> {

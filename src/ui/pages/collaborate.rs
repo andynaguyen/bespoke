@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use futures_util::future::select;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, RetainAllImageCache, ScrollHandle, SharedString,
-    Task, Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, FontWeight, Resource, RetainAllImageCache, ScrollHandle,
+    SharedString, Task, Window, div, prelude::*, px,
 };
 
 use crate::annotate::audio::MIC_LEVEL_EVENT;
-use crate::annotate::collaborate::sessions::{self, Saved};
+use crate::annotate::collaborate::sessions::{self, Saved, Shot};
 use crate::annotate::collaborate::{self, Live, Logo};
 use crate::annotate::{cua, retention, thumbnail};
 use crate::app_handle::{AppEvent, AppHandle};
@@ -68,22 +68,27 @@ enum View {
 struct Item {
     saved: Arc<Saved>,
     thumbnail: Option<PathBuf>,
-    /// One for each step.
-    pictures: Vec<Option<PathBuf>>,
+    /// A list for each step.
+    pictures: Vec<Vec<(Shot, PathBuf)>>,
 }
 
 impl Item {
     fn read(saved: Arc<Saved>) -> Self {
+        let picture = |shot: &Shot| Some((shot.clone(), saved.picture(shot)?));
         Self {
             thumbnail: thumbnail::existing(&saved.dir),
             pictures: saved
                 .session
                 .steps
                 .iter()
-                .map(|step| step.shot.as_ref().and_then(|shot| saved.picture(shot)))
+                .map(|step| step.shots.iter().filter_map(picture).collect())
                 .collect(),
             saved,
         }
+    }
+
+    fn paths(&self) -> impl DoubleEndedIterator<Item = &PathBuf> {
+        self.pictures.iter().flatten().map(|(_, path)| path)
     }
 }
 
@@ -105,6 +110,8 @@ pub struct CollaboratePage {
     scroll: ScrollHandle,
     /// The open session's pictures. Replacing or dropping this frees them.
     pictures: Entity<RetainAllImageCache>,
+    /// Pictures that a newer one took the place of, to free at the next render.
+    replaced: Vec<PathBuf>,
     _load: Task<()>,
     _watch: Task<()>,
 }
@@ -156,6 +163,7 @@ impl CollaboratePage {
             levels: [0.; capsule::METER_BARS],
             scroll: ScrollHandle::new(),
             pictures: RetainAllImageCache::new(cx),
+            replaced: Vec::new(),
             _load: Task::ready(()),
             _watch: watch,
         };
@@ -199,7 +207,13 @@ impl CollaboratePage {
             return;
         }
         if written {
-            self.newest = newest.map(Item::read);
+            let newest = newest.map(Item::read);
+            let gone = self.newest.iter().flat_map(Item::paths).filter(|&old| {
+                let mut kept = newest.iter().flat_map(Item::paths);
+                kept.all(|path| path != old)
+            });
+            self.replaced.extend(gone.cloned());
+            self.newest = newest;
             if let (View::Session(open), Some(newest)) = (&mut self.view, &self.newest)
                 && open.saved.dir == newest.saved.dir
             {
@@ -249,17 +263,17 @@ impl CollaboratePage {
     }
 
     fn delete(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if let Some(items) = &mut self.items {
+            items.retain(|item| item.saved.dir != dir);
+        }
+        self._load = Task::ready(());
+        self.show(View::Library, cx);
         cx.spawn(async move |this, cx| {
-            let gone = dir.clone();
             let trashed = crate::runtime::spawn_blocking(move || retention::trash(&dir)).await;
             let _ = this.update(cx, |this, cx| {
                 if let Err(error) = trashed.map_err(anyhow::Error::from).flatten() {
                     log::error!("Couldn't delete a Collaborate session: {error:#}");
                     toast::error(t("collaborate.deleteFailed"), cx);
-                    return;
-                }
-                if matches!(&this.view, View::Session(open) if open.saved.dir == gone) {
-                    this.show(View::Library, cx);
                 }
                 this.reload(cx);
             });
@@ -288,7 +302,7 @@ impl CollaboratePage {
         Toolbar::new()
             .leading(self.back_button(cx))
             .title(session.title.clone())
-            .tabs(Logo::of(&session.agent).draw(&Colors::current(cx)))
+            .logo(Logo::of(&session.agent).draw(&Colors::current(cx)))
             .meta(meta)
             .action(
                 Button::new("session-delete")
@@ -327,7 +341,7 @@ impl CollaboratePage {
                     .child(capsule::live_dot(true, &c)),
             )
             .title(live.title.clone())
-            .tabs(Logo::of(&live.agent).draw(&c))
+            .logo(Logo::of(&live.agent).draw(&c))
             .meta(format!(
                 "{} · {}:{:02}",
                 live.agent,
@@ -416,7 +430,8 @@ impl CollaboratePage {
             picture: self
                 .newest
                 .as_ref()
-                .and_then(|item| item.pictures.iter().rev().flatten().next().cloned()),
+                .and_then(|item| item.paths().next_back().cloned()),
+            pictures: Some(self.pictures.clone()),
             pill: Some(t("collaborate.live")),
             live: true,
             logo: Some(Logo::of(&live.agent).draw(&Colors::current(cx))),
@@ -437,6 +452,7 @@ impl CollaboratePage {
         }
         let card = Card {
             picture: item.thumbnail.clone(),
+            pictures: None,
             pill: duration(session.duration_ms),
             live: false,
             logo: Some(Logo::of(&session.agent).draw(&Colors::current(cx))),
@@ -574,7 +590,7 @@ impl super::Page for CollaboratePage {
                 (View::Live, Some(live)) => return self.live_toolbar(live, cx),
                 _ => {}
             }
-            if self.needs_setup(cx) {
+            if self.needs_setup(cx) && agent_access::reach(cx) == McpReach::Off {
                 return Toolbar::new();
             }
         }
@@ -603,6 +619,11 @@ impl super::Page for CollaboratePage {
 
 impl Render for CollaboratePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        for path in std::mem::take(&mut self.replaced) {
+            self.pictures.update(cx, |pictures, cx| {
+                pictures.remove(&Resource::from(path), window, cx);
+            });
+        }
         if self.tab == Tab::Apps {
             return self.allowed_apps(window, cx);
         }
@@ -616,6 +637,7 @@ impl Render for CollaboratePage {
                 &self.levels,
                 &self.scroll,
                 &self.pictures,
+                window.viewport_size().height,
                 cx,
             )
             .into_any_element(),

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::Path;
 
 use gpui::{
     AnyElement, App, Div, Entity, FontWeight, ObjectFit, Pixels, RetainAllImageCache, ScrollHandle,
@@ -19,6 +19,7 @@ const COLUMNS: usize = 2;
 const RAIL_WIDTH: f32 = 210.;
 /// The width of a picture's frame for a height of 1.
 const FRAME: f32 = 1.6;
+const ABOVE_AND_BELOW: Pixels = px(240.);
 const FRAME_RADIUS: Pixels = px(12.);
 
 type Pictures = Entity<RetainAllImageCache>;
@@ -41,13 +42,16 @@ pub fn steps(
             div()
                 .flex_1()
                 .min_w_0()
-                .children(chunk.get(column).map(|(step, picture)| {
+                .children(chunk.get(column).map(|(step, shots)| {
+                    let frames = shots
+                        .iter()
+                        .map(|(shot, path)| frame(step, shot, path, pictures, cx));
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(7.))
-                        .children(frame(step, picture.as_ref(), pictures, cx))
-                        .child(caption(step, picture.is_none(), cx))
+                        .children(frames)
+                        .child(caption(step, shots.is_empty(), cx))
                         .child(answer(step, cx))
                 }))
         });
@@ -71,6 +75,7 @@ pub fn live(
     levels: &[f32; capsule::METER_BARS],
     scroll: &ScrollHandle,
     pictures: &Pictures,
+    window_height: Pixels,
     cx: &App,
 ) -> impl IntoElement {
     let p = palette(cx);
@@ -82,8 +87,13 @@ pub fn live(
     let number = live.caption.as_ref().map(|(number, _)| *number);
     let current = steps.iter().find(|(step, _)| Some(step.number) == number);
     let picture = current
-        .and_then(|(step, picture)| frame(step, picture.as_ref(), pictures, cx))
-        .or_else(|| screen_capture_granted().then(|| blank(cx).into_any_element()));
+        .and_then(|(step, shots)| {
+            let (shot, path) = shots.last()?;
+            Some(frame(step, shot, path, pictures, cx))
+        })
+        .or_else(|| screen_capture_granted().then(|| blank(cx)));
+    // Leaves room below the picture for what the agent and the user say.
+    let picture_width = ((window_height - ABOVE_AND_BELOW) * FRAME).max(px(240.));
     let text = match &live.caption {
         Some((_, text)) => text.clone().into(),
         None => t_with("collaborate.waiting", &[("agent", &live.agent)]),
@@ -116,18 +126,18 @@ pub fn live(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
+                        .one_line()
                         .child(live.status.clone()),
                 ),
         );
-    let rail = steps.iter().rev().map(|(step, picture)| {
+    let rail = steps.iter().rev().map(|(step, shots)| {
         let is_current = Some(step.number) == number;
         div()
             .w_full()
             .flex()
             .flex_col()
             .gap(px(6.))
-            .children(frame(step, picture.as_ref(), pictures, cx).map(|frame| {
+            .children(shots.iter().map(|(shot, path)| {
                 div()
                     .rounded(px(14.))
                     .border_2()
@@ -136,10 +146,10 @@ pub fn live(
                     } else {
                         gpui::transparent_black()
                     })
-                    .child(frame)
+                    .child(frame(step, shot, path, pictures, cx))
             }))
             .when(!is_current, |el| {
-                el.child(caption(step, picture.is_none(), cx))
+                el.child(caption(step, shots.is_empty(), cx))
             })
             .when(!is_current || !step.replies.is_empty(), |el| {
                 el.child(answer(step, cx))
@@ -160,7 +170,20 @@ pub fn live(
         .gap(px(18.))
         .pt(px(10.))
         .pl(px(20.))
-        .child(div().flex_1().min_w_0().children(picture).child(words))
+        .child(
+            div()
+                .id("session-now")
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .children(
+                    picture.map(|picture| {
+                        div().w_full().max_w(picture_width).mx_auto().child(picture)
+                    }),
+                )
+                .child(words.mb(px(20.))),
+        )
         .child(div().flex_none().w(px(RAIL_WIDTH)).h_full().child(scrolled(
             "session-rail",
             rail,
@@ -197,16 +220,9 @@ fn blank(cx: &App) -> Div {
     frame
 }
 
-/// A step's picture with its ring and pins. `None` when the step has no picture, or retention
-/// deleted it.
-fn frame(
-    step: &Step,
-    picture: Option<&PathBuf>,
-    pictures: &Pictures,
-    cx: &App,
-) -> Option<AnyElement> {
+/// One of a step's pictures with its ring and pins.
+fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -> Div {
     let p = palette(cx);
-    let shot = step.shot.as_ref()?;
     let [x, y, w, h] = placed(shot);
     let ring = shot.ring.map(|[x, y, w, h]| {
         div()
@@ -236,7 +252,7 @@ fn frame(
         .w(relative(w))
         .h(relative(h))
         .child(
-            img(picture?.clone())
+            img(path.to_owned())
                 .image_cache(pictures)
                 .absolute()
                 .inset_0()
@@ -246,7 +262,7 @@ fn frame(
         )
         .children(ring)
         .children(pins);
-    let frame = blank(cx).child(image).when(step.number > 0, |el| {
+    blank(cx).child(image).when(step.number > 0, |el| {
         el.child(
             number(step.number)
                 .absolute()
@@ -256,8 +272,7 @@ fn frame(
                 .text_color(gpui::rgb(0x1d1d1f))
                 .shadow_sm(),
         )
-    });
-    Some(frame.into_any_element())
+    })
 }
 
 /// Where a picture sits in its frame when all of it shows, as fractions of the frame.
@@ -328,6 +343,16 @@ fn caption(step: &Step, numbered: bool, cx: &App) -> impl IntoElement {
 fn answer(step: &Step, cx: &App) -> AnyElement {
     let p = palette(cx);
     if step.replies.is_empty() {
+        let mut marks = step.shots.iter().flat_map(|shot| &shot.pins).peekable();
+        if marks.peek().is_some() {
+            return div()
+                .flex()
+                .row_dir()
+                .flex_wrap()
+                .gap(px(4.))
+                .children(marks.map(|mark| pin(mark.mark, cx)))
+                .into_any_element();
+        }
         return div()
             .text_px(13.5)
             .text_color(p.mid_gray)

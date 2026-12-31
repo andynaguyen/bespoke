@@ -8,7 +8,7 @@ fn live() -> (Hub, u64) {
         hub.invite("Discounts", "Claude", None, Vec::new()),
         Ok(Some(1))
     );
-    let session = hub.begin(Instant::now()).unwrap();
+    let session = hub.begin(Instant::now(), |_| None).unwrap();
     (hub, session)
 }
 
@@ -45,7 +45,7 @@ fn an_invitation_belongs_to_one_agent() {
     assert!(hub.invite("Billing", "Codex", None, Vec::new()).is_err());
     assert_eq!(hub.finish(Ending::Declined), Some(Phase::Invited));
     assert_eq!(hub.finish(Ending::User), None);
-    assert!(hub.begin(Instant::now()).is_none());
+    assert!(hub.begin(Instant::now(), |_| None).is_none());
     assert_eq!(
         hub.invite("Billing", "Codex", None, Vec::new()),
         Ok(Some(2))
@@ -148,7 +148,7 @@ async fn an_invitation_is_answered() {
     hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
     assert_eq!(hub.answer(1, soon(10)).await, Phase::Invited);
     let (phase, _) = tokio::join!(hub.answer(1, soon(5_000)), async {
-        hub.begin(Instant::now())
+        hub.begin(Instant::now(), |_| None)
     });
     assert_eq!(phase, Phase::Live);
 }
@@ -178,7 +178,7 @@ async fn an_app_needs_a_yes_each_session() {
     hub.finish(Ending::User);
     assert_eq!(hub.permit(session, &safari, now()).await, Permit::Over);
     assert_eq!(hub.invite("Again", "Claude", None, Vec::new()), Ok(Some(2)));
-    let next = hub.begin(now()).unwrap();
+    let next = hub.begin(now(), |_| None).unwrap();
     assert_eq!(hub.permit(next, &safari, now()).await, Permit::Waiting);
 }
 
@@ -305,7 +305,7 @@ async fn an_old_call_cannot_touch_the_next_session() {
     let (hub, old) = live();
     hub.finish(Ending::User);
     hub.invite("Again", "Claude", None, Vec::new()).unwrap();
-    let session = hub.begin(Instant::now()).unwrap();
+    let session = hub.begin(Instant::now(), |_| None).unwrap();
     say(&hub, session, "Hello.");
     assert_eq!(hub.caption(old, "Stale", None, None), None);
     assert!(hub.next_messages(old, soon(10), soon(10)).await.is_empty());
@@ -340,4 +340,107 @@ fn the_cursor_shows_only_during_its_session() {
     );
     hub.finish(Ending::User);
     assert_eq!(hub.snapshot().cursor, None);
+}
+
+fn recorded() -> (Hub, u64, flume::Receiver<sessions::Event>) {
+    let hub = Hub::new();
+    hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
+    let (log, events) = Log::for_test();
+    let session = hub.begin(Instant::now(), |_| Some(log)).unwrap();
+    (hub, session, events)
+}
+
+/// The caption each reply was saved on, its text, and its marks.
+fn replies(events: &flume::Receiver<sessions::Event>) -> Vec<(usize, String, Vec<usize>)> {
+    let replied = |event| match event {
+        sessions::Event::Replied { number, reply } => Some((
+            number,
+            reply.text,
+            reply.marks.iter().map(|mark| mark.number).collect(),
+        )),
+        _ => None,
+    };
+    events.drain().filter_map(replied).collect()
+}
+
+fn mark(number: usize, at: u64) -> SeenMark {
+    SeenMark {
+        number,
+        t0: at,
+        t1: at,
+        ..SeenMark::default()
+    }
+}
+
+fn said(t0: u64, text: &str) -> Heard {
+    Heard::Said(Utterance {
+        t0,
+        t1: t0,
+        text: text.into(),
+        words: Vec::new(),
+    })
+}
+
+#[test]
+fn a_sentence_and_its_mark_are_saved_on_the_caption_it_began_on() {
+    let (hub, session, events) = recorded();
+    hub.caption(session, "The total", None, None).unwrap();
+    let began = hub.lock().ms();
+    hub.hear(session, Heard::Began);
+    std::thread::sleep(Duration::from_millis(5));
+    hub.caption(session, "The discount", None, None).unwrap();
+    hub.drew(session, vec![mark(1, began)], None);
+    hub.hear(session, Heard::Ended);
+    hub.hear(session, said(began, "Make it bigger"));
+    assert_eq!(
+        replies(&events),
+        [(1, "Make it bigger [1]".into(), vec![1])]
+    );
+}
+
+#[test]
+fn ink_still_down_at_the_end_joins_the_last_words() {
+    let (hub, session, events) = recorded();
+    let (left, left_ink) = mpsc::channel();
+    hub.send_left_ink(session, left);
+    hub.hear(session, Heard::Began);
+    hub.watch(session, Some(0));
+    hub.finish(Ending::User);
+    hub.hear(session, said(0, "Collapse this"));
+    assert!(replies(&events).is_empty(), "the ink isn't read yet");
+    hub.leave_ink(Vec::new());
+    assert!(left_ink.try_recv().is_ok());
+    hub.drew(session, vec![mark(1, 0)], None);
+    assert_eq!(replies(&events), [(0, "Collapse this [1]".into(), vec![1])]);
+}
+
+#[test]
+fn last_words_are_saved_after_the_next_invitation() {
+    let (hub, session, events) = recorded();
+    hub.hear(session, Heard::Began);
+    hub.finish(Ending::User);
+    hub.invite("Again", "Claude", None, Vec::new()).unwrap();
+    hub.hear(session, said(0, "One more thing"));
+    assert_eq!(replies(&events), [(0, "One more thing".into(), vec![])]);
+    assert!(
+        hub.lock().messages.is_empty(),
+        "the next session starts empty"
+    );
+}
+
+#[test]
+fn a_sentence_that_was_not_transcribed_is_saved_as_one() {
+    let (hub, session, events) = recorded();
+    hub.hear(session, Heard::Began);
+    hub.hear(
+        session,
+        Heard::Lost {
+            t0: 0,
+            why: "No model".into(),
+        },
+    );
+    let lost = events.drain().any(
+        |event| matches!(event, sessions::Event::Replied { reply, .. } if reply.untranscribed),
+    );
+    assert!(lost);
 }

@@ -195,10 +195,13 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
     };
     let wait = seconds(arguments, "wait").unwrap_or(Duration::ZERO);
     // The agent may change the page as soon as this returns, so the picture comes first.
-    let pictured = tokio::time::timeout(
-        PICTURE_LIMIT,
-        crate::runtime::spawn_blocking(move || super::picture_caption(session, number)),
-    );
+    // One that takes longer could show the page after that change, so it isn't kept.
+    let pictured = async {
+        let photo = crate::runtime::spawn_blocking(move || super::photograph(session));
+        if let Ok(Ok(Some(photo))) = tokio::time::timeout(PICTURE_LIMIT, photo).await {
+            crate::runtime::spawn_blocking(move || super::picture_caption(session, number, photo));
+        }
+    };
     let (answered, _) = tokio::join!(answer(session, wait), pictured);
     let mut content = vec![text(report)];
     content.extend(answered);

@@ -9,7 +9,7 @@ use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFGetTypeID, CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::string::{CFString, CFStringRef};
-use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 
 use super::find::{self, Budget, Element, Query, Search, Tree, WEB_AREA, moved};
 use super::permissions::Wanted;
@@ -447,6 +447,15 @@ fn nodes(array: &CFType) -> Vec<Node> {
     let array: CFArray<CFType> =
         unsafe { CFArray::wrap_under_get_rule(array.as_concrete_TypeRef()) };
     array.iter().filter_map(|node| as_node(&node)).collect()
+}
+
+pub fn app_with(pid: i32) -> Option<Wanted> {
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+    Some(Wanted {
+        pid,
+        name: app.localizedName().map(|name| name.to_string())?,
+        id: app.bundleIdentifier().map(|id| id.to_string()),
+    })
 }
 
 /// The running app named `wanted`, or the one in front. An app with a Dock icon comes before

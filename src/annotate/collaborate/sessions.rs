@@ -5,11 +5,12 @@ mod picture;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-pub use self::picture::{Picture, PictureTaker, picture, screen};
+pub use self::picture::{Photo, Picture, PictureTaker, photograph, picture_caption};
 use super::HUB;
 use super::compose::SeenMark;
 use crate::annotate::bundle::now_epoch_ms;
@@ -47,8 +48,9 @@ pub struct Session {
 pub struct Step {
     pub number: usize,
     pub caption: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shot: Option<Shot>,
+    /// The screen when the caption went up or, once they draw, a picture for each screen they
+    /// drew on.
+    pub shots: Vec<Shot>,
     pub replies: Vec<Reply>,
 }
 
@@ -142,7 +144,7 @@ impl Session {
 
     /// The last picture they drew on, or the last picture when they drew nothing.
     fn cover(&self) -> Option<&Shot> {
-        let shots = || self.steps.iter().filter_map(|step| step.shot.as_ref());
+        let shots = || self.steps.iter().flat_map(|step| &step.shots);
         shots()
             .rfind(|shot| !shot.pins.is_empty())
             .or_else(|| shots().next_back())
@@ -171,13 +173,50 @@ pub enum Event {
     Pictured { number: usize, picture: Picture },
     Replied { number: usize, reply: Reply },
     Ended { duration_ms: u64 },
+    Flush(flume::Sender<()>),
 }
 
 /// Where the hub sends what happens in a session, and the display it happens on.
 #[derive(Clone)]
 pub struct Log {
-    pub events: flume::Sender<Event>,
+    events: flume::Sender<Event>,
     pub display: Arc<TargetInfo>,
+}
+
+impl Log {
+    pub fn send(&self, event: Event) {
+        let _ = self.events.send(event);
+    }
+
+    /// Waits until everything sent so far is on disk, or `limit` passes.
+    pub fn flush(&self, limit: Duration) {
+        let (done, flushed) = flume::bounded(1);
+        self.send(Event::Flush(done));
+        let _ = flushed.recv_timeout(limit);
+    }
+
+    #[cfg(test)]
+    pub fn for_test() -> (Self, flume::Receiver<Event>) {
+        let (events, sent) = flume::unbounded();
+        let frame = crate::annotate::model::TargetFrame {
+            x: 0.0,
+            y: 0.0,
+            width: 1_000.0,
+            height: 500.0,
+            scale: 1.0,
+        };
+        let display = TargetInfo {
+            mode: crate::annotate::model::CaptureMode::Display,
+            app: None,
+            bundle_id: None,
+            window_title: None,
+            window_id: None,
+            display_id: 1,
+            frame,
+        };
+        let display = Arc::new(display);
+        (Self { events, display }, sent)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -202,6 +241,22 @@ impl Saved {
         Some(self.dir.join(PICTURES).join(&shot.file)).filter(|path| path.is_file())
     }
 
+    /// The pictures with the marks of `replies`. A mark drawn after the next caption went up is on
+    /// that caption's picture, while the sentence it belongs to stays with the caption it began on.
+    fn pictures_of(&self, replies: &[Reply]) -> Vec<PathBuf> {
+        let marks: Vec<usize> = replies
+            .iter()
+            .flat_map(|reply| reply.marks.iter().map(|mark| mark.number))
+            .collect();
+        self.session
+            .steps
+            .iter()
+            .flat_map(|step| &step.shots)
+            .filter(|shot| shot.pins.iter().any(|pin| marks.contains(&pin.mark)))
+            .filter_map(|shot| self.picture(shot))
+            .collect()
+    }
+
     /// The session as text for an agent, with the paths of the pictures they drew on.
     pub fn for_agent(&self) -> String {
         let session = &self.session;
@@ -224,9 +279,7 @@ impl Saved {
                     out.push_str(&format!("[{}] I {}.\n", mark.number, mark.description));
                 }
             }
-            if let Some(shot) = step.shot.as_ref().filter(|shot| !shot.pins.is_empty())
-                && let Some(path) = self.picture(shot)
-            {
+            for path in self.pictures_of(&step.replies) {
                 out.push_str(&format!("My marks in red: {}\n", path.display()));
             }
         }
@@ -236,17 +289,24 @@ impl Saved {
 
 /// The session a recorder is writing or wrote last. A sentence can still join it for a few seconds
 /// after it ends.
-static NEWEST: Mutex<Option<Arc<Saved>>> = Mutex::new(None);
+static NEWEST: Mutex<(u64, Option<Arc<Saved>>)> = Mutex::new((0, None));
 
 pub fn newest() -> Option<Arc<Saved>> {
     NEWEST
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .1
         .clone()
 }
 
-fn publish(saved: Option<Saved>) {
-    *NEWEST.lock().unwrap_or_else(PoisonError::into_inner) = saved.map(Arc::new);
+/// Does nothing once a later session began, because its recorder can still be running.
+fn publish(session: u64, saved: Option<Saved>) {
+    let mut newest = NEWEST.lock().unwrap_or_else(PoisonError::into_inner);
+    if session < newest.0 {
+        return;
+    }
+    *newest = (session, saved.map(Arc::new));
+    drop(newest);
     HUB.changed();
 }
 
@@ -291,7 +351,8 @@ fn list_in(folder: &Path) -> Vec<Saved> {
 }
 
 /// Starts writing a session down. The recorder stops when the hub drops the log.
-pub fn record(title: String, agent: String, display: TargetInfo) -> Option<Log> {
+pub fn record(number: u64, title: String, agent: String, display: TargetInfo) -> Option<Log> {
+    publish(number, None);
     let folder = folder()?;
     let (sender, events) = flume::unbounded();
     let session = Session {
@@ -301,14 +362,17 @@ pub fn record(title: String, agent: String, display: TargetInfo) -> Option<Log> 
         created_at_ms: now_epoch_ms(),
         ..Session::default()
     };
-    publish(None);
     std::thread::Builder::new()
         .name("collaborate-record".into())
         .spawn(move || {
             let mut recorder = Recorder::new(&folder, session);
             for event in events {
+                if let Event::Flush(done) = event {
+                    let _ = done.send(());
+                    continue;
+                }
                 match recorder.write(event) {
-                    Ok(true) => publish(Some(recorder.saved.clone())),
+                    Ok(true) => publish(number, Some(recorder.saved.clone())),
                     Ok(false) => {}
                     Err(error) => log::error!("Couldn't save the Collaborate session: {error:#}"),
                 }
@@ -342,31 +406,58 @@ impl Recorder {
 
     /// `false` while nothing has happened that's worth a folder.
     fn write(&mut self, event: Event) -> Result<bool> {
-        if !self.begun {
-            if matches!(event, Event::Ended { .. }) {
-                return Ok(false);
-            }
-            std::fs::create_dir_all(self.saved.dir.join(PICTURES))
-                .with_context(|| format!("Could not create {}", self.saved.dir.display()))?;
-            self.begun = true;
-        }
         let session = &mut self.saved.session;
+        let mut picture = None;
         match event {
             Event::Caption { number, text } => session.step(number).caption = text,
             Event::Replied { number, reply } => session.step(number).replies.push(reply),
-            Event::Ended { duration_ms } => session.duration_ms = duration_ms,
-            Event::Pictured { number, picture } => self.keep(number, &picture)?,
+            Event::Ended { duration_ms } => {
+                session.duration_ms = duration_ms;
+                if session.steps.is_empty() {
+                    return Ok(false);
+                }
+            }
+            Event::Pictured {
+                number,
+                picture: new,
+            } => picture = Some((number, new)),
+            Event::Flush(_) => return Ok(false),
         }
+        let pictures = self.saved.dir.join(PICTURES);
+        if !self.begun {
+            std::fs::create_dir_all(&pictures)
+                .with_context(|| format!("Could not create {}", pictures.display()))?;
+            self.begun = true;
+        }
+        let cover = self.cover();
+        let replaced = match picture {
+            Some((number, picture)) => self.keep(number, &picture)?,
+            None => None,
+        };
         let json = serde_json::to_vec_pretty(&self.saved.session)?;
         replace(&self.saved.dir.join(MANIFEST), &json)?;
+        // The manifest on disk names this file until here.
+        if let Some(old) = replaced {
+            let _ = std::fs::remove_file(pictures.join(old.file));
+        }
+        if let Some(new) = self.cover().filter(|new| cover.as_ref() != Some(new))
+            && let Err(error) = thumbnail::write(&pictures.join(new), &self.saved.dir)
+        {
+            log::warn!("Couldn't write a session's thumbnail: {error:#}");
+        }
         Ok(true)
     }
 
-    fn keep(&mut self, number: usize, picture: &Picture) -> Result<()> {
-        let drawn_on = |shot: &Shot| !shot.pins.is_empty();
-        let step = self.saved.session.step(number);
-        if picture.pins.is_empty() && step.shot.as_ref().is_some_and(drawn_on) {
-            return Ok(());
+    fn cover(&self) -> Option<String> {
+        self.saved.session.cover().map(|shot| shot.file.clone())
+    }
+
+    /// Writes a picture, and returns the one it takes the place of: the last one, when its marks
+    /// are all on this one too.
+    fn keep(&mut self, number: usize, picture: &Picture) -> Result<Option<Shot>> {
+        let shots = &mut self.saved.session.step(number).shots;
+        if picture.pins.is_empty() && !shots.is_empty() {
+            return Ok(None);
         }
         self.pictures += 1;
         let shot = Shot {
@@ -377,19 +468,13 @@ impl Recorder {
             ring: picture.ring,
             pins: picture.pins.clone(),
         };
-        let folder = self.saved.dir.join(PICTURES);
-        let path = folder.join(&shot.file);
+        let path = self.saved.dir.join(PICTURES).join(&shot.file);
         std::fs::write(&path, encode_png(&picture.frame)?)
             .with_context(|| format!("Could not write {}", path.display()))?;
-        let file = shot.file.clone();
-        if let Some(old) = step.shot.replace(shot) {
-            let _ = std::fs::remove_file(folder.join(old.file));
-        }
-        let cover = self.saved.session.cover();
-        if cover.is_some_and(|cover| cover.file == file) {
-            thumbnail::write(&path, &self.saved.dir)?;
-        }
-        Ok(())
+        let has = |pin: &Pin| shot.pins.iter().any(|new| new.mark == pin.mark);
+        let replaced = shots.pop_if(|last| last.pins.iter().all(has));
+        shots.push(shot);
+        Ok(replaced)
     }
 }
 

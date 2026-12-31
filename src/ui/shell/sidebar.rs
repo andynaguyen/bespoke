@@ -57,7 +57,7 @@ fn nav_item(main: &MainWindow, section: Section, cx: &mut Context<MainWindow>) -
         div()
             .flex_1()
             .min_w_0()
-            .truncate()
+            .one_line()
             .child(t(section.label_key())),
     )
     .when(live, |row| {

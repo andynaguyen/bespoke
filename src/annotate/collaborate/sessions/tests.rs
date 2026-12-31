@@ -97,27 +97,66 @@ fn a_session_without_a_caption_or_a_word_leaves_no_folder() {
 }
 
 #[test]
-fn the_picture_they_drew_on_replaces_the_agents_and_stays() {
+fn a_picture_replaces_the_last_one_only_when_it_has_its_marks() {
     let tmp = tempfile::tempdir().unwrap();
     let mut recorder = recorder(tmp.path());
-    let pictured = |size, marks: &[usize]| Event::Pictured {
-        number: 1,
-        picture: picture_of(size, marks),
-    };
     recorder.write(caption(1, "The total")).unwrap();
-    for (event, width) in [
-        (pictured(8, &[]), 8),
-        (pictured(16, &[1]), 16),
-        (pictured(24, &[]), 16),
-        (pictured(32, &[1, 2]), 32),
+    for (size, marks, widths) in [
+        (8, &[][..], &[8][..]),
+        (16, &[1], &[16]),
+        (24, &[], &[16]),
+        (32, &[1, 2], &[32]),
+        (40, &[3], &[32, 40]),
+        (48, &[3, 4], &[32, 48]),
+    ] {
+        let picture = picture_of(size, marks);
+        let event = Event::Pictured { number: 1, picture };
+        recorder.write(event).unwrap();
+        let shots = &recorder.saved.session.steps[0].shots;
+        let shown: Vec<u32> = shots.iter().map(|shot| shot.width).collect();
+        assert_eq!(shown, widths, "after marks {marks:?}");
+        assert!(
+            shots
+                .iter()
+                .all(|shot| recorder.saved.picture(shot).is_some())
+        );
+        let files = std::fs::read_dir(recorder.saved.dir.join(PICTURES)).unwrap();
+        assert_eq!(files.count(), widths.len(), "replaced pictures are deleted");
+    }
+}
+
+#[test]
+fn a_failed_write_loses_nothing_said() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sessions = tmp.path().join("sessions");
+    std::fs::write(&sessions, "in the way").unwrap();
+    let mut recorder = recorder(&sessions);
+    assert!(recorder.write(caption(1, "The total")).is_err());
+    assert!(recorder.write(Event::Ended { duration_ms: 9 }).is_err());
+    std::fs::remove_file(&sessions).unwrap();
+    assert!(recorder.write(replied(1, "Bigger", &[])).unwrap());
+    let saved = list_in(&sessions);
+    let session = &saved[0].session;
+    assert_eq!(session.duration_ms, 9);
+    assert_eq!(session.steps[0].caption, "The total");
+}
+
+#[test]
+fn an_agent_gets_the_picture_of_a_mark_drawn_after_the_next_caption() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut recorder = recorder(tmp.path());
+    let picture = picture_of(8, &[1]);
+    for event in [
+        caption(1, "The total"),
+        caption(2, "The discount"),
+        Event::Pictured { number: 2, picture },
+        replied(1, "Collapse this [1]", &[mark(1)]),
     ] {
         recorder.write(event).unwrap();
-        let shot = recorder.saved.session.steps[0].shot.clone().unwrap();
-        assert_eq!(shot.width, width);
-        assert!(recorder.saved.picture(&shot).is_some());
     }
-    let pictures = std::fs::read_dir(recorder.saved.dir.join(PICTURES)).unwrap();
-    assert_eq!(pictures.count(), 1, "replaced pictures are deleted");
+    let text = recorder.saved.for_agent();
+    assert!(text.contains("Caption 1"), "{text}");
+    assert!(text.contains("pictures/02-1.png"), "{text}");
 }
 
 #[test]

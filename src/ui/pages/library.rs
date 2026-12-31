@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Div, ElementId, FontWeight, ObjectFit, Pixels, SharedString, Stateful, div,
-    img, prelude::*, px,
+    AnyElement, App, Div, ElementId, Entity, FontWeight, ObjectFit, Pixels, RetainAllImageCache,
+    SharedString, Stateful, div, img, prelude::*, px,
 };
 
 use crate::ui::components::{KeyboardFocus, RowDirection, Typography};
@@ -16,6 +16,8 @@ const PICTURE_RADIUS: Pixels = px(10.);
 #[derive(Default)]
 pub struct Card {
     pub picture: Option<PathBuf>,
+    /// Frees `picture` when it's replaced. GPUI's own cache keeps every image it reads.
+    pub pictures: Option<Entity<RetainAllImageCache>>,
     pub pill: Option<SharedString>,
     pub live: bool,
     pub logo: Option<AnyElement>,
@@ -39,6 +41,7 @@ pub fn card(id: impl Into<ElementId>, card: Card, cx: &App) -> Stateful<Div> {
         .bg(p.text.a(0.06))
         .children(card.picture.map(|path| {
             img(path)
+                .when_some(card.pictures, |el, pictures| el.image_cache(&pictures))
                 .absolute()
                 .inset_0()
                 .size_full()
@@ -86,7 +89,11 @@ pub fn card(id: impl Into<ElementId>, card: Card, cx: &App) -> Stateful<Div> {
         .gap_2()
         .text_px(11.5)
         .text_color(p.mid_gray)
-        .children(card.details);
+        .children(
+            card.details
+                .into_iter()
+                .map(|text| div().min_w_0().one_line().child(text)),
+        );
     div()
         .id(id)
         .flex_1()

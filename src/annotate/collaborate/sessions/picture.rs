@@ -11,6 +11,7 @@ use crate::annotate::windows::{RawWindow, raw_windows};
 
 const SMALLEST_WINDOW: [f64; 2] = [160.0, 120.0];
 const INK_MARGIN: f64 = 24.0;
+const LONGEST_SIDE: u32 = 1_600;
 
 pub struct Picture {
     pub frame: RgbaFrame,
@@ -18,8 +19,13 @@ pub struct Picture {
     pub pins: Vec<Pin>,
 }
 
-/// The display as it is now, without Bespoke's bar, captions or ink.
-pub fn screen(telemetry: &SharedCaptureTelemetry, display: &TargetInfo) -> Option<RgbaFrame> {
+/// The display and its windows at one moment, without Bespoke's bar, captions or ink.
+pub struct Photo {
+    pub screen: RgbaFrame,
+    windows: Vec<RawWindow>,
+}
+
+pub fn photograph(telemetry: &SharedCaptureTelemetry, display: &TargetInfo) -> Option<Photo> {
     if !screen_capture_granted() {
         return None;
     }
@@ -28,14 +34,38 @@ pub fn screen(telemetry: &SharedCaptureTelemetry, display: &TargetInfo) -> Optio
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    screenshot(display, &excluded)
+    let windows = raw_windows();
+    let screen = screenshot(display, &excluded)?;
+    Some(Photo { screen, windows })
 }
 
-/// Draws `ink` on a screenshot of `display` and cuts it to the window the caption is about.
-pub fn picture(
+/// The window of `app` that a caption is about, or its front one when nothing is ringed. `None`
+/// when `never` holds for `app` or for an app with a window over that one.
+pub fn picture_caption(
+    photo: Photo,
+    display: Rect,
+    ring: Option<Rect>,
+    app: Option<i32>,
+    never: impl Fn(i32) -> bool,
+) -> Option<Picture> {
+    let app = app.filter(|&app| !never(app))?;
+    let (at, window) = photo.windows.iter().enumerate().find(|(_, window)| {
+        window.pid == app
+            && shows(window, display)
+            && ring.is_none_or(|ring| contains(window.bounds, center(ring)))
+    })?;
+    let area = clamp_to(window.bounds, display);
+    let hidden = photo.windows[..at].iter().any(|over| {
+        over.alpha > 0.01 && meets(over.bounds, area) && over.pid != app && never(over.pid)
+    });
+    (!hidden).then(|| picture(photo.screen, display, area, ring, &[]))
+}
+
+/// Draws `ink` on a screenshot of `display` and cuts it to `area`, and to the ink outside it.
+fn picture(
     mut frame: RgbaFrame,
     display: Rect,
-    windows: &[RawWindow],
+    area: Rect,
     ring: Option<Rect>,
     ink: &[(usize, Drawn)],
 ) -> Picture {
@@ -43,19 +73,11 @@ pub fn picture(
     for (_, drawn) in ink {
         marks::draw(&mut frame, drawn);
     }
-    let about = ring.or(boxes.last().copied()).map(center);
-    let window = window_about(windows, display, about).unwrap_or(display);
     let area = boxes
         .iter()
-        .map(|&[x, y, w, h]| {
-            let margin = INK_MARGIN;
-            [x - margin, y - margin, w + 2.0 * margin, h + 2.0 * margin]
-        })
-        .fold(window, union);
-    let scale = [
-        f64::from(frame.width) / display[2].max(1.0),
-        f64::from(frame.height) / display[3].max(1.0),
-    ];
+        .map(|&region| with_margin(region))
+        .fold(area, union);
+    let scale = scale_of(&frame, display);
     let pixels = pixels_of(area, display, scale, [frame.width, frame.height]);
     let [x, y, w, h] = pixels.map(f64::from);
     let shown = [
@@ -77,29 +99,59 @@ pub fn picture(
     Picture {
         pins: pins.collect(),
         ring: ring.and_then(|ring| fractions_of(ring, shown)),
-        frame: cut(&frame, pixels),
+        frame: shrunk(cut(&frame, pixels)),
     }
 }
 
-/// The front window at `about`, or the front window of another app. `windows` is front to back.
-fn window_about(windows: &[RawWindow], display: Rect, about: Option<[f64; 2]>) -> Option<Rect> {
-    let own = std::process::id() as i32;
-    let mut app_windows = windows.iter().filter(|window| {
-        let [x, y, w, h] = window.bounds;
-        window.layer == 0
-            && window.alpha > 0.01
-            && w >= SMALLEST_WINDOW[0]
-            && h >= SMALLEST_WINDOW[1]
-            && x < display[0] + display[2]
-            && x + w > display[0]
-            && y < display[1] + display[3]
-            && y + h > display[1]
-    });
-    let window = match about {
-        Some(point) => app_windows.find(|window| contains(window.bounds, point)),
-        None => app_windows.find(|window| window.pid != own),
+fn shrunk(frame: RgbaFrame) -> RgbaFrame {
+    let longest = frame.width.max(frame.height);
+    if longest <= LONGEST_SIDE {
+        return frame;
+    }
+    let size = |side: u32| {
+        let side = u64::from(side) * u64::from(LONGEST_SIDE) / u64::from(longest);
+        (side as u32).max(1)
     };
-    window.map(|window| clamp_to(window.bounds, display))
+    let (width, height, t_ms) = (size(frame.width), size(frame.height), frame.t_ms);
+    let Some(image) = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba) else {
+        return RgbaFrame::new(t_ms, 0, 0, Vec::new());
+    };
+    let small = image::imageops::thumbnail(&image, width, height);
+    RgbaFrame::new(t_ms, width, height, small.into_raw())
+}
+
+/// Whether `window` is an app's window on `display`, and not a menu, a panel or a speck.
+fn shows(window: &RawWindow, display: Rect) -> bool {
+    let [_, _, w, h] = window.bounds;
+    window.layer == 0
+        && window.alpha > 0.01
+        && w >= SMALLEST_WINDOW[0]
+        && h >= SMALLEST_WINDOW[1]
+        && meets(window.bounds, display)
+}
+
+/// The front window at `point`. `windows` is front to back.
+fn window_at(windows: &[RawWindow], display: Rect, point: [f64; 2]) -> Option<Rect> {
+    windows
+        .iter()
+        .find(|window| shows(window, display) && contains(window.bounds, point))
+        .map(|window| clamp_to(window.bounds, display))
+}
+
+fn meets(a: Rect, b: Rect) -> bool {
+    a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
+}
+
+fn with_margin([x, y, w, h]: Rect) -> Rect {
+    let margin = INK_MARGIN;
+    [x - margin, y - margin, w + 2.0 * margin, h + 2.0 * margin]
+}
+
+fn scale_of(frame: &RgbaFrame, display: Rect) -> [f64; 2] {
+    [
+        f64::from(frame.width) / display[2].max(1.0),
+        f64::from(frame.height) / display[3].max(1.0),
+    ]
 }
 
 fn center([x, y, w, h]: Rect) -> [f64; 2] {
@@ -140,12 +192,14 @@ fn fractions_of(rect: Rect, shown: Rect) -> Option<PictureBox> {
     Some([x, y, w, h])
 }
 
-/// Numbers a session's marks and pictures each caption again when the user draws on it, with
-/// everything they drew on it so far.
+/// Numbers a session's marks and takes a picture each time they draw. Marks share a picture while
+/// the caption stays up and the screen under the earlier ones stays the same.
 #[derive(Default)]
 pub struct PictureTaker {
     caption: usize,
     ink: Vec<(usize, Drawn)>,
+    /// The screen under each of `ink`, before the ink.
+    under: Vec<RgbaFrame>,
     marks: usize,
 }
 
@@ -161,16 +215,53 @@ impl PictureTaker {
         caption: usize,
         ring: Option<Rect>,
         ink: impl IntoIterator<Item = (usize, Drawn)>,
-        screen: RgbaFrame,
+        photo: Photo,
         display: Rect,
     ) -> Picture {
-        if self.caption != caption {
+        let under = |(_, drawn): &(usize, Drawn)| {
+            let screen = &photo.screen;
+            let size = [screen.width, screen.height];
+            let region = with_margin(drawn.region(display));
+            let pixels = pixels_of(region, display, scale_of(screen, display), size);
+            cut(screen, pixels)
+        };
+        let moved = || {
+            let now = self.ink.iter().map(under);
+            now.zip(&self.under).any(|(now, was)| differs(&now, was))
+        };
+        if self.caption != caption || moved() {
             self.caption = caption;
             self.ink.clear();
+            self.under.clear();
         }
-        self.ink.extend(ink);
-        picture(screen, display, &raw_windows(), ring, &self.ink)
+        for mark in ink {
+            self.under.push(under(&mark));
+            self.ink.push(mark);
+        }
+        let last = self.ink.last().map(|(_, drawn)| drawn.region(display));
+        let area = ring
+            .or(last)
+            .and_then(|about| window_at(&photo.windows, display, center(about)))
+            .unwrap_or(display);
+        picture(photo.screen, display, area, ring, &self.ink)
     }
+}
+
+/// Whether more than 2% of the pixels changed. A blinking caret or a hover color doesn't.
+fn differs(a: &RgbaFrame, b: &RgbaFrame) -> bool {
+    if (a.width, a.height) != (b.width, b.height) {
+        return true;
+    }
+    let pixels = a
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba.as_chunks::<4>().0);
+    let changed = pixels
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .count();
+    changed * 50 > a.rgba.len() / 4
 }
 
 #[cfg(test)]
@@ -191,20 +282,36 @@ mod tests {
         }
     }
 
-    fn blank() -> RgbaFrame {
-        RgbaFrame::new(0, 2_000, 1_000, vec![255; 2_000 * 1_000 * 4])
+    fn photo(windows: &[RawWindow]) -> Photo {
+        Photo {
+            screen: RgbaFrame::new(0, 1_000, 500, vec![255; 1_000 * 500 * 4]),
+            windows: windows.to_vec(),
+        }
+    }
+
+    fn size(picture: &Picture) -> (u32, u32) {
+        (picture.frame.width, picture.frame.height)
+    }
+
+    const APP: i32 = 2;
+    const SECRET: i32 = 3;
+
+    fn captioned(windows: &[RawWindow], ring: Option<Rect>) -> Option<Picture> {
+        picture_caption(photo(windows), DISPLAY, ring, Some(APP), |pid| {
+            pid == SECRET
+        })
     }
 
     #[test]
-    fn a_picture_shows_the_window_the_ring_is_in() {
+    fn a_caption_shows_the_window_its_ring_is_in() {
         let windows = [
             window(1, 25, [100.0, 0.0, 1_000.0, 500.0]),
-            window(1, 0, [150.0, 50.0, 200.0, 150.0]),
-            window(2, 0, [300.0, 100.0, 400.0, 300.0]),
+            window(APP, 0, [100.0, 0.0, 200.0, 150.0]),
+            window(APP, 0, [300.0, 100.0, 400.0, 300.0]),
         ];
         let ring = Some([400.0, 250.0, 100.0, 60.0]);
-        let shown = picture(blank(), DISPLAY, &windows, ring, &[]);
-        assert_eq!((shown.frame.width, shown.frame.height), (800, 600));
+        let shown = captioned(&windows, ring).expect("a picture");
+        assert_eq!(size(&shown), (400, 300));
         let ring = shown.ring.expect("a ring");
         for (at, expected) in ring.into_iter().zip([0.25, 0.5, 0.25, 0.2]) {
             assert!((at - expected).abs() < 1e-5, "{ring:?}");
@@ -213,41 +320,77 @@ mod tests {
     }
 
     #[test]
+    fn a_caption_without_a_ring_shows_only_the_sessions_app() {
+        let app = window(APP, 0, [300.0, 100.0, 400.0, 300.0]);
+        let other = window(1, 0, [150.0, 50.0, 300.0, 200.0]);
+        let shown = captioned(&[other.clone(), app], None).expect("a picture");
+        assert_eq!(size(&shown), (400, 300));
+        assert!(captioned(&[other], None).is_none(), "no window of the app");
+        let edge = window(APP, 0, [900.0, 300.0, 600.0, 600.0]);
+        let shown = captioned(&[edge], None).expect("a picture");
+        assert_eq!(size(&shown), (200, 200), "it stays on the display");
+    }
+
+    #[test]
+    fn a_caption_never_shows_an_app_agents_may_not_see() {
+        let app = window(APP, 0, [300.0, 100.0, 400.0, 300.0]);
+        let over = window(SECRET, 3, [600.0, 300.0, 300.0, 200.0]);
+        let beside = window(SECRET, 0, [800.0, 300.0, 200.0, 200.0]);
+        assert!(captioned(&[over.clone(), app.clone()], None).is_none());
+        assert!(captioned(&[app.clone(), over], None).is_some(), "behind it");
+        assert!(captioned(&[beside, app.clone()], None).is_some());
+        let blocked = picture_caption(photo(&[app]), DISPLAY, None, Some(APP), |pid| pid == APP);
+        assert!(blocked.is_none());
+    }
+
+    #[test]
     fn a_picture_grows_to_hold_ink_outside_the_window() {
-        let windows = [window(2, 0, [300.0, 100.0, 400.0, 300.0])];
+        let windows = [window(APP, 0, [300.0, 100.0, 400.0, 300.0])];
         let ink = [(4, Drawn::circle([0.65, 0.4, 0.75, 0.6]))];
         let ring = Some([400.0, 250.0, 100.0, 60.0]);
-        let shown = picture(blank(), DISPLAY, &windows, ring, &ink);
-        assert_eq!((shown.frame.width, shown.frame.height), (1_148, 600));
+        let shown = PictureTaker::default().drew(1, ring, ink, photo(&windows), DISPLAY);
+        assert_eq!(size(&shown), (574, 300));
         assert_eq!(shown.pins[0].mark, 4);
         assert!(shown.pins[0].at[0] > 0.9, "{:?}", shown.pins);
     }
 
     #[test]
-    fn a_caption_without_a_ring_shows_another_apps_front_window() {
-        let own = std::process::id() as i32;
-        let windows = [
-            window(own, 0, [150.0, 50.0, 300.0, 300.0]),
-            window(2, 0, [300.0, 100.0, 400.0, 300.0]),
-        ];
-        assert_eq!(
-            window_about(&windows, DISPLAY, None),
-            Some([300.0, 100.0, 400.0, 300.0])
-        );
-        assert_eq!(
-            window_about(&windows, DISPLAY, Some([200.0, 80.0])),
-            Some([150.0, 50.0, 300.0, 300.0]),
-            "an agent can show Bespoke itself"
-        );
+    fn marks_share_a_picture_until_the_screen_under_them_changes() {
+        let circle = |x: f32| Drawn::circle([x, 0.2, x + 0.1, 0.4]);
+        let mut taker = PictureTaker::default();
+        let mut drew = |caption, mark, x, photo| {
+            let shown = taker.drew(caption, None, [(mark, circle(x))], photo, DISPLAY);
+            shown.pins.iter().map(|pin| pin.mark).collect::<Vec<_>>()
+        };
+        let painted = |columns: Range<usize>| {
+            let mut photo = photo(&[]);
+            for (at, pixel) in photo
+                .screen
+                .rgba
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
+                if columns.contains(&(at % 1_000)) {
+                    pixel.fill(0);
+                }
+            }
+            photo
+        };
+        assert_eq!(drew(1, 1, 0.1, photo(&[])), [1]);
+        assert_eq!(drew(1, 2, 0.4, photo(&[])), [1, 2]);
+        assert_eq!(drew(1, 3, 0.4, painted(700..900)), [1, 2, 3], "beside them");
+        assert_eq!(drew(1, 4, 0.4, painted(100..200)), [4], "under the first");
+        assert_eq!(drew(2, 5, 0.4, painted(100..200)), [5], "a new caption");
     }
 
     #[test]
-    fn a_picture_stays_on_the_display() {
-        let whole = picture(blank(), DISPLAY, &[], None, &[]);
-        assert_eq!((whole.frame.width, whole.frame.height), (2_000, 1_000));
-        let windows = [window(2, 0, [900.0, 300.0, 600.0, 600.0])];
-        let part = picture(blank(), DISPLAY, &windows, None, &[]);
-        assert_eq!((part.frame.width, part.frame.height), (400, 400));
+    fn a_large_picture_shrinks() {
+        let large = RgbaFrame::new(0, 3_200, 100, vec![9; 3_200 * 100 * 4]);
+        let small = shrunk(large);
+        assert_eq!((small.width, small.height), (1_600, 50));
+        assert_eq!(small.rgba.len(), 1_600 * 50 * 4);
     }
 
     #[test]

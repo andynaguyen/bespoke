@@ -27,6 +27,7 @@ pub struct Toolbar {
     leading: Option<AnyElement>,
     title: Option<SharedString>,
     tabs: Option<AnyElement>,
+    logo: Option<AnyElement>,
     meta: Option<SharedString>,
     actions: Vec<AnyElement>,
 }
@@ -50,6 +51,12 @@ impl Toolbar {
 
     pub fn tabs(mut self, tabs: impl IntoElement) -> Self {
         self.tabs = Some(tabs.into_any_element());
+        self
+    }
+
+    /// A logo right before `meta`.
+    pub fn logo(mut self, logo: impl IntoElement) -> Self {
+        self.logo = Some(logo.into_any_element());
         self
     }
 
@@ -101,10 +108,14 @@ pub fn render(page: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
                 .children(toolbar.meta.map(|meta| {
                     div()
                         .min_w_0()
-                        .truncate()
+                        .flex()
+                        .row_dir()
+                        .items_center()
+                        .gap(px(6.))
                         .text_px(12.)
                         .text_color(p.mid_gray)
-                        .child(meta)
+                        .children(toolbar.logo.map(|logo| div().flex_none().child(logo)))
+                        .child(div().min_w_0().one_line().child(meta))
                 })),
         )
         .when(!toolbar.actions.is_empty(), |bar| {
