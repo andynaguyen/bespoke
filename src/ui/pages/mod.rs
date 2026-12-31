@@ -1,4 +1,5 @@
 mod agent_access;
+mod agent_color;
 pub mod annotate;
 mod app_board;
 mod app_rules;

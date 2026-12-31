@@ -292,6 +292,8 @@ impl SettingsDialog {
     pub fn select(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
         if self.section != section {
             self.section = section;
+            self.collaborate
+                .update(cx, |collaborate, cx| collaborate.close_color_panel(cx));
             self.load_gpu_devices_if_needed(cx);
             self.sync_device_poll(cx);
             self.scroll.set_offset(point(px(0.), px(0.)));

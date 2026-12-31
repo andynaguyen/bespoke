@@ -533,11 +533,12 @@ fn settings(app: &AppHandle) -> Vec<String> {
             apps_with(AppAccess::Ask)
         ),
         format!(
-            "Collaborate: pause {:?}, starts muted: {}, shows the agent's cursor: {}, caption \
-             size {:?}, saves sessions: {}, keeps them: {:?}",
+            "Collaborate: pause {:?}, starts muted: {}, shows the agent's cursor: {}, agent \
+             color {}, caption size {:?}, saves sessions: {}, keeps them: {:?}",
             s.collaborate_pause,
             s.collaborate_start_muted,
             s.collaborate_show_cursor,
+            s.collaborate_agent_color,
             s.collaborate_caption_size,
             s.collaborate_save_sessions,
             s.collaborate_keep_sessions

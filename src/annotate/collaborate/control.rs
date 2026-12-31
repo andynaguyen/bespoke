@@ -682,7 +682,7 @@ impl Turn<'_> {
     }
 }
 
-fn shows_cursor() -> bool {
+pub fn shows_cursor() -> bool {
     AppHandle::try_global().is_none_or(|app| get_settings(app).collaborate_show_cursor)
 }
 

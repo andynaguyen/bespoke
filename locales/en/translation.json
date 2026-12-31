@@ -1103,7 +1103,11 @@
     },
     "showCursor": {
       "title": "Show Agent's Cursor",
-      "description": "Moves a cursor to each place the agent clicks or types when it controls an app."
+      "description": "Moves a cursor to each place the agent clicks or types when it controls an app, and along what it circles or underlines."
+    },
+    "agentColor": {
+      "title": "Agent's Color",
+      "description": "Colors the agent's cursor and what it circles, underlines or rings. Your ink stays red."
     },
     "captionSize": {
       "title": "Caption Size",

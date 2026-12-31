@@ -20,7 +20,7 @@ How to run a Collaborate session:
 
 1. Open the page and bring it to the front. Plan 3 to 6 captions, one for each thing worth seeing. Include the empty and error states.
 2. Call `start_collaboration`, which waits for them to press Start.
-3. Call `show` for each caption. Point at the element with `target`, by DOM `id` when it has one. Set `wait` to give them time to read, about 1 second for every 3 words.
+3. Call `show` for each caption. Point at the element with `target`, by DOM `id` when it has one. It gets a ring. To draw on it instead, set the target's `mark` to `circle` for the one thing to look at, or `underline` for words. Set `wait` to give them time to read, about 1 second for every 3 words.
 4. To show another state, change the page yourself with whatever browser tools you have, or ask them to click, then `show` again.
 5. When they speak, answer in the next caption, right away. Keep it to a sentence or two. Until you do, `click` and the other input tools do nothing. If they ask for a change, say so in a caption, make it, reload, and show the result.
 6. After a question of yours, call `wait_for_user`. When they stay quiet after a caption that asks nothing, go on.
@@ -36,4 +36,4 @@ When they ask how to use Collaborate, or you have nothing of your own to show, r
 
 If a step gets no answer, say it once more, then go on. Afterwards, suggest they ask for a session the next time an agent builds something with an interface.
 
-In what they say, `[1]` sits after the word they were saying when they drew mark 1. The lines below it say what each mark is and which element it's on, and a picture shows it in red. "This" and "here" mean the marks.
+In what they say, `[1]` sits after the word they were saying when they drew mark 1. The lines below it say what each mark is and which element it's on, and a picture shows it in red. Your own circle or underline shows there too, in your color. "This" and "here" mean the marks.

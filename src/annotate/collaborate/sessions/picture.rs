@@ -5,9 +5,11 @@ use super::{PictureBox, Pin};
 use crate::annotate::autocrop::cut;
 use crate::annotate::capture::{SharedCaptureTelemetry, screen_capture_granted, screenshot};
 use crate::annotate::collaborate::marks::{self, Drawn};
+use crate::annotate::collaborate::outline::Pointed;
 use crate::annotate::model::{RgbaFrame, TargetInfo};
 use crate::annotate::screens::{Rect, clamp_to, contains};
 use crate::annotate::windows::{RawWindow, raw_windows};
+use crate::settings::AgentColor;
 
 const SMALLEST_WINDOW: [f64; 2] = [160.0, 120.0];
 const INK_MARGIN: f64 = 24.0;
@@ -15,7 +17,8 @@ const LONGEST_SIDE: u32 = 1_600;
 
 pub struct Picture {
     pub frame: RgbaFrame,
-    pub ring: Option<PictureBox>,
+    pub undrawn_ring: Option<PictureBox>,
+    pub ring_color: AgentColor,
     pub pins: Vec<Pin>,
 }
 
@@ -39,36 +42,37 @@ pub fn photograph(telemetry: &SharedCaptureTelemetry, display: &TargetInfo) -> O
     Some(Photo { screen, windows })
 }
 
-/// The window of `app` that a caption is about, or its front one when nothing is ringed. `None`
-/// when `never` holds for `app` or for an app with a window over that one.
 pub fn picture_caption(
     photo: Photo,
     display: Rect,
-    ring: Option<Rect>,
+    pointed: Option<Pointed>,
     app: Option<i32>,
-    never: impl Fn(i32) -> bool,
+    is_never_app: impl Fn(i32) -> bool,
 ) -> Option<Picture> {
-    let app = app.filter(|&app| !never(app))?;
+    let app = app.filter(|&app| !is_never_app(app))?;
     let (at, window) = photo.windows.iter().enumerate().find(|(_, window)| {
         window.pid == app
             && shows(window, display)
-            && ring.is_none_or(|ring| contains(window.bounds, center(ring)))
+            && pointed.is_none_or(|at| contains(window.bounds, center(at.element)))
     })?;
     let area = clamp_to(window.bounds, display);
     let hidden = photo.windows[..at].iter().any(|over| {
-        over.alpha > 0.01 && meets(over.bounds, area) && over.pid != app && never(over.pid)
+        over.alpha > 0.01 && meets(over.bounds, area) && over.pid != app && is_never_app(over.pid)
     });
-    (!hidden).then(|| picture(photo.screen, display, area, ring, &[]))
+    (!hidden).then(|| picture(photo.screen, display, area, pointed, &[]))
 }
 
 fn picture(
     mut frame: RgbaFrame,
     display: Rect,
     area: Rect,
-    ring: Option<Rect>,
+    pointed: Option<Pointed>,
     ink: &[(usize, Drawn)],
 ) -> Picture {
     let boxes: Vec<Rect> = ink.iter().map(|(_, drawn)| drawn.region(display)).collect();
+    if let Some(pointed) = pointed {
+        pointed.draw_ink(&mut frame, display, area);
+    }
     for (_, drawn) in ink {
         marks::draw(&mut frame, drawn);
     }
@@ -97,7 +101,10 @@ fn picture(
         });
     Picture {
         pins: pins.collect(),
-        ring: ring.and_then(|ring| fractions_of(ring, shown)),
+        undrawn_ring: pointed
+            .filter(|pointed| !pointed.highlight.outline.is_ink())
+            .and_then(|pointed| fractions_of(pointed.element, shown)),
+        ring_color: pointed.map_or_else(AgentColor::default, |pointed| pointed.highlight.color),
         frame: shrunk(cut(&frame, pixels)),
     }
 }
@@ -206,7 +213,7 @@ impl PictureTaker {
     pub fn drew(
         &mut self,
         caption: usize,
-        ring: Option<Rect>,
+        pointed: Option<Pointed>,
         ink: impl IntoIterator<Item = (usize, Drawn)>,
         photo: Photo,
         display: Rect,
@@ -232,11 +239,12 @@ impl PictureTaker {
             self.ink.push(mark);
         }
         let last = self.ink.last().map(|(_, drawn)| drawn.region(display));
-        let area = ring
+        let area = pointed
+            .map(|pointed| pointed.element)
             .or(last)
             .and_then(|about| window_at(&photo.windows, display, center(about)))
             .unwrap_or(display);
-        picture(photo.screen, display, area, ring, &self.ink)
+        picture(photo.screen, display, area, pointed, &self.ink)
     }
 }
 
@@ -267,6 +275,7 @@ fn differs(a: &RgbaFrame, b: &RgbaFrame) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotate::collaborate::outline::{Highlight, Outline};
 
     const DISPLAY: Rect = [100.0, 0.0, 1_000.0, 500.0];
 
@@ -296,8 +305,15 @@ mod tests {
     const APP: i32 = 2;
     const SECRET: i32 = 3;
 
-    fn captioned(windows: &[RawWindow], ring: Option<Rect>) -> Option<Picture> {
-        picture_caption(photo(windows), DISPLAY, ring, Some(APP), |pid| {
+    fn ringed(element: Rect) -> Option<Pointed> {
+        Some(Pointed {
+            element,
+            highlight: Highlight::default(),
+        })
+    }
+
+    fn captioned(windows: &[RawWindow], pointed: Option<Pointed>) -> Option<Picture> {
+        picture_caption(photo(windows), DISPLAY, pointed, Some(APP), |pid| {
             pid == SECRET
         })
     }
@@ -309,14 +325,48 @@ mod tests {
             window(APP, 0, [100.0, 0.0, 200.0, 150.0]),
             window(APP, 0, [300.0, 100.0, 400.0, 300.0]),
         ];
-        let ring = Some([400.0, 250.0, 100.0, 60.0]);
+        let ring = ringed([400.0, 250.0, 100.0, 60.0]);
         let shown = captioned(&windows, ring).expect("a picture");
         assert_eq!(size(&shown), (400, 300));
-        let ring = shown.ring.expect("a ring");
+        let ring = shown.undrawn_ring.expect("a ring");
         for (at, expected) in ring.into_iter().zip([0.25, 0.5, 0.25, 0.2]) {
             assert!((at - expected).abs() < 1e-5, "{ring:?}");
         }
         assert!(shown.pins.is_empty());
+    }
+
+    #[test]
+    fn a_circle_is_on_the_picture_instead_of_a_ring() {
+        let windows = [window(APP, 0, [300.0, 100.0, 400.0, 300.0])];
+        let circled = Pointed {
+            element: [400.0, 250.0, 100.0, 60.0],
+            highlight: Highlight {
+                outline: Outline::Circle,
+                ..Highlight::default()
+            },
+        };
+        let shown = captioned(&windows, Some(circled)).expect("a picture");
+        assert_eq!(size(&shown), (400, 300));
+        assert_eq!(shown.undrawn_ring, None);
+        let is_ink = |pixel: &&[u8; 4]| pixel[..3] == [0x3b, 0x5c, 0xf6];
+        let ink = shown.frame.rgba.as_chunks::<4>().0.iter().filter(is_ink);
+        assert!(ink.count() > 500);
+    }
+
+    #[test]
+    fn an_underline_at_the_windows_edge_stays_on_the_picture() {
+        let windows = [window(APP, 0, [300.0, 100.0, 400.0, 300.0])];
+        let underlined = Pointed {
+            element: [400.0, 360.0, 200.0, 40.0],
+            highlight: Highlight {
+                outline: Outline::Underline,
+                ..Highlight::default()
+            },
+        };
+        let shown = captioned(&windows, Some(underlined)).expect("a picture");
+        let is_ink = |pixel: &&[u8; 4]| pixel[..3] == [0x3b, 0x5c, 0xf6];
+        let ink = shown.frame.rgba.as_chunks::<4>().0.iter().filter(is_ink);
+        assert!(ink.count() > 500);
     }
 
     #[test]
@@ -347,7 +397,7 @@ mod tests {
     fn a_picture_grows_to_hold_ink_outside_the_window() {
         let windows = [window(APP, 0, [300.0, 100.0, 400.0, 300.0])];
         let ink = [(4, Drawn::circle([0.65, 0.4, 0.75, 0.6]))];
-        let ring = Some([400.0, 250.0, 100.0, 60.0]);
+        let ring = ringed([400.0, 250.0, 100.0, 60.0]);
         let shown = PictureTaker::default().drew(1, ring, ink, photo(&windows), DISPLAY);
         assert_eq!(size(&shown), (574, 300));
         assert_eq!(shown.pins[0].mark, 4);

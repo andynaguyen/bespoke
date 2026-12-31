@@ -13,7 +13,7 @@ use crate::annotate::collaborate::sessions::{Reply, Shot, Step};
 use crate::i18n::{t, t_with};
 use crate::ui::capsule::{self, Colors};
 use crate::ui::components::{RowDirection, Typography};
-use crate::ui::theme::{Alpha, palette, radius};
+use crate::ui::theme::{Alpha, agent, agent_edge, palette, radius};
 
 const COLUMNS: usize = 2;
 const RAIL_WIDTH: f32 = 210.;
@@ -219,8 +219,8 @@ fn blank(cx: &App) -> Div {
 }
 
 fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -> Div {
-    let p = palette(cx);
     let [x, y, w, h] = placed(shot);
+    let color = agent(shot.ring_color);
     let ring = shot.ring.map(|[x, y, w, h]| {
         div()
             .absolute()
@@ -228,10 +228,17 @@ fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -
             .top(relative(y))
             .w(relative(w))
             .h(relative(h))
-            .rounded(px(6.))
-            .border_2()
-            .border_color(p.accent)
-            .bg(p.accent.a(0.08))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(agent_edge(shot.ring_color))
+            .child(
+                div()
+                    .size_full()
+                    .rounded(px(6.))
+                    .border_2()
+                    .border_color(color)
+                    .bg(color.a(0.08)),
+            )
     });
     let pins = shot.pins.iter().map(|at| {
         div()

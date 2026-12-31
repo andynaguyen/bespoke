@@ -11,6 +11,7 @@ pub mod event_bus;
 pub mod format;
 pub mod glass;
 pub mod hover_card;
+pub mod ink;
 pub mod keyboard;
 pub mod languages;
 pub mod model_card;

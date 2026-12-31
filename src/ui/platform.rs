@@ -116,6 +116,8 @@ pub fn prepare_overlay_window(window: &Window) {
     }
 }
 
+pub mod color_panel;
+
 pub mod capsule {
     use gpui::{App, Render, Window, WindowHandle};
     use objc2::MainThreadMarker;

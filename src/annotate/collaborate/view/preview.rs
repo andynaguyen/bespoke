@@ -1,4 +1,6 @@
+use super::super::agent_color;
 use super::super::hub::{Caption, Cursor};
+use super::super::outline::{Highlight, Outline};
 use super::*;
 
 #[derive(Default)]
@@ -19,15 +21,21 @@ pub fn dev_preview(form: &str, cx: &mut App) {
         agent_listens: true,
         ..Snapshot::default()
     };
-    let caption = |target| {
+    let marked = |outline, target| {
         Some(Caption {
             number: 2,
             step: Some("2 of 4".into()),
             text: "Codes apply as you type. The total updates before you press anything.".into(),
+            highlight: Highlight {
+                outline,
+                color: agent_color(),
+            },
             target,
             ..Caption::default()
         })
     };
+    let caption = |target| marked(Outline::Ring, target);
+    let drawn = |outline, target| marked(outline, Some(target));
     let cursor = |at| {
         Some(Cursor {
             at,
@@ -131,6 +139,26 @@ pub fn dev_preview(form: &str, cx: &mut App) {
         },
         "caption-cursor-corner" => Snapshot {
             cursor: cursor([1_190., 750.]),
+            ..live
+        },
+        "caption-circle" => Snapshot {
+            caption: drawn(Outline::Circle, [420., 260., 360., 44.]),
+            ..live
+        },
+        "caption-circle-small" => Snapshot {
+            caption: drawn(Outline::Circle, [600., 260., 48., 20.]),
+            ..live
+        },
+        "caption-circle-large" => Snapshot {
+            caption: drawn(Outline::Circle, [200., 80., 700., 380.]),
+            ..live
+        },
+        "caption-circle-edge" => Snapshot {
+            caption: drawn(Outline::Circle, [0., 400., 200., 80.]),
+            ..live
+        },
+        "caption-underline" => Snapshot {
+            caption: drawn(Outline::Underline, [420., 260., 360., 24.]),
             ..live
         },
         "caption-alone" => Snapshot {
