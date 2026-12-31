@@ -12,8 +12,14 @@ use crate::audio_toolkit::{
     expand_snippets_in_timed,
 };
 use crate::managers::model::{EngineType, ModelInfo, ModelManager};
-use crate::managers::transcription::{ModelHold, TimedTranscript, TranscriptionManager};
+use crate::managers::transcription::{
+    EngineSettings, ModelHold, TimedTranscript, TranscriptionManager,
+};
 use crate::settings::{AppSettings, get_settings};
+
+mod early;
+use early::EarlyPiece;
+pub use early::{EarlyTranscript, Feed};
 
 const SAMPLE_RATE: usize = 16_000;
 pub const MAX_CHUNK_SECS: usize = 28;
@@ -23,14 +29,18 @@ const QUIET_SPAN: usize = SAMPLE_RATE / 20;
 /// there would leave a sliver of silence, where Whisper tends to invent text.
 const MIN_TAIL: usize = 2 * SAMPLE_RATE;
 
-pub fn transcribe(wav: Option<&Path>, audio: Option<&[f32]>) -> TranscriptData {
+pub fn transcribe(
+    wav: Option<&Path>,
+    audio: Option<&[f32]>,
+    early: Option<EarlyTranscript>,
+) -> TranscriptData {
     let (Some(wav), Some(_)) = (wav, audio.filter(|audio| !audio.is_empty())) else {
         return TranscriptData {
             source: "none".into(),
             ..Default::default()
         };
     };
-    let transcript = run(wav).unwrap_or_else(|error| {
+    let transcript = with_selected_model(AppHandle::global(), wav, early).unwrap_or_else(|error| {
         crate::annotate::capture::annotate_log(format!("Transcription failed: {error:#}"));
         TranscriptData {
             source: "offline".into(),
@@ -51,7 +61,7 @@ pub fn transcribe(wav: Option<&Path>, audio: Option<&[f32]>) -> TranscriptData {
 }
 
 pub fn run(wav: &Path) -> Result<TranscriptData> {
-    with_selected_model(AppHandle::global(), wav)
+    with_selected_model(AppHandle::global(), wav, None)
 }
 
 pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
@@ -93,12 +103,16 @@ fn local_model(app: &AppHandle, settings: &AppSettings) -> Option<ModelInfo> {
         })
 }
 
-fn with_selected_model(app: &AppHandle, wav: &Path) -> Result<TranscriptData> {
+fn with_selected_model(
+    app: &AppHandle,
+    wav: &Path,
+    early: Option<EarlyTranscript>,
+) -> Result<TranscriptData> {
     let settings = get_settings(app);
     let Some(model) = local_model(app, &settings) else {
         return apple_speech(wav, &settings);
     };
-    match transcribe_pieces(app, wav, &settings) {
+    match transcribe_pieces(app, wav, &settings, early) {
         Ok(timed) => {
             log::info!("Annotate transcribed {} with {}", wav.display(), model.name);
             Ok(timed.into_transcript(model.name, &settings))
@@ -248,16 +262,76 @@ fn transcribe_pieces(
     app: &AppHandle,
     wav: &Path,
     settings: &AppSettings,
+    early: Option<EarlyTranscript>,
 ) -> Result<CaptureTranscript> {
     let samples = crate::audio_toolkit::read_wav_samples(wav)?;
     let manager = app.state::<Arc<TranscriptionManager>>();
-    let _hold = manager.hold_model();
+    let (early, _hold) = finish_early(early, &EngineSettings::of(settings), || {
+        manager.hold_model()
+    });
+    transcribe_chunks(
+        &samples,
+        early,
+        |piece| manager.transcribe_timed(piece),
+        |piece| apple_speech_piece(piece, settings),
+    )
+}
+
+/// The pieces transcribed during the recording, and a hold on the model for the rest. The hold
+/// comes first, so the model stays loaded after the last early piece. After a settings change it
+/// comes last, because the model still loaded may be the one picked before.
+fn finish_early<H>(
+    early: Option<EarlyTranscript>,
+    settings: &EngineSettings,
+    hold: impl FnOnce() -> H,
+) -> (Vec<EarlyPiece>, H) {
+    match early {
+        Some(early) if early.used(settings) => {
+            let hold = hold();
+            (early.finish(), hold)
+        }
+        stale => {
+            if let Some(stale) = stale {
+                stale.finish();
+            }
+            (Vec::new(), hold())
+        }
+    }
+}
+
+/// Transcribes `samples` piece by piece, except the pieces that `early` already holds. When one of
+/// those isn't exactly a piece of `samples`, it transcribes everything.
+fn transcribe_chunks(
+    samples: &[f32],
+    early: Vec<EarlyPiece>,
+    transcribe: impl Fn(&[f32]) -> Result<TimedTranscript>,
+    fall_back: impl Fn(&[f32]) -> Option<TimedTranscript>,
+) -> Result<CaptureTranscript> {
+    let ranges = chunks(samples);
+    let matches = early.len() <= ranges.len()
+        && early
+            .iter()
+            .zip(&ranges)
+            .all(|(done, range)| done.is_of(&samples[range.clone()]));
+    if matches && !early.is_empty() {
+        log::info!(
+            "Annotate transcribed {} of {} pieces during the recording",
+            early.len(),
+            ranges.len()
+        );
+    } else if !matches {
+        log::warn!("The recording isn't what Annotate transcribed early, so it starts over");
+    }
+    let mut early = matches.then_some(early).into_iter().flatten();
     let mut timed = CaptureTranscript::default();
     let mut transcribed = 0;
     let mut last_error = None;
-    for range in chunks(&samples) {
+    for range in ranges {
         let piece = &samples[range.clone()];
-        let part = match manager.transcribe_timed(piece) {
+        let part = match early
+            .next()
+            .map_or_else(|| transcribe(piece), |done| Ok(done.part))
+        {
             Ok(part) => {
                 transcribed += 1;
                 part
@@ -269,7 +343,7 @@ fn transcribe_pieces(
                     range.end as f64 / SAMPLE_RATE as f64
                 );
                 last_error = Some(error);
-                match apple_speech_piece(piece, settings) {
+                match fall_back(piece) {
                     Some(part) => part,
                     None => continue,
                 }

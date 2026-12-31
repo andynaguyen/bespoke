@@ -1155,7 +1155,7 @@ impl Coordinator {
             None => self.open_overlay(target_rect),
         };
         let started_at = self.telemetry.session_start();
-        let audio_recorder = AudioRecorder::start().ok();
+        let audio_recorder = AudioRecorder::start(started_at).ok();
         let live_video = crate::annotate::prepares_videos()
             .then(|| {
                 let telemetry = Arc::clone(&self.telemetry);

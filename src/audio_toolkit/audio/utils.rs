@@ -7,7 +7,7 @@ pub fn read_wav_samples<P: AsRef<Path>>(file_path: P) -> Result<Vec<f32>> {
     let reader = WavReader::open(file_path.as_ref())?;
     let samples = reader
         .into_samples::<i16>()
-        .map(|s| s.map(|v| v as f32 / i16::MAX as f32))
+        .map(|s| s.map(from_pcm16))
         .collect::<Result<Vec<f32>, _>>()?;
     Ok(samples)
 }
@@ -53,6 +53,11 @@ pub fn pcm16(sample: f32) -> i16 {
         0.0
     };
     (sample * f32::from(i16::MAX)).round() as i16
+}
+
+/// The sample `read_wav_samples` reads for `sample`.
+pub fn from_pcm16(sample: i16) -> f32 {
+    f32::from(sample) / f32::from(i16::MAX)
 }
 
 #[cfg(test)]
