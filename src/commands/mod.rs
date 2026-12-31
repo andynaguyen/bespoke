@@ -6,14 +6,18 @@ use crate::app_handle::AppHandle;
 use crate::settings::{self, LogLevel};
 
 pub fn get_app_dir_path(app: AppHandle) -> Result<String, String> {
-    let app_data_dir = crate::portable::app_data_dir(&app)
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
         .map_err(|e| format!("Failed to get app data directory: {}", e))?;
 
     Ok(app_data_dir.to_string_lossy().to_string())
 }
 
 pub fn get_log_dir_path(app: AppHandle) -> Result<String, String> {
-    let log_dir = crate::portable::app_log_dir(&app)
+    let log_dir = app
+        .path()
+        .app_log_dir()
         .map_err(|e| format!("Failed to get log directory: {}", e))?;
 
     Ok(log_dir.to_string_lossy().to_string())
@@ -29,33 +33,15 @@ pub fn set_log_level(app: AppHandle, level: LogLevel) -> Result<(), String> {
 }
 
 pub fn open_recordings_folder(app: AppHandle) -> Result<(), String> {
-    let app_data_dir = crate::portable::app_data_dir(&app)
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
         .map_err(|e| format!("Failed to get app data directory: {}", e))?;
 
     let recordings_dir = app_data_dir.join("recordings");
 
     let path = recordings_dir.to_string_lossy().as_ref().to_string();
     open::that_detached(path).map_err(|e| format!("Failed to open recordings folder: {}", e))?;
-
-    Ok(())
-}
-
-pub fn open_log_dir(app: AppHandle) -> Result<(), String> {
-    let log_dir = crate::portable::app_log_dir(&app)
-        .map_err(|e| format!("Failed to get log directory: {}", e))?;
-
-    let path = log_dir.to_string_lossy().as_ref().to_string();
-    open::that_detached(path).map_err(|e| format!("Failed to open log directory: {}", e))?;
-
-    Ok(())
-}
-
-pub fn open_app_data_dir(app: AppHandle) -> Result<(), String> {
-    let app_data_dir = crate::portable::app_data_dir(&app)
-        .map_err(|e| format!("Failed to get app data directory: {}", e))?;
-
-    let path = app_data_dir.to_string_lossy().as_ref().to_string();
-    open::that_detached(path).map_err(|e| format!("Failed to open app data directory: {}", e))?;
 
     Ok(())
 }
@@ -71,7 +57,7 @@ pub fn check_apple_intelligence_available() -> bool {
     }
 }
 
-pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
+fn initialize_enigo(app: AppHandle) -> Result<(), String> {
     use crate::input::EnigoState;
 
     if app.try_state::<EnigoState>().is_some() {
@@ -79,28 +65,17 @@ pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    match EnigoState::new() {
-        Ok(enigo_state) => {
-            app.manage(enigo_state);
-            log::info!("Enigo initialized successfully after permission grant");
-            Ok(())
-        }
-        Err(e) => {
-            log::warn!(
-                "Failed to initialize Enigo: {} (accessibility permissions may not be granted)",
-                e
-            );
-            Err(format!("Failed to initialize input system: {}", e))
-        }
-    }
+    app.manage(EnigoState::new()?);
+    log::info!("Enigo initialized successfully after permission grant");
+    Ok(())
 }
 
 pub struct ShortcutsInitialized;
 
-pub fn initialize_shortcuts(app: AppHandle) -> Result<(), String> {
+fn initialize_shortcuts(app: AppHandle) {
     if app.try_state::<ShortcutsInitialized>().is_some() {
         log::debug!("Shortcuts already initialized");
-        return Ok(());
+        return;
     }
 
     crate::shortcut::init_shortcuts(&app);
@@ -109,5 +84,14 @@ pub fn initialize_shortcuts(app: AppHandle) -> Result<(), String> {
     crate::secure_input::reconcile_fallback(&app);
 
     log::info!("Shortcuts initialized successfully");
-    Ok(())
+}
+
+pub fn initialize_input() {
+    let app = AppHandle::global().clone();
+    std::thread::spawn(move || {
+        if let Err(e) = initialize_enigo(app.clone()) {
+            log::warn!("Failed to initialize: {e}");
+        }
+        initialize_shortcuts(app);
+    });
 }

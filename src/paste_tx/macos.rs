@@ -1,6 +1,6 @@
 //! Threading: publishing and chord injection happen on the calling (main)
 //! thread, because promised pasteboard data is serviced by AppKit on the main
-//! run loop. The (potentially seconds-long) wait runs on a worker thread; the
+//! run loop.
 
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -211,7 +211,7 @@ fn spawn_waiter(pending: Arc<Mutex<MacPending>>, app_handle: AppHandle) {
     });
 }
 
-pub(super) fn run(
+pub(crate) fn try_reliable_paste(
     text: &str,
     app_handle: &AppHandle,
     enigo: &mut enigo::Enigo,

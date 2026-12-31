@@ -4,10 +4,8 @@ use std::pin::Pin;
 
 use gpui::{App, AppContext, Context, Entity, Global, SharedString};
 
-use crate::shortcut::BindingResponse;
-
 use crate::app_handle::{AppEvent, AppHandle};
-use crate::commands::audio::{AudioDevice, CustomSounds};
+use crate::commands::audio::CustomSounds;
 use crate::settings::{self, AppSettings};
 use crate::ui::event_bus::event_bus;
 
@@ -17,15 +15,15 @@ pub struct SettingsStore {
     pub defaults: AppSettings,
     fetching: HashSet<SharedString>,
     writes: WriteQueue<Write>,
-    pub audio_devices: Vec<AudioDevice>,
-    pub output_devices: Vec<AudioDevice>,
+    pub audio_devices: Vec<String>,
+    pub output_devices: Vec<String>,
     pub custom_sounds: CustomSounds,
     pub post_process_models: HashMap<String, Vec<String>>,
 }
 
 struct Write {
     job: Pin<Box<dyn Future<Output = Result<(), String>> + Send>>,
-    on_done: Option<OnDone>,
+    on_done: OnDone,
 }
 
 type OnDone = Box<dyn FnOnce(Result<(), String>, &mut App)>;
@@ -79,20 +77,12 @@ struct GlobalSettingsStore(Entity<SettingsStore>);
 
 impl Global for GlobalSettingsStore {}
 
-fn default_device() -> AudioDevice {
-    AudioDevice {
-        index: "default".into(),
-        name: "Default".into(),
-        is_default: true,
-    }
-}
-
-fn with_default_device(devices: Vec<AudioDevice>) -> Vec<AudioDevice> {
-    std::iter::once(default_device())
+fn with_default_device(devices: Vec<String>) -> Vec<String> {
+    std::iter::once("Default".to_string())
         .chain(
             devices
                 .into_iter()
-                .filter(|d| !d.name.eq_ignore_ascii_case("default")),
+                .filter(|name| !name.eq_ignore_ascii_case("default")),
         )
         .collect()
 }
@@ -169,7 +159,7 @@ impl SettingsStore {
         command: impl Future<Output = Result<(), String>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.write(key, apply, command, None, cx);
+        self.update_async_then(key, apply, command, |_, _| {}, cx);
     }
 
     pub fn update_async_then(
@@ -180,22 +170,11 @@ impl SettingsStore {
         on_done: impl FnOnce(Result<(), String>, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.write(key, apply, command, Some(Box::new(on_done)), cx);
-    }
-
-    fn write(
-        &mut self,
-        key: &str,
-        apply: impl FnOnce(&mut AppSettings),
-        command: impl Future<Output = Result<(), String>> + Send + 'static,
-        on_done: Option<OnDone>,
-        cx: &mut Context<Self>,
-    ) {
         let key = SharedString::from(key.to_string());
         apply(&mut self.settings);
         let write = Write {
             job: Box::pin(command),
-            on_done,
+            on_done: Box::new(on_done),
         };
         if let Some(write) = self.writes.start_or_wait(&key, write) {
             self.start_write(key, write, cx);
@@ -217,9 +196,7 @@ impl SettingsStore {
                 this.reload_unless_writing(cx);
             });
             // Outside the store's update, so `on_done` can update the store itself.
-            if let Some(on_done) = on_done {
-                let _ = cx.update(|cx| on_done(result, cx));
-            }
+            let _ = cx.update(|cx| on_done(result, cx));
         })
         .detach();
     }
@@ -277,14 +254,7 @@ impl SettingsStore {
                     entry.current_binding = shown;
                 }
             },
-            async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || {
-                        crate::shortcut::change_binding(app, id, binding)
-                    })
-                    .await,
-                )
-            },
+            run_blocking(move || crate::shortcut::change_binding(app, id, binding)),
             on_done,
             cx,
         );
@@ -315,14 +285,7 @@ impl SettingsStore {
                     None => entry.extra_bindings.push(shown),
                 }
             },
-            async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || {
-                        crate::shortcut::set_extra_binding(app, id, previous, binding)
-                    })
-                    .await,
-                )
-            },
+            run_blocking(move || crate::shortcut::set_extra_binding(app, id, previous, binding)),
             on_done,
             cx,
         );
@@ -348,14 +311,7 @@ impl SettingsStore {
                     *entry = updated;
                 }
             },
-            async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || {
-                        crate::shortcut::remove_shortcut(app, id, binding)
-                    })
-                    .await,
-                )
-            },
+            run_blocking(move || crate::shortcut::remove_shortcut(app, id, binding)),
             on_done,
             cx,
         );
@@ -367,12 +323,7 @@ impl SettingsStore {
         self.update_async(
             &key,
             |_| {},
-            async move {
-                binding_outcome(
-                    crate::runtime::spawn_blocking(move || crate::shortcut::reset_binding(app, id))
-                        .await,
-                )
-            },
+            run_blocking(move || crate::shortcut::reset_binding(app, id)),
             cx,
         );
     }
@@ -389,8 +340,11 @@ impl SettingsStore {
             let _ = this.update(cx, |this, cx| {
                 this.fetching.remove(key.as_str());
                 match result {
-                    Ok(models) => {
-                        this.post_process_models.insert(provider_id, models);
+                    Ok(fetched) => {
+                        let provider = this.settings.post_process_provider(&provider_id);
+                        if provider.is_some_and(|p| p.base_url == fetched.base_url) {
+                            this.post_process_models.insert(provider_id, fetched.models);
+                        }
                     }
                     Err(e) => log::error!("Failed to fetch models: {}", e),
                 }
@@ -401,17 +355,12 @@ impl SettingsStore {
     }
 }
 
-fn binding_outcome(
-    result: Result<Result<BindingResponse, String>, tokio::task::JoinError>,
+async fn run_blocking(
+    command: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
-    let response = result.map_err(|e| e.to_string())??;
-    if response.success {
-        Ok(())
-    } else {
-        Err(response.error.unwrap_or_else(|| {
-            crate::i18n::t("settings.general.shortcut.errors.updateBinding").to_string()
-        }))
-    }
+    crate::runtime::spawn_blocking(command)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

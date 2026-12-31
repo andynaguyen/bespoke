@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use crate::managers::model::{
     EngineType, ModelDescriptor, ModelSource, QuantFile, default_quant_file,
 };
-use crate::managers::model_capabilities::{CapabilityProbe, Compatibility};
+use crate::managers::model_capabilities::CapabilityProbe;
 
 #[derive(Deserialize)]
 struct CatalogRoot {
@@ -56,7 +56,6 @@ impl From<&CatalogModel> for ModelDescriptor {
             description: m.description.clone(),
             engine_type: EngineType::TranscribeCpp,
             caps: CapabilityProbe {
-                verdict: Compatibility::Compatible,
                 display_name: None,
                 architecture: m.architecture.clone(),
                 languages: Some(m.languages.clone()),

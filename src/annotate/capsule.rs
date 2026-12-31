@@ -9,27 +9,25 @@ use crate::annotate::capsule_link::{
 use crate::annotate::coordinator::SelectionMode;
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, FontWeight, Pixels, SharedString,
-    Subscription, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowKind, WindowOptions, canvas, div, prelude::*, px, size,
+    Subscription, Task, Window, div, point, prelude::*, px, size,
 };
 
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::t;
 use crate::settings::{OverlayPosition, get_settings};
-use crate::ui::capsule::{self, ChipKind, Colors, Fold};
+use crate::ui::capsule::{
+    self, ChipKind, Colors, Fold, POINTER_POLL, SHADOW_PAD_BOTTOM, SHADOW_PAD_TOP, SHADOW_PAD_X,
+};
 use crate::ui::clay::keycap;
-use crate::ui::components::icon;
+use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
+use crate::ui::platform::{open_panel, panel_options};
 use crate::ui::theme::{Alpha, mix};
 
 const WINDOW_W: f32 = 720.;
-pub(super) const PAD_X: f32 = 18.;
-pub(super) const PAD_TOP: f32 = 10.;
-pub(super) const PAD_BOTTOM: f32 = 18.;
-const WINDOW_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
+const WINDOW_H: f32 = capsule::HEIGHT + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM;
 pub(super) const EDGE_GAP: f64 = 12.;
-const POLL: Duration = Duration::from_millis(33);
 const PASTE_DRAG: f64 = 24.;
 
 #[cfg(debug_assertions)]
@@ -101,38 +99,15 @@ fn open_window(link: CapsuleLink, cx: &mut App) {
         excluded_window_ids,
     } = link;
     let view = cx.new(|cx| AnnotateCapsule::new(actions, Arc::clone(&state), cx));
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(WINDOW_W), px(WINDOW_H)),
-        ))),
-        titlebar: None,
-        focus: false,
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
-    };
-    let root = view.clone();
-    let handle = match cx.open_window(options, move |window, _| {
-        crate::ui::platform::prepare_overlay_window(window);
-        root
-    }) {
+    let bounds = Bounds::new(point(px(0.), px(0.)), size(px(WINDOW_W), px(WINDOW_H)));
+    let handle = match open_panel(panel_options(bounds), view.clone(), cx) {
         Ok(handle) => handle,
         Err(e) => {
             log::error!("Failed to open Annotate's capsule: {e}");
             return;
         }
     };
-    let native = handle
-        .update(cx, |_, window, _| CapsuleWindow::of(window))
-        .ok()
-        .flatten();
+    let native = CapsuleWindow::of_handle(&handle, cx);
     if let Some(native) = &native {
         let number = native.float();
         native.set_ignores_mouse(true);
@@ -177,25 +152,19 @@ pub struct AnnotateCapsule {
     _subscription: Subscription,
 }
 
-/// Where the capsule's window goes on the screen under `point`: at the top (upstream's
-/// `pill_origin`) or above the Dock.
-pub(super) fn capsule_origin(
+pub(super) fn capsule_window_origin(
     point: [f64; 2],
     size: [f64; 2],
     at_top: bool,
-    gap: f64,
 ) -> Option<[f64; 2]> {
     let screens = crate::annotate::screens::current();
-    let index = crate::annotate::screens::index_at(&screens, point).or(if screens.is_empty() {
-        None
-    } else {
-        Some(0)
-    })?;
-    let screen = &screens[index];
+    let screen = &screens[crate::annotate::screens::index_at(&screens, point)?];
     Some(if at_top {
-        crate::annotate::screens::pill_origin(screen, size[0], gap)
+        let [x, y] = crate::annotate::screens::pill_origin(screen, size[0], EDGE_GAP);
+        [x, y - f64::from(SHADOW_PAD_TOP)]
     } else {
-        crate::annotate::screens::pill_origin_bottom(screen, size, gap)
+        let [x, y] = crate::annotate::screens::pill_origin_bottom(screen, size, EDGE_GAP);
+        [x, y + f64::from(SHADOW_PAD_BOTTOM)]
     })
 }
 
@@ -306,15 +275,9 @@ impl AnnotateCapsule {
         let at_top = get_settings(AppHandle::global()).overlay_position == OverlayPosition::Top;
         self.at_top = at_top;
         let size = [f64::from(WINDOW_W), f64::from(WINDOW_H)];
-        let Some(mut origin) = capsule_origin(anchor, size, at_top, EDGE_GAP) else {
-            return;
-        };
-        if at_top {
-            origin[1] -= f64::from(PAD_TOP);
-        } else {
-            origin[1] += f64::from(PAD_BOTTOM);
+        if let Some(origin) = capsule_window_origin(anchor, size, at_top) {
+            window.move_to(origin, cx);
         }
-        window.move_to(origin, cx);
     }
 
     fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
@@ -342,7 +305,7 @@ impl AnnotateCapsule {
         }
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(POLL).await;
+                cx.background_executor().timer(POINTER_POLL).await;
                 if this.update(cx, |this, cx| this.check_pointer(cx)).is_err() {
                     break;
                 }
@@ -433,7 +396,7 @@ impl AnnotateCapsule {
             .rounded_full()
             .bg(c.chip)
             .when(rtl, |el| el.flex_row_reverse())
-            .children(SelectionMode::available().iter().map(|&mode| {
+            .children(SelectionMode::ALL.iter().map(|&mode| {
                 let (key, icon_name) = match mode {
                     SelectionMode::Area => ("annotate.capsule.area", "square-dashed"),
                     SelectionMode::Window => ("annotate.capsule.window", "app-window"),
@@ -447,7 +410,7 @@ impl AnnotateCapsule {
                 };
                 let (text, secondary) = (c.text, c.secondary);
                 div()
-                    .id(SharedString::from(format!("mode-{}", mode.label())))
+                    .id(SharedString::from(format!("mode-{}", mode.key())))
                     .h(px(capsule::CHIP - 4.))
                     .px(px(9.))
                     .flex()
@@ -674,9 +637,9 @@ impl Render for AnnotateCapsule {
             .size_full()
             .flex()
             .justify_center()
-            .px(px(PAD_X))
-            .pt(px(PAD_TOP))
-            .pb(px(PAD_BOTTOM))
+            .px(px(SHADOW_PAD_X))
+            .pt(px(SHADOW_PAD_TOP))
+            .pb(px(SHADOW_PAD_BOTTOM))
             .when(at_top, |el| el.items_start())
             .when(!at_top, |el| el.items_end());
         let Some(snapshot) = self.snapshot.clone().filter(|s| s.pres != Pres::Hidden) else {
@@ -684,7 +647,6 @@ impl Render for AnnotateCapsule {
         };
         let c = Colors::current(cx);
         let items = self.render_form(snapshot, &c, cx);
-        let tracked = cx.entity().downgrade();
         let card = capsule::surface("annotate-capsule", px(capsule::RADIUS), &c)
             .h(px(capsule::HEIGHT))
             .items_center()
@@ -692,16 +654,10 @@ impl Render for AnnotateCapsule {
             .gap(px(2.))
             .when(crate::i18n::is_rtl(), |el| el.flex_row_reverse())
             .children(items)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = tracked.update(cx, |this, _| this.card = bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(bounds_tracker(
+                cx.entity().downgrade(),
+                |this: &mut Self| &mut this.card,
+            ))
             .with_animation(
                 SharedString::from(format!("annotate-capsule-in-{}", self.shown)),
                 Animation::new(Duration::from_millis(220)),

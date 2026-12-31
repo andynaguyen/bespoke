@@ -1,5 +1,3 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use gpui::{App, Global, Hsla, Pixels, Rgba, Window, WindowAppearance, px, rgb, rgba};
 
 use crate::settings::Theme as ThemeSetting;
@@ -31,8 +29,6 @@ pub struct Palette {
     pub error: Hsla,
     pub mid_gray: Hsla,
     pub log_surface: Hsla,
-    pub glass: Hsla,
-    pub glass_clear: Hsla,
 }
 
 impl Palette {
@@ -55,9 +51,7 @@ impl Palette {
             warning: hex(0xd97706),
             error: hex(0xdc2626),
             mid_gray: hex(0x86868b),
-            log_surface: mix_black(background, 0.04),
-            glass: rgba(0xf5f5f8e6).into(),
-            glass_clear: rgba(0xf5f5f8cc).into(),
+            log_surface: mix(background, gpui::black(), 0.04),
         }
     }
 
@@ -80,9 +74,7 @@ impl Palette {
             warning: hex(0xfbbf24),
             error: hex(0xf87171),
             mid_gray: hex(0x98989f),
-            log_surface: mix_black(background, 0.3),
-            glass: rgba(0x2a2a30e6).into(),
-            glass_clear: rgba(0x1e1e24cc).into(),
+            log_surface: mix(background, gpui::black(), 0.3),
         }
     }
 }
@@ -95,17 +87,6 @@ pub fn mix(from: Hsla, to: Hsla, amount: f32) -> Hsla {
         g: a.g + (b.g - a.g) * amount,
         b: a.b + (b.b - a.b) * amount,
         a: a.a + (b.a - a.a) * amount,
-    }
-    .into()
-}
-
-fn mix_black(color: Hsla, amount: f32) -> Hsla {
-    let rgba: Rgba = color.into();
-    Rgba {
-        r: rgba.r * (1. - amount),
-        g: rgba.g * (1. - amount),
-        b: rgba.b * (1. - amount),
-        a: rgba.a,
     }
     .into()
 }
@@ -185,12 +166,6 @@ pub struct BespokeTheme {
 
 impl Global for BespokeTheme {}
 
-static EFFECTIVE_DARK: AtomicBool = AtomicBool::new(false);
-
-pub fn effective_is_dark() -> bool {
-    EFFECTIVE_DARK.load(Ordering::Relaxed)
-}
-
 fn appearance_is_dark(appearance: WindowAppearance) -> bool {
     matches!(
         appearance,
@@ -214,13 +189,9 @@ pub fn init(setting: ThemeSetting, cx: &mut App) {
 }
 
 pub fn apply_theme_setting(setting: ThemeSetting, cx: &mut App) {
-    if !cx.has_global::<BespokeTheme>() {
-        return;
-    }
     cx.global_mut::<BespokeTheme>().setting = setting;
     apply_native_appearance(setting, cx);
     recompute(cx);
-    crate::tray::sync_tray(crate::app_handle::AppHandle::global());
 }
 
 pub fn system_appearance_changed(window: &Window, cx: &mut App) {
@@ -231,7 +202,6 @@ pub fn system_appearance_changed(window: &Window, cx: &mut App) {
     cx.global_mut::<BespokeTheme>().system = appearance;
     recompute(cx);
     log::info!("Theme changed to: {:?}", appearance);
-    crate::tray::sync_tray(crate::app_handle::AppHandle::global());
 }
 
 fn recompute(cx: &mut App) {
@@ -241,7 +211,6 @@ fn recompute(cx: &mut App) {
         ThemeSetting::Dark => true,
         ThemeSetting::System => appearance_is_dark(theme.system),
     };
-    EFFECTIVE_DARK.store(dark, Ordering::Relaxed);
     let palette = if dark {
         Palette::dark()
     } else {
@@ -253,9 +222,6 @@ fn recompute(cx: &mut App) {
 }
 
 fn sync_component_theme(palette: &Palette, cx: &mut App) {
-    if !cx.has_global::<gpui_component::Theme>() {
-        return;
-    }
     let theme = gpui_component::Theme::global_mut(cx);
     theme.foreground = palette.text;
     theme.background = gpui::transparent_black();
@@ -285,17 +251,6 @@ fn apply_native_appearance(setting: ThemeSetting, cx: &App) {
     cx.foreground_executor()
         .spawn(async move { crate::ui::platform::set_app_appearance(dark) })
         .detach();
-}
-
-pub fn shadow_lg() -> Vec<gpui::BoxShadow> {
-    vec![shadow(0., 10., 15., -3., 0.1), shadow(0., 4., 6., -4., 0.1)]
-}
-
-pub fn shadow_xl() -> Vec<gpui::BoxShadow> {
-    vec![
-        shadow(0., 20., 25., -5., 0.1),
-        shadow(0., 8., 10., -6., 0.1),
-    ]
 }
 
 pub fn colored_shadow(color: Hsla, alpha: f32) -> gpui::BoxShadow {

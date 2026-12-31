@@ -17,19 +17,18 @@ pub use focus::init as focus_init;
 pub use focus::{
     FocusVisible, KeyboardFocus, focus_handle_for, keyboard_modality, set_keyboard_modality,
 };
-pub use icon::icon;
+pub use icon::{Icon, icon};
 pub use misc::*;
 pub use segmented::SegmentedControl;
 pub use setting::{SettingContainer, SettingLayout, SettingsGroup};
 pub use slider::Slider;
-pub use text_field::{TextArea, TextField};
+pub use text_field::{TextArea, TextField, notify_on_change};
 pub use toggle::ToggleSwitchRow;
 
 use gpui::{Styled, px, relative, rems};
 
-/// `dir="rtl"` flips every flex row in the React app, and its logical
-/// classes (`ms-*`, `ps-*`, `text-end`, `start-*`) follow the direction.
-/// GPUI has no writing direction, so these helpers pick the physical side.
+/// Rows and margins that follow the text direction. GPUI has no writing direction, so these
+/// helpers pick the physical side.
 pub trait RowDirection: Styled + Sized {
     fn row_dir(self) -> Self {
         if crate::i18n::is_rtl() {

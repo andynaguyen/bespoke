@@ -22,11 +22,8 @@
     "dictate": "Diktera",
     "dictionary": "Ordlista",
     "annotate": "Annotera",
-    "mcp": "MCP",
     "update": {
-      "available": "Uppdatering tillgänglig",
-      "version": "Version {{version}}",
-      "button": "Uppdatera"
+      "available": "Uppdatering tillgänglig"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Snabb och ganska noggrann."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Bra noggrannhet, medelhög hastighet"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Balanserad noggrannhet och hastighet."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Bra noggrannhet, men långsam."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Endast engelska. Den bästa modellen för engelsktalande."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Snabb och noggrann"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Mycket snabb, endast engelska. Hanterar accenter bra."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Blixtsnabb, endast engelska"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Snabb, endast engelska. Bra balans mellan hastighet och noggrannhet."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Endast engelska. Hög kvalitet."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Optimerad för taiwanesisk mandarin. Stöd för kodväxling."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Mycket snabb. Kinesiska, engelska, japanska, koreanska, kantonesiska."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Rysk taligenkänning. Snabb och noggrann."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Mycket snabb. Engelska, tyska, spanska, franska. Stöder översättning."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Noggrann flerspråkig. 25 europeiska språk. Stöder översättning."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "En stor, långsammare, men mycket noggrann flerspråkig modell."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Inbyggd i macOS. Körs på den här Macen med Apples talmodell."
       }
     },
@@ -152,7 +132,6 @@
     },
     "legacy": "Äldre",
     "errors": {
-      "rescan": "Misslyckades med att söka igenom modeller igen",
       "delete": "Misslyckades med att ta bort modell"
     },
     "builtIn": "Inbyggd i macOS"
@@ -190,10 +169,9 @@
         },
         "errors": {
           "remove": "Det gick inte att ta bort kortkommandot: {{error}}",
-          "restore": "Misslyckades med att återställa ursprungligt kortkommando",
           "set": "Misslyckades med att ställa in kortkommando: {{error}}",
-          "reset": "Misslyckades med att återställa kortkommando till ursprungsvärdet",
-          "updateBinding": "Misslyckades med att uppdatera kortkommando"
+          "restore": "Misslyckades med att återställa ursprungligt kortkommando",
+          "reset": "Misslyckades med att återställa kortkommando till ursprungsvärdet"
         },
         "pressKeysOrMouse": "Tryck på tangenter eller en musknapp..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Utmatningsenhet",
         "description": "Välj din föredragna ljudutmatningsenhet för återkopplingsljud.",
-        "placeholder": "Välj utmatningsenhet...",
-        "loading": "Laddar..."
+        "placeholder": "Välj utmatningsenhet..."
       },
       "volume": {
         "title": "Volym",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Whisper-acceleration",
           "description": "Hårdvaruacceleration för transcribe.cpp-modeller (Whisper-familjen). Auto använder GPU:n via Metal när en finns tillgänglig."
-        },
-        "ort": {
-          "title": "ONNX-acceleration",
-          "description": "Hårdvaruacceleration för ONNX-modeller (Parakeet, Canary, Moonshine, etc.). Modeller kan misslyckas med att transkribera."
         },
         "gpuDevice": {
           "auto": "Automatiskt"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Backend för röstdetektering",
-        "description": "Välj detektorn som används för att filtrera bort tystnad. Earshot är experimentell; byt tillbaka till Silero om tal klipps eller brus behålls.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Välj detektorn som används för att filtrera bort tystnad. Earshot är experimentell; byt tillbaka till Silero om tal klipps eller brus behålls."
       },
       "fillerWordRemoval": {
         "title": "Ta bort utfyllnadsord",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "Bas-URL",
-          "description": "API-bas-URL för den valda leverantören. Endast den anpassade leverantören kan redigeras.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Bas-URL:en hanteras av den valda leverantören."
+          "description": "API-bas-URL för den valda leverantören. Endast den anpassade leverantören kan redigeras."
         },
         "apiKey": {
           "title": "API-nyckel",
@@ -463,7 +430,6 @@
           "title": "Vald prompt",
           "description": "Välj en mall för att förfina transkriptioner eller skapa en ny. Använd ${output} inuti prompttexten för att referera till den fångade transkriptionen."
         },
-        "noPrompts": "Inga prompter tillgängliga",
         "selectPrompt": "Välj en prompt",
         "createNew": "Skapa ny prompt",
         "promptLabel": "Prompt-etikett",
@@ -475,8 +441,7 @@
         "deletePrompt": "Ta bort prompt",
         "createPrompt": "Skapa prompt",
         "cancel": "Avbryt",
-        "selectToEdit": "Välj en prompt ovan för att visa och redigera dess detaljer.",
-        "createFirst": "Klicka på 'Skapa ny prompt' ovan för att skapa din första prompt för efterbearbetning."
+        "selectToEdit": "Välj en prompt ovan för att visa och redigera dess detaljer."
       }
     },
     "stats": {
@@ -498,9 +463,7 @@
       "dayPopover": {
         "words": "Totalt antal ord",
         "appsUsed": "Använda appar",
-        "topApp": "Mest använda app",
-        "captures": "Inspelningar",
-        "timeRecorded": "Inspelad tid"
+        "topApp": "Mest använda app"
       },
       "less": "Mindre",
       "more": "Mer",
@@ -562,8 +525,7 @@
       "transcript": "Transkription",
       "wordCount": "Ord",
       "duration": "Längd",
-      "postProcessed": "Efterbearbetad",
-      "copy": "Kopiera"
+      "postProcessed": "Efterbearbetad"
     },
     "debug": {
       "logDirectory": {
@@ -618,8 +580,7 @@
         "preserveLimit": "Behåll de senaste {{count}}",
         "days3": "Efter 3 dagar",
         "weeks2": "Efter 2 veckor",
-        "months3": "Efter 3 månader",
-        "placeholder": "Välj lagringsperiod..."
+        "months3": "Efter 3 månader"
       },
       "alwaysOnMicrophone": {
         "label": "Alltid påslagen mikrofon",
@@ -782,11 +743,6 @@
   },
   "errors": {
     "loadDirectory": "Fel vid laddning av mapp: {{error}}",
-    "micPermissionDeniedTitle": "Mikrofonåtkomst nekad",
-    "micPermissionDenied": {
-      "generic": "Mikrofonåtkomst nekades av operativsystemet. Bevilja mikrofonbehörighet i dina systeminställningar.",
-      "macos": "Bevilja mikrofonåtkomst i Systeminställningar → Integritet och säkerhet → Mikrofon."
-    },
     "recordingFailed": "Misslyckades med att starta inspelning: {{error}}",
     "modelLoadFailed": "Misslyckades med att ladda modell: {{model}}",
     "modelLoadFailedUnknown": "okänd modell",
@@ -794,8 +750,7 @@
     "noInputDevice": "Ingen ljudenhet hittades. Anslut en mikrofon eller ett headset och försök igen.",
     "pasteFailedTitle": "Det gick inte att klistra in texten",
     "pasteFailed": "Texten kunde inte klistras in i det aktiva programmet.",
-    "transcriptionFailedTitle": "Transkriptionen misslyckades",
-    "unknown": "Okänt fel"
+    "transcriptionFailedTitle": "Transkriptionen misslyckades"
   },
   "appLanguage": {
     "title": "Språk",
@@ -838,13 +793,10 @@
     "sendDescription": "Bespoke skriver sina loggar och inställningar till en mapp och öppnar agenten med en färdig prompt. Du trycker på skicka, och agenten frågar vad som gick fel. Den frågar innan den ändrar eller publicerar något.",
     "start": "Starta undersökning",
     "cancel": "Avbryt",
-    "claude": "Claude",
     "claudeDescription": "Claude Code i Claude-appen",
     "claudeMissing": "Installera Claude-appen för att använda detta",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code i ett terminalfönster",
     "claudeCodeMissing": "Skicka en prompt till claude i en terminal för att aktivera dess länkar",
-    "codex": "Codex",
     "codexDescription": "ChatGPT i Codex-appen",
     "codexMissing": "Ingen app på den här Macen öppnar Codex-länkar",
     "copy": "Kopiera prompt",
@@ -880,8 +832,7 @@
       "title": "Inspelningar",
       "size": "Inspelningar använder {{size}}.",
       "measuring": "Mäter…",
-      "openLatest": "Öppna senaste",
-      "showInFinder": "Visa i Finder"
+      "openLatest": "Öppna senaste"
     },
     "permissions": {
       "granted": "Tillåten",
@@ -937,7 +888,6 @@
       "keyframes_other": "{{count}} nyckelbildrutor",
       "timeline": "Tidslinje",
       "showInFinder": "Visa i Finder",
-      "copy": "Kopiera",
       "copied": "Kopierad",
       "copyFailed": "Det gick inte att kopiera inspelningen",
       "exportVideo": "Exportera video",
@@ -970,16 +920,13 @@
       "failed": "Servern startade inte: {{error}}",
       "options": {
         "off": "Av",
-        "local": "Den här Macen",
-        "tailnet": "Tailnet"
+        "local": "Den här Macen"
       }
     },
     "agents": {
       "title": "Lägg till i en agent",
       "local": "Kopierar konfigurationen med token, så håll den privat. För en dator du ansluter till via SSH lägger du också till SSH-raden i dess värdpost i ~/.ssh/config på den här Macen.",
       "tailnet": "Kopierar konfigurationen med token, så håll den privat. Den fungerar på den här Macen och på alla datorer i ditt tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH-rad"
     },
     "token": {

@@ -2,10 +2,13 @@
 //! needs no Screen Recording permission for the app's own windows.
 
 use std::cell::Cell;
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AsyncApp};
+
+use crate::ui::platform::{ns_view, ns_window};
 
 thread_local! {
     static CAPTURE_OVERLAY: Cell<bool> = const { Cell::new(false) };
@@ -72,8 +75,7 @@ pub fn start(cx: &mut App) {
             let (rest, key) = page.split_once('!').unwrap_or((page.as_str(), ""));
             let (target, tabs) = rest.split_once('#').unwrap_or((rest, ""));
             let _ = cx.update(|cx| navigate(target, cx));
-            // A locked or covered screen stops GPUI's display link, so draw
-            // by hand, twice, to pick up images that finish loading.
+            // A locked or covered screen stops GPUI's display link, so draw by hand.
             for _ in 0..3 {
                 wait(cx, 400).await;
                 force_draw(cx);
@@ -238,8 +240,6 @@ fn target_window_before_its_popups(cx: &mut App) -> Vec<AnyWindowHandle> {
 }
 
 fn force_draw(cx: &mut AsyncApp) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
     let views: Vec<usize> = cx
         .update(|cx| {
             target_window_before_its_popups(cx)
@@ -247,11 +247,7 @@ fn force_draw(cx: &mut AsyncApp) {
                 .filter_map(|handle| {
                     handle
                         .update(cx, |_, window, _| {
-                            let raw = HasWindowHandle::window_handle(window).ok()?;
-                            match raw.as_raw() {
-                                RawWindowHandle::AppKit(raw) => Some(raw.ns_view.as_ptr() as usize),
-                                _ => None,
-                            }
+                            ns_view(window).map(|view| std::ptr::from_ref(view) as usize)
                         })
                         .ok()
                         .flatten()
@@ -283,90 +279,25 @@ fn capture(path: &std::path::Path, cx: &mut App) -> bool {
 }
 
 fn capture_window(path: &std::path::Path, cx: &mut App) -> bool {
-    use std::ffi::{CString, c_void};
-
-    use objc2_app_kit::NSView;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CGRect {
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-    }
-
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGImageRelease(image: *mut c_void);
-        fn CGWindowListCreate(list: u32, window: u32) -> *const c_void;
-        fn CGWindowListCreateImageFromArray(
-            bounds: CGRect,
-            windows: *const c_void,
-            image: u32,
-        ) -> *mut c_void;
-    }
-    #[link(name = "ImageIO", kind = "framework")]
-    unsafe extern "C" {
-        fn CGImageDestinationCreateWithURL(
-            url: *const c_void,
-            kind: *const c_void,
-            count: usize,
-            options: *const c_void,
-        ) -> *mut c_void;
-        fn CGImageDestinationAddImage(dest: *mut c_void, image: *mut c_void, props: *const c_void);
-        fn CGImageDestinationFinalize(dest: *mut c_void) -> bool;
-    }
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        fn CFURLCreateFromFileSystemRepresentation(
-            alloc: *const c_void,
-            path: *const u8,
-            len: isize,
-            is_dir: bool,
-        ) -> *const c_void;
-        fn CFStringCreateWithCString(
-            alloc: *const c_void,
-            s: *const i8,
-            encoding: u32,
-        ) -> *const c_void;
-        fn CFRelease(value: *const c_void);
-        fn CFArrayGetCount(array: *const c_void) -> isize;
-        fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
-        fn CFArrayCreate(
-            alloc: *const c_void,
-            values: *const *const c_void,
-            count: isize,
-            callbacks: *const c_void,
-        ) -> *const c_void;
-    }
-
-    const ON_SCREEN_BELOW_WINDOW: u32 = 1 << 2;
-    const BOUNDS_IGNORE_FRAMING: u32 = 1 << 0;
-    const UTF8: u32 = 0x0800_0100;
+    use objc2_core_foundation::{CFArray, CFRetained, CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{
+        CGRectNull, CGWindowImageOption, CGWindowListCreate, CGWindowListOption,
+    };
 
     let Some(handle) = target_window(cx) else {
         return false;
     };
     let found = handle
         .update(cx, |_, window, _| {
-            let raw = HasWindowHandle::window_handle(window).ok()?;
-            let RawWindowHandle::AppKit(raw) = raw.as_raw() else {
-                return None;
-            };
-            // SAFETY: GPUI's live content view.
-            let view: &NSView = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
-            let ns_window = view.window()?;
+            let ns_window = ns_window(window)?;
             let screen_height = ns_window.screen()?.frame().size.height;
             let frame = ns_window.frame();
             // CoreGraphics counts y down from the top of the main screen.
-            let rect = CGRect {
-                x: frame.origin.x,
-                y: screen_height - frame.origin.y - frame.size.height,
-                w: frame.size.width,
-                h: frame.size.height,
-            };
+            let top = screen_height - frame.origin.y - frame.size.height;
+            let rect = CGRect::new(
+                CGPoint::new(frame.origin.x, top),
+                CGSize::new(frame.size.width, frame.size.height),
+            );
             let children: Vec<u32> = ns_window
                 .childWindows()
                 .map(|children| {
@@ -389,65 +320,36 @@ fn capture_window(path: &std::path::Path, cx: &mut App) -> bool {
     // `BESPOKE_DEV_DESKTOP=1` keeps what is on screen below the window, so
     // glass shows what it refracts. It needs the Screen Recording permission.
     let desktop = std::env::var_os("BESPOKE_DEV_DESKTOP").is_some();
-    let null_rect = CGRect {
-        x: f64::INFINITY,
-        y: f64::INFINITY,
-        w: 0.,
-        h: 0.,
-    };
-    let path_bytes = path.to_string_lossy().into_owned();
-    let kind = CString::new("public.png").unwrap();
-    // SAFETY: plain CoreGraphics/ImageIO calls; every created object is
-    // released before returning.
-    unsafe {
-        let below = if desktop {
-            CGWindowListCreate(ON_SCREEN_BELOW_WINDOW, number)
-        } else {
-            std::ptr::null()
-        };
-        let mut ids: Vec<*const c_void> = overlays
-            .iter()
-            .chain(&children)
-            .chain(std::iter::once(&number))
-            .map(|&id| id as usize as *const c_void)
-            .collect();
-        if !below.is_null() {
-            for index in 0..CFArrayGetCount(below) {
-                ids.push(CFArrayGetValueAtIndex(below, index));
-            }
-            CFRelease(below);
-        }
-        let windows = CFArrayCreate(
-            std::ptr::null(),
-            ids.as_ptr(),
-            ids.len() as isize,
-            std::ptr::null(),
-        );
-        let bounds = if desktop { frame } else { null_rect };
-        let image = CGWindowListCreateImageFromArray(bounds, windows, BOUNDS_IGNORE_FRAMING);
-        CFRelease(windows);
-        if image.is_null() {
-            return false;
-        }
-        let url = CFURLCreateFromFileSystemRepresentation(
-            std::ptr::null(),
-            path_bytes.as_ptr(),
-            path_bytes.len() as isize,
-            false,
-        );
-        let uti = CFStringCreateWithCString(std::ptr::null(), kind.as_ptr(), UTF8);
-        let dest = CGImageDestinationCreateWithURL(url, uti, 1, std::ptr::null());
-        let ok = if dest.is_null() {
-            false
-        } else {
-            CGImageDestinationAddImage(dest, image, std::ptr::null());
-            let ok = CGImageDestinationFinalize(dest);
-            CFRelease(dest);
-            ok
-        };
-        CFRelease(uti);
-        CFRelease(url);
-        CGImageRelease(image);
-        ok
+    let mut ids: Vec<*const c_void> = overlays
+        .iter()
+        .chain(&children)
+        .chain(std::iter::once(&number))
+        .map(|&id| id as usize as *const c_void)
+        .collect();
+    if desktop
+        && let Some(below) =
+            CGWindowListCreate(CGWindowListOption::OptionOnScreenBelowWindow, number)
+    {
+        // SAFETY: the array holds window numbers, and every index is in range.
+        ids.extend((0..below.count()).map(|index| unsafe { below.value_at_index(index) }));
     }
+    // SAFETY: the values are window numbers, not objects, so the array gets no callbacks.
+    let windows: Option<CFRetained<CFArray>> =
+        unsafe { CFArray::new(None, ids.as_mut_ptr(), ids.len() as isize, std::ptr::null()) };
+    let Some(windows) = windows else {
+        return false;
+    };
+    // ScreenCaptureKit needs the Screen Recording permission even for the app's own windows.
+    #[allow(deprecated)]
+    // SAFETY: `windows` holds window numbers, as the call expects.
+    let image = unsafe {
+        objc2_core_graphics::CGWindowListCreateImageFromArray(
+            if desktop { frame } else { CGRectNull },
+            &windows,
+            CGWindowImageOption::BoundsIgnoreFraming,
+        )
+    };
+    image
+        .and_then(|image| crate::apps::png(&image))
+        .is_some_and(|png| std::fs::write(path, png).is_ok())
 }

@@ -22,11 +22,8 @@
     "dictate": "Dikte",
     "dictionary": "Kamus",
     "annotate": "Anotasi",
-    "mcp": "MCP",
     "update": {
-      "available": "Pembaruan tersedia",
-      "version": "Versi {{version}}",
-      "button": "Perbarui"
+      "available": "Pembaruan tersedia"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Cepat dan cukup akurat."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Akurasi baik, kecepatan sedang"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Seimbang antara akurasi dan kecepatan."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Akurasi baik, tetapi lambat."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Hanya bahasa Inggris. Model terbaik untuk penutur bahasa Inggris."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Cepat dan akurat"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Sangat cepat, hanya bahasa Inggris. Mengenali aksen dengan baik."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Sangat cepat, hanya bahasa Inggris"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Cepat, hanya bahasa Inggris. Keseimbangan yang baik antara kecepatan dan akurasi."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Hanya bahasa Inggris. Kualitas tinggi."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Dioptimalkan untuk Mandarin Taiwan. Mendukung alih kode."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Sangat cepat. Bahasa Mandarin, Inggris, Jepang, Korea, dan Kanton."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Pengenalan ucapan bahasa Rusia. Cepat dan akurat."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Sangat cepat. Bahasa Inggris, Jerman, Spanyol, dan Prancis. Mendukung penerjemahan."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Akurat dan multibahasa. Mendukung 25 bahasa Eropa serta penerjemahan."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Model multibahasa yang besar dan lebih lambat, tetapi sangat akurat."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Bawaan macOS. Berjalan di Mac ini dengan model ucapan Apple."
       }
     },
@@ -152,7 +132,6 @@
       "streaming": "Menampilkan transkripsi langsung saat Anda berbicara"
     },
     "errors": {
-      "rescan": "Gagal memindai ulang model",
       "delete": "Gagal menghapus model"
     },
     "builtIn": "Bawaan macOS"
@@ -190,10 +169,9 @@
         },
         "errors": {
           "remove": "Gagal menghapus pintasan: {{error}}",
-          "restore": "Gagal memulihkan pintasan asli",
           "set": "Gagal mengatur pintasan: {{error}}",
-          "reset": "Gagal mengembalikan pintasan ke nilai awal",
-          "updateBinding": "Gagal memperbarui pintasan"
+          "restore": "Gagal memulihkan pintasan asli",
+          "reset": "Gagal mengembalikan pintasan ke nilai awal"
         },
         "pressKeysOrMouse": "Tekan tombol keyboard atau mouse..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Perangkat Keluaran",
         "description": "Pilih perangkat keluaran audio yang Anda inginkan untuk suara umpan balik.",
-        "placeholder": "Pilih perangkat keluaran...",
-        "loading": "Memuat..."
+        "placeholder": "Pilih perangkat keluaran..."
       },
       "volume": {
         "title": "Volume",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Akselerasi transcribe.cpp",
           "description": "Akselerasi perangkat keras untuk model transcribe.cpp (keluarga Whisper). Otomatis menggunakan GPU melalui Metal jika tersedia."
-        },
-        "ort": {
-          "title": "Akselerasi ONNX",
-          "description": "Akselerasi perangkat keras untuk model ONNX (Parakeet, Canary, Moonshine, dll.). Model mungkin gagal mentranskripsikan."
         },
         "gpuDevice": {
           "auto": "Otomatis"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Backend Deteksi Aktivitas Suara",
-        "description": "Pilih detektor yang digunakan untuk menyaring keheningan. Earshot bersifat eksperimental; kembali ke Silero jika ucapan terpotong atau kebisingan tetap terekam.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Pilih detektor yang digunakan untuk menyaring keheningan. Earshot bersifat eksperimental; kembali ke Silero jika ucapan terpotong atau kebisingan tetap terekam."
       },
       "fillerWordRemoval": {
         "title": "Hapus Kata Pengisi",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "URL Dasar",
-          "description": "URL dasar API untuk penyedia yang dipilih. Hanya penyedia kustom yang dapat diedit.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "URL dasar dikelola oleh penyedia yang dipilih."
+          "description": "URL dasar API untuk penyedia yang dipilih. Hanya penyedia kustom yang dapat diedit."
         },
         "apiKey": {
           "title": "Kunci API",
@@ -463,7 +430,6 @@
           "title": "Prompt Terpilih",
           "description": "Pilih templat untuk menyempurnakan transkripsi atau buat yang baru. Gunakan ${output} dalam teks prompt untuk merujuk ke hasil transkripsi."
         },
-        "noPrompts": "Tidak ada prompt yang tersedia",
         "selectPrompt": "Pilih prompt",
         "createNew": "Buat Prompt Baru",
         "promptLabel": "Label Prompt",
@@ -475,8 +441,7 @@
         "deletePrompt": "Hapus Prompt",
         "createPrompt": "Buat Prompt",
         "cancel": "Batal",
-        "selectToEdit": "Pilih prompt di atas untuk melihat dan mengedit detailnya.",
-        "createFirst": "Klik 'Buat Prompt Baru' di atas untuk membuat prompt pascaproses pertama Anda."
+        "selectToEdit": "Pilih prompt di atas untuk melihat dan mengedit detailnya."
       }
     },
     "stats": {
@@ -491,16 +456,12 @@
       "wordsPerMinute": "Kata per menit",
       "totalWords": "Kata yang didiktekan",
       "transcriptions": "Dikte",
-      "streak_one": "{{count}} hari berturut-turut",
       "streak_other": "{{count}} hari berturut-turut",
-      "longestStreak_one": "Rekor: {{count}} hari berturut-turut",
       "longestStreak_other": "Rekor: {{count}} hari berturut-turut",
       "dayPopover": {
         "words": "Total kata",
         "appsUsed": "Aplikasi digunakan",
-        "topApp": "Aplikasi teratas",
-        "captures": "Tangkapan",
-        "timeRecorded": "Durasi rekaman"
+        "topApp": "Aplikasi teratas"
       },
       "less": "Lebih sedikit",
       "more": "Lebih banyak",
@@ -561,8 +522,7 @@
       "transcript": "Transkrip",
       "wordCount": "Kata",
       "duration": "Durasi",
-      "postProcessed": "Pascaproses",
-      "copy": "Salin"
+      "postProcessed": "Pascaproses"
     },
     "debug": {
       "logDirectory": {
@@ -630,8 +590,7 @@
         "preserveLimit": "Simpan {{count}} terbaru",
         "days3": "Setelah 3 hari",
         "weeks2": "Setelah 2 minggu",
-        "months3": "Setelah 3 bulan",
-        "placeholder": "Pilih masa penyimpanan..."
+        "months3": "Setelah 3 bulan"
       },
       "alwaysOnMicrophone": {
         "label": "Mikrofon Selalu Aktif",
@@ -784,11 +743,6 @@
   },
   "errors": {
     "loadDirectory": "Kesalahan saat memuat direktori: {{error}}",
-    "micPermissionDeniedTitle": "Akses Mikrofon Ditolak",
-    "micPermissionDenied": {
-      "generic": "Akses mikrofon ditolak oleh sistem operasi. Berikan izin mikrofon di pengaturan sistem Anda.",
-      "macos": "Berikan akses mikrofon di System Settings → Privacy & Security → Microphone."
-    },
     "noInputDeviceTitle": "Mikrofon Tidak Ditemukan",
     "noInputDevice": "Tidak ada perangkat masukan audio yang terdeteksi. Hubungkan mikrofon atau headset lalu coba lagi.",
     "recordingFailed": "Gagal memulai perekaman: {{error}}",
@@ -796,8 +750,7 @@
     "modelLoadFailedUnknown": "model tidak dikenal",
     "pasteFailedTitle": "Gagal Menempelkan Teks",
     "pasteFailed": "Teks tidak dapat ditempelkan ke aplikasi aktif.",
-    "transcriptionFailedTitle": "Transkripsi Gagal",
-    "unknown": "Kesalahan tidak diketahui"
+    "transcriptionFailedTitle": "Transkripsi Gagal"
   },
   "appLanguage": {
     "title": "Bahasa",
@@ -817,9 +770,7 @@
     "processing": "Memproses"
   },
   "secureInput": {
-    "blockedWithCulprit_one": "{{name}} mungkin memblokir 1 pintasan",
     "blockedWithCulprit_other": "{{name}} mungkin memblokir {{count}} pintasan",
-    "blockedNoCulprit_one": "macOS untuk sementara memblokir 1 pintasan",
     "blockedNoCulprit_other": "macOS untuk sementara memblokir {{count}} pintasan",
     "recorderBlockedWithCulprit": "{{name}} mungkin memblokir perubahan pintasan",
     "recorderBlockedNoCulprit": "macOS untuk sementara memblokir perubahan pintasan",
@@ -837,13 +788,10 @@
     "sendDescription": "Bespoke menulis log dan pengaturannya ke sebuah folder, lalu membuka agen dengan prompt yang sudah siap. Anda menekan kirim, lalu agen menanyakan apa yang salah. Agen akan bertanya dulu sebelum mengubah atau memposting apa pun.",
     "start": "Mulai Diagnosis",
     "cancel": "Batal",
-    "claude": "Claude",
     "claudeDescription": "Claude Code di aplikasi Claude",
     "claudeMissing": "Instal aplikasi Claude untuk menggunakan ini",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code di jendela terminal",
     "claudeCodeMissing": "Kirim satu prompt ke claude di terminal untuk mengaktifkan tautannya",
-    "codex": "Codex",
     "codexDescription": "ChatGPT di aplikasi Codex",
     "codexMissing": "Tidak ada aplikasi di Mac ini yang membuka tautan Codex",
     "copy": "Salin Prompt",
@@ -879,8 +827,7 @@
       "title": "Tangkapan",
       "size": "Tangkapan menggunakan {{size}}.",
       "measuring": "Mengukur…",
-      "openLatest": "Buka Terbaru",
-      "showInFinder": "Tampilkan di Finder"
+      "openLatest": "Buka Terbaru"
     },
     "permissions": {
       "granted": "Diizinkan",
@@ -934,7 +881,6 @@
       "keyframes_other": "{{count}} keyframe",
       "timeline": "Linimasa",
       "showInFinder": "Tampilkan di Finder",
-      "copy": "Salin",
       "copied": "Disalin",
       "copyFailed": "Tidak dapat menyalin tangkapan",
       "exportVideo": "Ekspor Video",
@@ -967,16 +913,13 @@
       "failed": "Server tidak dapat dimulai: {{error}}",
       "options": {
         "off": "Mati",
-        "local": "Mac Ini",
-        "tailnet": "Tailnet"
+        "local": "Mac Ini"
       }
     },
     "agents": {
       "title": "Tambahkan ke Agen",
       "local": "Menyalin pengaturan beserta tokennya, jadi jaga kerahasiaannya. Untuk mesin yang Anda akses melalui SSH, tambahkan juga baris SSH ke entri host-nya di ~/.ssh/config pada Mac ini.",
       "tailnet": "Menyalin pengaturan beserta tokennya, jadi jaga kerahasiaannya. Pengaturan ini berfungsi di Mac ini dan semua mesin di tailnet Anda.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Baris SSH"
     },
     "token": {

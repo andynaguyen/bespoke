@@ -12,8 +12,8 @@ use crate::managers::transcription::TranscriptionManager;
 use crate::settings::{self, get_settings};
 use crate::single_instance;
 use crate::{
-    FILE_LOG_LEVEL, LOG_STREAMING, TranscriptionCoordinator, autostart, managers, overlay,
-    secure_input, shortcut, signal_handle, tray, ui, updater, utils, voice_submit,
+    FILE_LOG_LEVEL, LOG_STREAMING, TranscriptionCoordinator, autostart, overlay, secure_input,
+    shortcut, signal_handle, tray, ui, updater, utils, voice_submit,
 };
 
 pub fn run(
@@ -41,9 +41,6 @@ pub fn run(
     ui::init_stores(cx);
     updater::start();
 
-    // Secure Input monitor (macOS): detects stuck secure input that silently
-    // blocks keyed shortcuts, warns the user, and activates the Carbon
-    // fallback. See secure_input.rs and issue #1578.
     secure_input::init(&app);
 
     overlay::update_overlay_enabled_cache(settings.overlay_style != settings::OverlayStyle::None);
@@ -85,9 +82,9 @@ pub fn starts_hidden(app: &AppHandle) -> bool {
 }
 
 /// Fired when the running bundle is launched again from Spotlight/Finder or
-/// the Dock icon is clicked. If the settings window is hidden, the user is
-/// likely looking for a tray icon that vanished (#1948): recreate it. When
-/// the window is already visible this is just a focus request.
+/// the Dock icon is clicked. If the main window is hidden, the user is
+/// likely looking for a tray icon that vanished (cjpais/Handy#1948): recreate
+/// it.
 pub fn on_reopen(cx: &mut App) {
     if !ui::is_main_window_visible(cx) {
         tray::recreate_tray_icon(AppHandle::global());
@@ -124,8 +121,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     ));
     let history_manager =
         Arc::new(HistoryManager::new(app_handle).expect("Failed to initialize history manager"));
-
-    managers::transcription::apply_accelerator_settings(app_handle);
 
     app_handle.manage(recording_manager);
     app_handle.manage(model_manager);

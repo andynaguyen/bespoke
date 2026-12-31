@@ -31,7 +31,7 @@ pub enum PageLayout {
 }
 
 pub trait Page: Render + Sized {
-    fn toolbar(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> Toolbar {
+    fn toolbar(&mut self, _cx: &mut Context<Self>) -> Toolbar {
         Toolbar::new()
     }
 
@@ -39,13 +39,13 @@ pub trait Page: Render + Sized {
         PageLayout::Padded
     }
 
-    fn inspector(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn inspector(&mut self, _cx: &mut Context<Self>) -> Option<AnyElement> {
         None
     }
 }
 
-type ToolbarFn = Box<dyn Fn(&mut Window, &mut App) -> Toolbar>;
-type InspectorFn = Box<dyn Fn(&mut Window, &mut App) -> Option<AnyElement>>;
+type ToolbarFn = Box<dyn Fn(&mut App) -> Toolbar>;
+type InspectorFn = Box<dyn Fn(&mut App) -> Option<AnyElement>>;
 type LayoutFn = Box<dyn Fn(&App) -> PageLayout>;
 
 pub struct PageHandle {
@@ -62,26 +62,24 @@ impl PageHandle {
         let inspector_entity = entity.clone();
         Self {
             view: entity.into(),
-            toolbar: Box::new(move |window, cx| {
-                toolbar_entity.update(cx, |page, cx| page.toolbar(window, cx))
-            }),
+            toolbar: Box::new(move |cx| toolbar_entity.update(cx, |page, cx| page.toolbar(cx))),
             layout: Box::new(move |cx| layout_entity.read(cx).layout(cx)),
-            inspector: Box::new(move |window, cx| {
-                inspector_entity.update(cx, |page, cx| page.inspector(window, cx))
+            inspector: Box::new(move |cx| {
+                inspector_entity.update(cx, |page, cx| page.inspector(cx))
             }),
         }
     }
 
-    pub fn toolbar(&self, window: &mut Window, cx: &mut App) -> Toolbar {
-        (self.toolbar)(window, cx)
+    pub fn toolbar(&self, cx: &mut App) -> Toolbar {
+        (self.toolbar)(cx)
     }
 
     pub fn layout(&self, cx: &App) -> PageLayout {
         (self.layout)(cx)
     }
 
-    pub fn inspector(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        (self.inspector)(window, cx)
+    pub fn inspector(&self, cx: &mut App) -> Option<AnyElement> {
+        (self.inspector)(cx)
     }
 }
 
@@ -93,7 +91,7 @@ pub fn build(section: Section, window: &mut Window, cx: &mut App) -> PageHandle 
         }
         Section::Stats => PageHandle::new(cx.new(stats::StatsPage::new)),
         Section::Models => PageHandle::new(cx.new(|cx| models::ModelsPage::new(window, cx))),
-        Section::Annotate => PageHandle::new(cx.new(annotate::AnnotatePage::new)),
+        Section::Annotate => PageHandle::new(cx.new(captures::Captures::new)),
         Section::Mcp => PageHandle::new(cx.new(mcp::McpPage::new)),
         Section::Debug => PageHandle::new(cx.new(debug::DebugPage::new)),
     }

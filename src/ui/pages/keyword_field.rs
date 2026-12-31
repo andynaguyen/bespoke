@@ -1,18 +1,18 @@
 use gpui::{Context, Entity, Subscription, Window, prelude::*, rems};
 use gpui_component::input::{InputEvent, InputState};
 
-use crate::app_handle::AppHandle;
 use crate::i18n::t;
 use crate::settings::AppSettings;
 use crate::ui::components::{SettingContainer, TextField};
 use crate::ui::stores::SettingsStore;
+
+use super::rows::save;
 
 pub struct KeywordSetting {
     pub key: &'static str,
     pub i18n_prefix: &'static str,
     pub read: fn(&AppSettings) -> &str,
     pub apply: fn(&mut AppSettings, String),
-    pub command: fn(AppHandle, String) -> Result<(), String>,
 }
 
 pub struct KeywordField {
@@ -78,16 +78,7 @@ impl KeywordField {
         }
         if normalized != self.saved {
             let apply = self.setting.apply;
-            let command = self.setting.command;
-            let value = normalized.clone();
-            SettingsStore::global(cx).update(cx, |store, cx| {
-                store.update(
-                    self.setting.key,
-                    move |s| apply(s, normalized),
-                    move |app| command(app, value),
-                    cx,
-                )
-            });
+            save(cx, self.setting.key, move |s| apply(s, normalized));
         }
         cx.notify();
     }

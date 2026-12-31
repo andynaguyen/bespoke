@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 
 use crate::annotate::model::{TranscriptData, TranscriptSegment, WordTiming};
 
@@ -40,7 +40,7 @@ pub fn transcribe(
             ..Default::default()
         };
     };
-    let transcript = run_with(wav, early).unwrap_or_else(|error| {
+    let transcript = with_selected_model(AppHandle::global(), wav, early).unwrap_or_else(|error| {
         crate::annotate::capture::annotate_log(format!("Transcription failed: {error:#}"));
         TranscriptData {
             source: "offline".into(),
@@ -60,27 +60,12 @@ pub fn transcribe(
     transcript
 }
 
-/// Transcribes a capture's `audio.wav` with the model picked on the Models page, or with Apple
-/// Speech without a running Bespoke, as in tests.
 pub fn run(wav: &Path) -> Result<TranscriptData> {
-    run_with(wav, None)
-}
-
-fn run_with(wav: &Path, early: Option<EarlyTranscript>) -> Result<TranscriptData> {
-    match AppHandle::try_global() {
-        Some(app) => with_selected_model(app, wav, early),
-        None => crate::annotate::helper::transcribe(wav, &[]),
-    }
+    with_selected_model(AppHandle::global(), wav, None)
 }
 
 pub fn sentence(samples: &[f32]) -> Result<TranscriptData> {
-    ensure!(
-        ms(samples.len()) <= MAX_CHUNK_SECS as u64 * 1_000,
-        "A sentence can be {MAX_CHUNK_SECS} seconds at most"
-    );
-    let Some(app) = AppHandle::try_global() else {
-        return crate::apple_speech::transcribe(samples, &[]);
-    };
+    let app = AppHandle::global();
     let settings = get_settings(app);
     if let Some(model) = local_model(app, &settings) {
         match app
@@ -143,7 +128,7 @@ fn with_selected_model(
 }
 
 fn apple_speech(wav: &Path, settings: &AppSettings) -> Result<TranscriptData> {
-    crate::apple_speech::transcribe_file(wav, &settings.custom_words)
+    crate::annotate::helper::transcribe(wav, &settings.custom_words)
         .map(|transcript| with_dictionary(transcript, settings))
 }
 

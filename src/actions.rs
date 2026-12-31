@@ -3,10 +3,7 @@ use crate::app_handle::AppHandle;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use crate::apple_intelligence;
 use crate::audio_feedback::{SoundType, play_feedback_sound, play_feedback_sound_blocking};
-use crate::audio_toolkit::{
-    Fix, VadPolicy, expand_snippets_with_fixes, is_microphone_access_denied,
-    is_no_input_device_error,
-};
+use crate::audio_toolkit::{Fix, VadPolicy, expand_snippets_with_fixes, is_no_input_device_error};
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::history::HistoryManager;
 use crate::managers::model::ModelManager;
@@ -18,9 +15,7 @@ use crate::settings::{
 use crate::shortcut;
 use crate::tray::{TrayIconState, set_tray_state};
 use crate::ui::overlay::OverlayState;
-use crate::utils::{
-    self, show_processing_overlay, show_recording_overlay, show_transcribing_overlay,
-};
+use crate::utils::{self, show_overlay_state};
 use crate::voice_submit::VoiceSubmit;
 use crate::writing_style::{apply_style, style_for_app};
 use ferrous_opencc::{OpenCC, config::BuiltinConfig};
@@ -38,7 +33,7 @@ const POST_PROCESS_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Clone, serde::Serialize)]
 struct RecordingErrorEvent {
     error_type: String,
-    detail: Option<String>,
+    detail: String,
 }
 
 struct EndDictationOnDrop(Arc<TranscriptionManager>);
@@ -495,7 +490,8 @@ impl ShortcutAction for TranscribeAction {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
 
-        *self.start_app.lock().unwrap() = utils::frontmost_app_bundle_id();
+        *self.start_app.lock().unwrap() =
+            crate::managers::history::PasteTarget::frontmost().bundle_id;
         self.goes_to_try_it
             .store(crate::try_it::dictionary_active(), Ordering::Relaxed);
 
@@ -543,8 +539,12 @@ impl ShortcutAction for TranscribeAction {
 
         let overlay_started = Instant::now();
         match settings.overlay_style {
-            OverlayStyle::Live if model_supports_streaming => utils::show_streaming_overlay(app),
-            OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
+            OverlayStyle::Live if model_supports_streaming => {
+                show_overlay_state(app, OverlayState::Streaming)
+            }
+            OverlayStyle::Live | OverlayStyle::Minimal => {
+                show_overlay_state(app, OverlayState::Recording)
+            }
             OverlayStyle::None => {}
         }
         debug!(
@@ -620,9 +620,7 @@ impl ShortcutAction for TranscribeAction {
             utils::hide_recording_overlay(app);
             set_tray_state(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
-                let error_type = if is_microphone_access_denied(&err) {
-                    "microphone_permission_denied"
-                } else if is_no_input_device_error(&err) {
+                let error_type = if is_no_input_device_error(&err) {
                     "no_input_device"
                 } else {
                     "unknown"
@@ -631,7 +629,7 @@ impl ShortcutAction for TranscribeAction {
                     "recording-error",
                     RecordingErrorEvent {
                         error_type: error_type.to_string(),
-                        detail: Some(err),
+                        detail: err,
                     },
                 );
             }
@@ -676,7 +674,7 @@ impl ShortcutAction for TranscribeAction {
         if use_streaming_overlay {
             tm.emit_stream_working(StreamWorkKind::Transcribing);
         } else {
-            show_transcribing_overlay(app);
+            show_overlay_state(app, OverlayState::Transcribing);
         }
 
         rm.restore_system_output();
@@ -719,7 +717,7 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     let sample_count = samples.len();
                     let file_name = format!("bespoke-{}.wav", chrono::Utc::now().timestamp());
-                    let wav_path = hm.recordings_dir().join(&file_name);
+                    let wav_path = hm.get_audio_file_path(&file_name);
                     let wav_path_for_verify = wav_path.clone();
                     let wav_handle = (!to_try_it).then(|| {
                         let samples_for_wav = samples.clone();
@@ -797,7 +795,7 @@ impl ShortcutAction for TranscribeAction {
                                 if use_streaming_overlay {
                                     tm.emit_stream_working(StreamWorkKind::Polishing);
                                 } else {
-                                    show_processing_overlay(&ah);
+                                    show_overlay_state(&ah, OverlayState::Processing);
                                 }
                             }
                             let Some(processed) = complete_unless_cancelled(

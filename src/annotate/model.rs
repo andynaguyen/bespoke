@@ -32,8 +32,6 @@ pub struct CaptureBundle {
     pub duration_ms: u64,
     pub target: TargetInfo,
     pub transcript: TranscriptData,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
     pub strokes: Vec<Stroke>,
     pub marks: Vec<Mark>,
     pub events: Vec<InteractionEvent>,
@@ -116,6 +114,12 @@ pub struct TargetFrame {
     pub scale: f64,
 }
 
+impl TargetFrame {
+    pub fn rect(&self) -> [f64; 4] {
+        [self.x, self.y, self.width, self.height]
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptData {
@@ -163,8 +167,6 @@ pub struct Stroke {
     pub t1: u64,
     pub fw: u32,
     pub fh: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -227,8 +229,6 @@ pub struct Mark {
     pub to: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on: Option<String>,
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
@@ -243,10 +243,6 @@ pub enum InteractionEvent {
         y: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         button: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: Option<String>,
     },
     Drag {
         t: u64,
@@ -255,12 +251,6 @@ pub enum InteractionEvent {
         y0: f32,
         x1: f32,
         y1: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        button: Option<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        path: Vec<[f32; 2]>,
     },
     Scroll {
         t: u64,
@@ -268,25 +258,15 @@ pub enum InteractionEvent {
         y: f32,
         dx: f32,
         dy: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
     },
     Point {
         t: u64,
         x: f32,
         y: f32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
     },
     Key {
         t: u64,
         shortcut: String,
-    },
-    AppChange {
-        t: u64,
-        app: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        window_title: Option<String>,
     },
 }
 
@@ -297,8 +277,7 @@ impl InteractionEvent {
             | Self::Drag { t, .. }
             | Self::Scroll { t, .. }
             | Self::Point { t, .. }
-            | Self::Key { t, .. }
-            | Self::AppChange { t, .. } => *t,
+            | Self::Key { t, .. } => *t,
         }
     }
 }
@@ -348,6 +327,56 @@ impl RgbaFrame {
             height,
             rgba,
             badge_top_right: false,
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod fixtures {
+    use super::*;
+
+    pub fn click(t: u64, x: f32, y: f32) -> InteractionEvent {
+        InteractionEvent::Click {
+            t,
+            x,
+            y,
+            button: None,
+        }
+    }
+
+    pub fn bundle() -> CaptureBundle {
+        CaptureBundle {
+            version: 1,
+            id: "bespoke-1".into(),
+            created_at_ms: 1,
+            duration_ms: 3_000,
+            target: TargetInfo {
+                mode: CaptureMode::Display,
+                app: None,
+                bundle_id: None,
+                window_title: None,
+                window_id: None,
+                display_id: 1,
+                frame: TargetFrame {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 640.0,
+                    height: 400.0,
+                    scale: 1.0,
+                },
+            },
+            transcript: TranscriptData::default(),
+            strokes: Vec::new(),
+            marks: Vec::new(),
+            events: Vec::new(),
+            keyframes: Vec::new(),
+            contact_sheet: "contact-sheet.png".into(),
+            video: None,
+            video_offset_ms: 0,
+            audio: None,
+            windows: Vec::new(),
+            cursor: Vec::new(),
+            autocrop: None,
         }
     }
 }

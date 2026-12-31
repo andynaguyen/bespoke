@@ -5,7 +5,7 @@ use gpui::{
 use super::{MainWindow, Section, TITLEBAR_HEIGHT};
 use crate::i18n::{t, t_with};
 use crate::ui::components::{
-    Button, ButtonSize, KeyboardFocus, RowDirection, Tooltip, Typography, icon,
+    Button, ButtonSize, Icon, KeyboardFocus, RowDirection, Tooltip, Typography, icon,
 };
 use crate::ui::glass::{GlassStyle, glass};
 use crate::ui::stores::SettingsStore;
@@ -42,13 +42,15 @@ pub fn logo(width: f32, cx: &App) -> impl IntoElement {
 }
 
 fn nav_item(section: Section, active: bool, cx: &mut Context<MainWindow>) -> impl IntoElement {
+    let p = palette(cx);
+    let color = if active { p.text } else { p.text.a(0.85) };
     nav_row(
         SharedString::from(format!("nav-{:?}", section)),
-        section.icon(),
-        t(section.label_key()),
+        icon(section.icon()).text_color(color),
         active,
         cx,
     )
+    .child(div().min_w_0().truncate().child(t(section.label_key())))
     .on_click(cx.listener(move |this, _, window, cx| this.select_section(section, window, cx)))
 }
 
@@ -106,13 +108,7 @@ fn footer_button(
         .child(icon(icon_name).size(px(18.)).flex_none())
 }
 
-fn nav_row(
-    id: SharedString,
-    icon_name: &'static str,
-    label: SharedString,
-    active: bool,
-    cx: &mut Context<MainWindow>,
-) -> gpui::Stateful<gpui::Div> {
+pub fn nav_row(id: SharedString, icon: Icon, active: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
     let p = palette(cx);
     div()
         .id(id)
@@ -125,6 +121,7 @@ fn nav_row(
         .w_full()
         .rounded(radius::ROW)
         .cursor_pointer()
+        .text_px(15.)
         .when(active, |el| {
             el.bg(p.text.a(if p.is_dark { 0.12 } else { 0.08 }))
                 .text_color(p.text)
@@ -135,13 +132,7 @@ fn nav_row(
                 .hover(|s| s.bg(p.text.a(0.06)).text_color(p.text))
         })
         .keyboard_focus(cx)
-        .child(
-            icon(icon_name)
-                .size(px(18.))
-                .flex_none()
-                .text_color(if active { p.text } else { p.text.a(0.85) }),
-        )
-        .child(div().text_px(15.).min_w_0().truncate().child(label))
+        .child(icon.size(px(18.)).flex_none())
 }
 
 fn update_card(version: &str, cx: &App) -> impl IntoElement {
@@ -178,14 +169,14 @@ fn update_card(version: &str, cx: &App) -> impl IntoElement {
                 .text_color(p.mid_gray)
                 .min_w_0()
                 .truncate()
-                .child(t_with("sidebar.update.version", &[("version", &version)])),
+                .child(t_with("settings.updates.version", &[("version", &version)])),
         )
         .child(
             Button::new("sidebar-update")
                 .size(ButtonSize::Sm)
                 .w_full()
                 .on_click(|_, _, _| crate::updater::check_now())
-                .child(t("sidebar.update.button")),
+                .child(t("settings.updates.update")),
         )
 }
 

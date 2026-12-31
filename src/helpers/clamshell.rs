@@ -1,40 +1,28 @@
 use std::process::Command;
 
-pub fn is_clamshell() -> Result<bool, String> {
-    let output = Command::new("ioreg")
-        .args(["-r", "-k", "AppleClamshellState", "-d", "4"])
+fn stdout_of(command: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new(command)
+        .args(args)
         .output()
-        .map_err(|e| format!("Failed to execute ioreg: {}", e))?;
+        .map_err(|e| format!("Failed to execute {command}: {e}"))?;
 
     if !output.status.success() {
         return Err(format!(
-            "ioreg command failed with status: {}",
+            "{command} command failed with status: {}",
             output.status
         ));
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
 
+pub fn is_clamshell() -> Result<bool, String> {
+    let stdout = stdout_of("ioreg", &["-r", "-k", "AppleClamshellState", "-d", "4"])?;
     Ok(stdout.contains("\"AppleClamshellState\" = Yes"))
 }
 
 pub fn is_laptop() -> Result<bool, String> {
-    let output = Command::new("pmset")
-        .arg("-g")
-        .arg("batt")
-        .output()
-        .map_err(|e| format!("Failed to execute pmset: {}", e))?;
-
-    if !output.status.success() {
-        return Err(format!(
-            "pmset command failed with status: {}",
-            output.status
-        ));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-
-    Ok(stdout.contains("InternalBattery"))
+    Ok(stdout_of("pmset", &["-g", "batt"])?.contains("InternalBattery"))
 }
 
 #[cfg(test)]

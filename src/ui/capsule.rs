@@ -20,6 +20,11 @@ pub const KEYCAP: f32 = 16.;
 pub const DIVIDER_W: f32 = 9.;
 pub const METER_BARS: usize = 5;
 
+pub const SHADOW_PAD_X: f32 = 18.;
+pub const SHADOW_PAD_TOP: f32 = 10.;
+pub const SHADOW_PAD_BOTTOM: f32 = 18.;
+pub const POINTER_POLL: Duration = Duration::from_millis(33);
+
 const METER_BAR_W: f32 = 3.;
 const METER_GAP: f32 = 2.;
 pub const METER_W: f32 = METER_BARS as f32 * METER_BAR_W + (METER_BARS - 1) as f32 * METER_GAP;

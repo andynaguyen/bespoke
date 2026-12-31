@@ -149,7 +149,7 @@ enum Effect {
 
 enum Command {
     Input(InputEvent),
-    Cancel { recording_was_active: bool },
+    Cancel,
     ProcessingFinished,
     VoiceStop { session: u64, revision: u64 },
 }
@@ -425,14 +425,12 @@ impl CoordinatorState {
         self.held.release(&input.source)
     }
 
-    fn on_cancel(&mut self, recording_was_active: bool) {
+    fn on_cancel(&mut self) {
         self.swallow_until_release = None;
         self.held.clear();
         self.pending_release = None;
         self.pending_press = None;
-        if !matches!(self.stage, Stage::Processing)
-            && (recording_was_active || matches!(self.stage, Stage::Recording(_)))
-        {
+        if matches!(self.stage, Stage::Recording(_)) {
             self.stage = Stage::Idle;
             self.hold = None;
         }
@@ -532,9 +530,7 @@ impl TranscriptionCoordinator {
                                 run_effect(&app, &mut state, effect);
                             }
                         }
-                        Command::Cancel {
-                            recording_was_active,
-                        } => state.on_cancel(recording_was_active),
+                        Command::Cancel => state.on_cancel(),
                         Command::ProcessingFinished => {
                             if let Some(effect) = state.on_processing_finished() {
                                 run_effect(&app, &mut state, effect);
@@ -569,69 +565,41 @@ impl TranscriptionCoordinator {
         mode: ShortcutActivation,
         hold_threshold: Duration,
     ) {
-        self.send(binding_id, source, is_pressed, mode, hold_threshold, false);
+        self.post(Command::Input(InputEvent {
+            binding_id: binding_id.to_string(),
+            source: source.to_string(),
+            is_pressed,
+            mode,
+            hold_threshold,
+            external: false,
+        }));
     }
 
     pub fn send_external_input(&self, binding_id: &str) {
-        self.send(
-            binding_id,
-            binding_id,
-            true,
-            ShortcutActivation::Toggle,
-            Duration::ZERO,
-            true,
-        );
+        self.post(Command::Input(InputEvent {
+            binding_id: binding_id.to_string(),
+            source: binding_id.to_string(),
+            is_pressed: true,
+            mode: ShortcutActivation::Toggle,
+            hold_threshold: Duration::ZERO,
+            external: true,
+        }));
     }
 
-    fn send(
-        &self,
-        binding_id: &str,
-        source: &str,
-        is_pressed: bool,
-        mode: ShortcutActivation,
-        hold_threshold: Duration,
-        external: bool,
-    ) {
-        if self
-            .tx
-            .send(Command::Input(InputEvent {
-                binding_id: binding_id.to_string(),
-                source: source.to_string(),
-                is_pressed,
-                mode,
-                hold_threshold,
-                external,
-            }))
-            .is_err()
-        {
-            warn!("Transcription coordinator channel closed");
-        }
-    }
-
-    pub fn notify_cancel(&self, recording_was_active: bool) {
-        if self
-            .tx
-            .send(Command::Cancel {
-                recording_was_active,
-            })
-            .is_err()
-        {
-            warn!("Transcription coordinator channel closed");
-        }
+    pub fn notify_cancel(&self) {
+        self.post(Command::Cancel);
     }
 
     pub fn notify_voice_stop(&self, session: u64, revision: u64) {
-        if self
-            .tx
-            .send(Command::VoiceStop { session, revision })
-            .is_err()
-        {
-            warn!("Transcription coordinator channel closed");
-        }
+        self.post(Command::VoiceStop { session, revision });
     }
 
     pub fn notify_processing_finished(&self) {
-        if self.tx.send(Command::ProcessingFinished).is_err() {
+        self.post(Command::ProcessingFinished);
+    }
+
+    fn post(&self, command: Command) {
+        if self.tx.send(command).is_err() {
             warn!("Transcription coordinator channel closed");
         }
     }
@@ -730,46 +698,17 @@ mod tests {
     const BINDING: &str = "transcribe";
 
     fn ptt_input(is_pressed: bool) -> InputEvent {
-        InputEvent {
-            binding_id: BINDING.to_string(),
-            source: BINDING.to_string(),
-            is_pressed,
-            mode: ShortcutActivation::PushToTalk,
-            hold_threshold: Duration::ZERO,
-            external: false,
-        }
+        input(ShortcutActivation::PushToTalk, is_pressed)
     }
 
     #[test]
     fn toggle_presses_during_processing_net_noop_after_drain() {
         let mut state = CoordinatorState::new();
         let now = Instant::now();
+        drive_into_processing(&mut state, now);
 
-        let effect = state.on_input(ptt_input(true), now);
-        assert!(matches!(effect, Some(Effect::Start { .. })));
-        let effect = state.on_input(ptt_input(false), now + Duration::from_millis(100));
-        assert!(effect.is_none());
-        let effect = state.on_grace_expired();
-        assert!(matches!(effect, Some(Effect::Stop { .. })));
-
-        let toggle = |state: &mut CoordinatorState, at: Instant| {
-            state.on_input(
-                InputEvent {
-                    binding_id: BINDING.to_string(),
-                    source: BINDING.to_string(),
-                    is_pressed: true,
-                    mode: ShortcutActivation::Toggle,
-                    hold_threshold: Duration::ZERO,
-                    external: true,
-                },
-                at,
-            )
-        };
-
-        let effect = toggle(&mut state, now + Duration::from_millis(200));
-        assert!(effect.is_none());
-        let effect = toggle(&mut state, now + Duration::from_millis(300));
-        assert!(effect.is_none());
+        assert!(state.on_input(toggle_input(true), now + ms(200)).is_none());
+        assert!(state.on_input(toggle_input(true), now + ms(300)).is_none());
 
         let effect = state.on_processing_finished();
         assert!(
@@ -794,7 +733,7 @@ mod tests {
         let effect = state.on_input(ptt_input(true), now + Duration::from_millis(200));
         assert!(effect.is_none());
 
-        state.on_cancel(false);
+        state.on_cancel();
         assert_eq!(
             state.stage,
             Stage::Processing,
@@ -817,10 +756,8 @@ mod tests {
         InputEvent {
             binding_id: binding_id.to_string(),
             source: binding_id.to_string(),
-            is_pressed: true,
-            mode: ShortcutActivation::Toggle,
-            hold_threshold: Duration::ZERO,
             external,
+            ..input(ShortcutActivation::Toggle, true)
         }
     }
 
@@ -1095,7 +1032,7 @@ mod tests {
         let t0 = Instant::now();
         state.on_input(input(ShortcutActivation::PushToTalk, true), t0);
         state.on_voice_stop();
-        state.on_cancel(false);
+        state.on_cancel();
         assert_eq!(state.swallow_until_release, None);
     }
 
@@ -1183,7 +1120,7 @@ mod tests {
         assert!(state.on_grace_expired().is_none());
         assert!(state.is_locked());
 
-        state.on_cancel(true);
+        state.on_cancel();
         assert_eq!(state.stage, Stage::Idle);
         assert!(!state.is_locked());
         assert!(matches!(

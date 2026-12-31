@@ -2,13 +2,12 @@
 mod preview;
 mod stage;
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
-    WindowOptions, canvas, div, prelude::*, px, size,
+    WindowHandle, div, point, prelude::*, px, size,
 };
 
 use self::stage::{Stage, open_stage};
@@ -16,27 +15,29 @@ use super::hub::{Ending, Phase, Snapshot};
 use super::permissions::{Decision, Question};
 use super::{HUB, control};
 use crate::annotate::audio::MIC_LEVEL_EVENT;
-use crate::annotate::capsule::{EDGE_GAP, PAD_BOTTOM, PAD_TOP, PAD_X, capsule_origin};
-use crate::annotate::capture::{self, annotate_log};
+use crate::annotate::capsule::capsule_window_origin;
+use crate::annotate::capture::{self, annotate_log, shorten};
 use crate::annotate::laser_overlay::MetalLaserOverlay;
 use crate::annotate::screens::{self, Rect};
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::{t, t_count, t_with};
 use crate::settings::{OverlayPosition, get_settings};
-use crate::ui::capsule::{self, ChipKind, Colors};
-use crate::ui::components::icon;
+use crate::ui::capsule::{
+    self, ChipKind, Colors, POINTER_POLL, SHADOW_PAD_BOTTOM, SHADOW_PAD_TOP, SHADOW_PAD_X,
+};
+use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
+use crate::ui::platform::{open_panel, panel_options};
 
 const BAR_W: f32 = 900.;
-const BAR_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
+const BAR_H: f32 = capsule::HEIGHT + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM;
 const LINE_W: f32 = 340.;
 const LINE_CHARS: usize = 50;
 const WORDS_LINGER: Duration = Duration::from_millis(1_800);
 const USING_LINGER: Duration = Duration::from_secs(2);
 const AGENT_CHARS: usize = 18;
 const APP_CHARS: usize = 28;
-const POLL: Duration = Duration::from_millis(33);
 
 pub fn open(session: u64, cx: &mut App) {
     let bar = cx.new(|cx| Bar::new(HUB.snapshot(), cx));
@@ -107,36 +108,14 @@ fn open_window<V: Render>(
     [width, height]: [f32; 2],
     cx: &mut App,
 ) -> Option<WindowHandle<V>> {
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(width), px(height)),
-        ))),
-        titlebar: None,
-        focus: false,
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
-    };
-    cx.open_window(options, move |window, _| {
-        crate::ui::platform::prepare_overlay_window(window);
-        view
-    })
-    .inspect_err(|error| log::error!("Couldn't open the session's window: {error}"))
-    .ok()
+    let bounds = Bounds::new(point(px(0.), px(0.)), size(px(width), px(height)));
+    open_panel(panel_options(bounds), view, cx)
+        .inspect_err(|error| log::error!("Couldn't open the session's window: {error}"))
+        .ok()
 }
 
 fn float_click_through<V: Render>(handle: &WindowHandle<V>, cx: &mut App) -> Option<CapsuleWindow> {
-    let window = handle
-        .update(cx, |_, window, _| CapsuleWindow::of(window))
-        .ok()
-        .flatten()?;
+    let window = CapsuleWindow::of_handle(handle, cx)?;
     window.float();
     window.make_borderless(cx);
     window.set_ignores_mouse(true);
@@ -197,15 +176,9 @@ impl Bar {
         };
         self.at_top = get_settings(AppHandle::global()).overlay_position == OverlayPosition::Top;
         let size = [f64::from(BAR_W), f64::from(BAR_H)];
-        let Some(mut origin) = capsule_origin(pointer, size, self.at_top, EDGE_GAP) else {
-            return;
-        };
-        if self.at_top {
-            origin[1] -= f64::from(PAD_TOP);
-        } else {
-            origin[1] += f64::from(PAD_BOTTOM);
+        if let Some(origin) = capsule_window_origin(pointer, size, self.at_top) {
+            window.move_to(origin, cx);
         }
-        window.move_to(origin, cx);
     }
 
     fn show(&mut self, cx: &mut Context<Self>) {
@@ -215,7 +188,7 @@ impl Bar {
         capsule::spot(cx).update(cx, |spot, cx| spot.set_annotate_showing(true, cx));
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(POLL).await;
+                cx.background_executor().timer(POINTER_POLL).await;
                 if this.update(cx, |this, cx| this.tick(cx)).is_err() {
                     break;
                 }
@@ -262,9 +235,8 @@ impl Bar {
             return;
         };
         let center = [x + w / 2.0, y + h / 2.0];
-        let target = capture::discover_target_at(None, Some(center));
-        let f = target.frame;
-        let frame = [f.x, f.y, f.width, f.height];
+        let target = capture::discover_target_at(Some(center));
+        let frame = target.frame.rect();
         let visible = screens::current()
             .into_iter()
             .find(|screen| screens::contains(screen.frame, center))
@@ -276,14 +248,7 @@ impl Bar {
         };
         match MetalLaserOverlay::open(Arc::clone(telemetry), frame) {
             Ok(ink) => {
-                for ids in [
-                    &*telemetry.excluded_window_ids,
-                    &telemetry.passthrough_window_ids,
-                ] {
-                    ids.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(ink.window_number());
-                }
+                telemetry.add_ink_window(ink.window_number());
                 self.ink = Some(ink);
             }
             Err(error) => annotate_log(format!("Collaborate has no ink: {error}")),
@@ -408,15 +373,6 @@ impl Bar {
     }
 }
 
-fn shorten(text: &str, most: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= most {
-        return text;
-    }
-    let start: String = text.chars().take(most.saturating_sub(1)).collect();
-    format!("{}…", start.trim_end())
-}
-
 fn always(snapshot: &Snapshot) -> Option<SharedString> {
     let apps = &snapshot.always;
     let mut names = apps
@@ -487,14 +443,13 @@ impl Render for Bar {
                 None => self.controls(&c),
             },
         };
-        let tracked = cx.entity().downgrade();
         div()
             .size_full()
             .flex()
             .justify_center()
-            .px(px(PAD_X))
-            .pt(px(PAD_TOP))
-            .pb(px(PAD_BOTTOM))
+            .px(px(SHADOW_PAD_X))
+            .pt(px(SHADOW_PAD_TOP))
+            .pb(px(SHADOW_PAD_BOTTOM))
             .when(self.at_top, |el| el.items_start())
             .when(!self.at_top, |el| el.items_end())
             .child(
@@ -505,16 +460,10 @@ impl Render for Bar {
                     .gap(px(4.))
                     .when(crate::i18n::is_rtl(), |el| el.flex_row_reverse())
                     .children(items)
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = tracked.update(cx, |this, _| this.card = bounds);
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    ),
+                    .child(bounds_tracker(
+                        cx.entity().downgrade(),
+                        |this: &mut Self| &mut this.card,
+                    )),
             )
     }
 }

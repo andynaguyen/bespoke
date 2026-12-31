@@ -49,12 +49,6 @@ struct ReasoningParams {
     thinking: Option<Value>,
 }
 
-impl ReasoningParams {
-    fn is_empty(&self) -> bool {
-        self.reasoning_effort.is_none() && self.reasoning.is_none() && self.thinking.is_none()
-    }
-}
-
 fn reasoning_disable_params(provider: &PostProcessProvider) -> ReasoningParams {
     let base_url = provider.base_url.to_lowercase();
     if base_url.contains("api.deepseek.com") {
@@ -360,7 +354,7 @@ pub async fn send_chat_completion_with_schema(
 
     if !status.is_success()
         && matches!(status.as_u16(), 400 | 422)
-        && !request_body.reasoning.is_empty()
+        && request_body.reasoning != ReasoningParams::default()
     {
         let error_text = response.text().await.unwrap_or_else(|e| {
             report_reqwest_error("Failed to read reasoning rejection response", &e)
@@ -636,25 +630,6 @@ mod tests {
         assert!(json.get("reasoning_effort").is_none());
         assert!(json.get("reasoning").is_none());
         assert_eq!(json["thinking"]["type"], "disabled");
-    }
-
-    #[test]
-    fn reasoning_params_is_empty_tracks_all_fields() {
-        assert!(ReasoningParams::default().is_empty());
-        assert!(
-            !ReasoningParams {
-                reasoning_effort: Some("none".to_string()),
-                ..Default::default()
-            }
-            .is_empty()
-        );
-        assert!(
-            !ReasoningParams {
-                thinking: Some(serde_json::json!({ "type": "disabled" })),
-                ..Default::default()
-            }
-            .is_empty()
-        );
     }
 
     #[test]

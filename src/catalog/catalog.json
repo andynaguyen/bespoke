@@ -1,6 +1,4 @@
 {
-  "catalog_version": 2,
-  "generated_at": "2026-08-17T11:27:14+00:00",
   "mirrors": [
     "https://blob.handy.computer"
   ],
@@ -8,21 +6,14 @@
     {
       "id": "handy-computer/parakeet-unified-en-0.6b-gguf",
       "revision": "7e948f21b7bdbac698d3318db9d350f1096f3b6c",
-      "slug": "parakeet-unified-en-0.6b",
       "name": "Parakeet Unified EN 0.6B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "Fast, accurate live English transcription",
-      "base_model": "nvidia/parakeet-unified-en-0.6b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 79,
       "accuracy_score": 90,
@@ -41,21 +32,14 @@
     {
       "id": "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
       "revision": "6d44e540bc31b0de1dbe174a3cea87f53a7f22fb",
-      "slug": "nemotron-3.5-asr-streaming-0.6b",
       "name": "Nemotron Streaming 3.5",
       "architecture": "parakeet",
-      "family": "nemotron",
-      "parameters": "0.6B",
       "description": "Live multilingual transcription across 28 languages",
-      "base_model": "nvidia/nemotron-3.5-asr-streaming-0.6b",
-      "license": "other",
-      "language_count": 28,
       "languages": ["en", "es", "fr", "it", "pt", "nl", "de", "tr", "ru", "ar", "hi", "ja", "ko", "vi", "uk", "pl", "sv", "cs", "nb", "da", "bg", "fi", "hr", "sk", "zh", "hu", "ro", "et"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "token"
+        "lang_detect": true
       },
       "speed_score": 84,
       "accuracy_score": 82,
@@ -74,21 +58,14 @@
     {
       "id": "handy-computer/canary-180m-flash-gguf",
       "revision": "b147f9dc52b59f0998e410540a84727bd86457fd",
-      "slug": "canary-180m-flash",
       "name": "Canary 180M Flash",
       "architecture": "canary",
-      "family": "canary",
-      "parameters": "180M",
       "description": "Tiny and instant, runs well on any hardware",
-      "base_model": "nvidia/canary-180m-flash",
-      "license": "cc-by-4.0",
-      "language_count": 4,
       "languages": ["en", "de", "es", "fr"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 98,
       "accuracy_score": 88,
@@ -107,21 +84,14 @@
     {
       "id": "handy-computer/cohere-transcribe-2.0-gguf",
       "revision": "c5ee570b152bafdede71a08da15a10526d889209",
-      "slug": "cohere-transcribe-2.0",
       "name": "Cohere Transcribe 2",
       "architecture": "cohere_v2",
-      "family": "cohere",
-      "parameters": "2.1B",
       "description": "Highest accuracy, 14 languages, slower",
-      "base_model": "CohereLabs/cohere-transcribe-2.0",
-      "license": "apache-2.0",
-      "language_count": 14,
       "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "word"
+        "lang_detect": true
       },
       "speed_score": 69,
       "accuracy_score": 91,
@@ -140,21 +110,14 @@
     {
       "id": "handy-computer/whisper-medium-gguf",
       "revision": "ec78f06fded51aa82cde751678b78f76f78c8b7f",
-      "slug": "whisper-medium",
       "name": "Whisper Medium",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "764M",
       "description": "Broadest language, but may run a bit slow",
-      "base_model": "openai/whisper-medium",
-      "license": "apache-2.0",
-      "language_count": 99,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 42,
       "accuracy_score": 84,
@@ -173,21 +136,14 @@
     {
       "id": "handy-computer/Voxtral-Mini-4B-Realtime-2602-gguf",
       "revision": "b3e1c979e3775cbd0a49a65878a0ec7f06789ed7",
-      "slug": "Voxtral-Mini-4B-Realtime-2602",
       "name": "Voxtral Mini 4B Realtime",
       "architecture": "voxtral_realtime",
-      "family": "voxtral",
-      "parameters": "4.8B",
       "description": "Live multilingual, excellent on powerful machines",
-      "base_model": "mistralai/Voxtral-Mini-4B-Realtime-2602",
-      "license": "apache-2.0",
-      "language_count": 13,
       "languages": ["en", "fr", "es", "de", "ru", "zh", "ja", "it", "pt", "nl", "ar", "hi", "ko"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "none"
+        "lang_detect": true
       },
       "speed_score": 11,
       "accuracy_score": 87,
@@ -206,21 +162,14 @@
     {
       "id": "handy-computer/parakeet-tdt-0.6b-v3-gguf",
       "revision": "85ac09ea12fc4b1112fa76810059364bc6adc9de",
-      "slug": "parakeet-tdt-0.6b-v3",
       "name": "Parakeet TDT 0.6B v3",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "Fast and accurate. Supports 25 European languages",
-      "base_model": "nvidia/parakeet-tdt-0.6b-v3",
-      "license": "cc-by-4.0",
-      "language_count": 25,
       "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "token"
+        "lang_detect": true
       },
       "speed_score": 79,
       "accuracy_score": 88,
@@ -239,21 +188,14 @@
     {
       "id": "handy-computer/parakeet-tdt-0.6b-v2-gguf",
       "revision": "07cee0616125a08ef619729bb47f40ef747e4bc4",
-      "slug": "parakeet-tdt-0.6b-v2",
       "name": "Parakeet TDT 0.6B v2",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "English only. The best model for English speakers",
-      "base_model": "nvidia/parakeet-tdt-0.6b-v2",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 85,
       "accuracy_score": 89,
@@ -272,21 +214,14 @@
     {
       "id": "handy-computer/Qwen3-ASR-0.6B-gguf",
       "revision": "e4e16599b900eb0cb36e524514756bb92eb092b7",
-      "slug": "Qwen3-ASR-0.6B",
       "name": "Qwen3-ASR 0.6B",
       "architecture": "qwen3_asr",
-      "family": "qwen3",
-      "parameters": "782M",
       "description": "Excellent multilingual model",
-      "base_model": "Qwen/Qwen3-ASR-0.6B",
-      "license": "apache-2.0",
-      "language_count": 30,
       "languages": ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "none"
+        "lang_detect": true
       },
       "speed_score": 63,
       "accuracy_score": 87,
@@ -305,21 +240,14 @@
     {
       "id": "handy-computer/Fun-ASR-MLT-Nano-2512-gguf",
       "revision": "0b8f9c7bc545a219658aeb1dd4eeaa55d1cf89f3",
-      "slug": "Fun-ASR-MLT-Nano-2512",
       "name": "Fun-ASR Nano Multilingual",
       "architecture": "funasr_nano",
-      "family": "fun",
-      "parameters": "985M",
       "description": "A tiny multilingual model",
-      "base_model": "FunAudioLLM/Fun-ASR-MLT-Nano-2512",
-      "license": "other",
-      "language_count": 31,
       "languages": ["zh", "en", "yue", "ja", "ko", "vi", "id", "th", "ms", "tl", "ar", "hi", "bg", "hr", "cs", "da", "nl", "et", "fi", "el", "hu", "ga", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "sv"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 68,
       "accuracy_score": 89,
@@ -338,21 +266,14 @@
     {
       "id": "handy-computer/canary-1b-flash-gguf",
       "revision": "b427664769b93c021df108a2fa8bfb858ae236c1",
-      "slug": "canary-1b-flash",
       "name": "Canary 1B Flash",
       "architecture": "canary",
-      "family": "canary",
-      "parameters": "1B",
       "description": "4-language speech-to-text with translation.",
-      "base_model": "nvidia/canary-1b-flash",
-      "license": "cc-by-4.0",
-      "language_count": 4,
       "languages": ["en", "de", "es", "fr"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 83,
       "accuracy_score": 90,
@@ -371,21 +292,14 @@
     {
       "id": "handy-computer/canary-1b-v2-gguf",
       "revision": "58d13c2c0102229aad45f7e19a77ddc42b41dd9a",
-      "slug": "canary-1b-v2",
       "name": "Canary 1B v2",
       "architecture": "canary",
-      "family": "canary",
-      "parameters": "1B",
       "description": "25-language speech-to-text with translation.",
-      "base_model": "nvidia/canary-1b-v2",
-      "license": "cc-by-4.0",
-      "language_count": 25,
       "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 81,
       "accuracy_score": 88,
@@ -404,21 +318,14 @@
     {
       "id": "handy-computer/canary-1b-gguf",
       "revision": "f2eaa93b2221b6a28e5a00111a3e93f62964dff3",
-      "slug": "canary-1b",
       "name": "Canary 1B",
       "architecture": "canary",
-      "family": "canary",
-      "parameters": "1B",
       "description": "4-language speech-to-text with translation.",
-      "base_model": "nvidia/canary-1b",
-      "license": "cc-by-nc-4.0",
-      "language_count": 4,
       "languages": ["en", "de", "es", "fr"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 67,
       "accuracy_score": 90,
@@ -437,21 +344,14 @@
     {
       "id": "handy-computer/canary-qwen-2.5b-gguf",
       "revision": "3370d4e2f28cc70eea79dfc9f2f43fb91eef3163",
-      "slug": "canary-qwen-2.5b",
       "name": "Canary-Qwen 2.5B",
       "architecture": "canary_qwen",
-      "family": "canary",
-      "parameters": "2.5B",
       "description": "English speech-to-text.",
-      "base_model": "nvidia/canary-qwen-2.5b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 40,
       "accuracy_score": 90,
@@ -470,21 +370,14 @@
     {
       "id": "handy-computer/cohere-transcribe-2.0-nano-gguf",
       "revision": "e964315c3683c5c767418452ccce0819f455ac11",
-      "slug": "cohere-transcribe-2.0-nano",
       "name": "Cohere Transcribe 2 Nano",
       "architecture": "cohere_v2",
-      "family": "cohere",
-      "parameters": "456M",
       "description": "Fast and accurate, 14 languages",
-      "base_model": "CohereLabs/cohere-transcribe-2.0-nano",
-      "license": "apache-2.0",
-      "language_count": 14,
       "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "word"
+        "lang_detect": true
       },
       "speed_score": 98,
       "accuracy_score": 90,
@@ -503,21 +396,14 @@
     {
       "id": "handy-computer/cohere-transcribe-03-2026-gguf",
       "revision": "dfa4adebb64f3076b7b6b90b721275cc069cb421",
-      "slug": "cohere-transcribe-03-2026",
       "name": "Cohere Transcribe",
       "architecture": "cohere_asr",
-      "family": "cohere",
-      "parameters": "2.0B",
       "description": "Cohere's previous model, 14 languages, slower",
-      "base_model": "CohereLabs/cohere-transcribe-03-2026",
-      "license": "apache-2.0",
-      "language_count": 14,
       "languages": ["en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "ja", "zh", "vi", "ko"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 63,
       "accuracy_score": 92,
@@ -536,21 +422,14 @@
     {
       "id": "handy-computer/cohere-transcribe-arabic-07-2026-gguf",
       "revision": "715cbe09ca9b60fc1e497db1e4478fa9fcf4ac21",
-      "slug": "cohere-transcribe-arabic-07-2026",
       "name": "Cohere Transcribe",
       "architecture": "cohere_asr",
-      "family": "cohere",
-      "parameters": "2.0B",
       "description": "2-language speech-to-text.",
-      "base_model": "CohereLabs/cohere-transcribe-arabic-07-2026",
-      "license": "apache-2.0",
-      "language_count": 2,
       "languages": ["ar", "en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 63,
       "accuracy_score": 48,
@@ -569,21 +448,14 @@
     {
       "id": "handy-computer/Fun-ASR-Nano-2512-gguf",
       "revision": "30360f003f99929c1e25c3f6222d02eccb04663c",
-      "slug": "Fun-ASR-Nano-2512",
       "name": "Fun-ASR Nano",
       "architecture": "funasr_nano",
-      "family": "fun",
-      "parameters": "985M",
       "description": "3-language speech-to-text.",
-      "base_model": "FunAudioLLM/Fun-ASR-Nano-2512",
-      "license": "other",
-      "language_count": 3,
       "languages": ["zh", "en", "ja"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 73,
       "accuracy_score": 89,
@@ -602,21 +474,14 @@
     {
       "id": "handy-computer/gigaam-v3-ctc-gguf",
       "revision": "c3c611444004820c21c3b68312a41c83c1e4813b",
-      "slug": "gigaam-v3-ctc",
       "name": "GigaAM v3 CTC",
       "architecture": "gigaam",
-      "family": "gigaam",
-      "parameters": "221M",
       "description": "Russian speech-to-text with token-level timestamps.",
-      "base_model": "ai-sage/GigaAM-v3",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ru"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 98,
       "accuracy_score": 57,
@@ -635,21 +500,14 @@
     {
       "id": "handy-computer/gigaam-v3-e2e-ctc-gguf",
       "revision": "075dff81f843cf23d22b4ce943ffdc4dd8650cd7",
-      "slug": "gigaam-v3-e2e-ctc",
       "name": "GigaAM v3 E2E-CTC",
       "architecture": "gigaam",
-      "family": "gigaam",
-      "parameters": "221M",
       "description": "Russian speech-to-text with token-level timestamps.",
-      "base_model": "ai-sage/GigaAM-v3",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ru"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 98,
       "accuracy_score": 69,
@@ -668,21 +526,14 @@
     {
       "id": "handy-computer/gigaam-v3-rnnt-gguf",
       "revision": "8f30356b4607ae2d79353ab7dc9e5eea6dc46b48",
-      "slug": "gigaam-v3-rnnt",
       "name": "GigaAM v3 RNN-T",
       "architecture": "gigaam",
-      "family": "gigaam",
-      "parameters": "222M",
       "description": "Russian speech-to-text with token-level timestamps.",
-      "base_model": "ai-sage/GigaAM-v3",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ru"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 96,
       "accuracy_score": 58,
@@ -701,21 +552,14 @@
     {
       "id": "handy-computer/gigaam-v3-e2e-rnnt-gguf",
       "revision": "f719d70812344f4d0fb8c11c0887b190501a7465",
-      "slug": "gigaam-v3-e2e-rnnt",
       "name": "GigaAM v3 E2E-RNN-T",
       "architecture": "gigaam",
-      "family": "gigaam",
-      "parameters": "223M",
       "description": "Russian speech-to-text with token-level timestamps.",
-      "base_model": "ai-sage/GigaAM-v3",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ru"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 94,
       "accuracy_score": 70,
@@ -734,21 +578,14 @@
     {
       "id": "handy-computer/granite-speech-4.1-2b-nar-gguf",
       "revision": "ca53e8273416eb7e888f19bcebbcb9b6ab3edc17",
-      "slug": "granite-speech-4.1-2b-nar",
       "name": "Granite Speech 4.1 2B NAR",
       "architecture": "granite_speech_nar",
-      "family": "granite",
-      "parameters": "2.3B",
       "description": "5-language speech-to-text.",
-      "base_model": "ibm-granite/granite-speech-4.1-2b-nar",
-      "license": "apache-2.0",
-      "language_count": 5,
       "languages": ["en", "fr", "de", "es", "pt"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 37,
       "accuracy_score": 92,
@@ -767,21 +604,14 @@
     {
       "id": "handy-computer/granite-4.0-1b-speech-gguf",
       "revision": "5899f364fb5bc4bae48c54dec8489aff40b70253",
-      "slug": "granite-4.0-1b-speech",
       "name": "Granite Speech 4.0 1B",
       "architecture": "granite_speech",
-      "family": "granite",
-      "parameters": "2.3B",
       "description": "6-language speech-to-text with translation.",
-      "base_model": "ibm-granite/granite-4.0-1b-speech",
-      "license": "apache-2.0",
-      "language_count": 6,
       "languages": ["en", "fr", "de", "es", "pt", "ja"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 31,
       "accuracy_score": 91,
@@ -800,21 +630,14 @@
     {
       "id": "handy-computer/granite-speech-4.1-2b-gguf",
       "revision": "58e7710fd7039ded5a185668eef5f71ca5d9d919",
-      "slug": "granite-speech-4.1-2b",
       "name": "Granite Speech 4.1 2B",
       "architecture": "granite_speech",
-      "family": "granite",
-      "parameters": "2.3B",
       "description": "6-language speech-to-text with translation.",
-      "base_model": "ibm-granite/granite-speech-4.1-2b",
-      "license": "apache-2.0",
-      "language_count": 6,
       "languages": ["en", "fr", "de", "es", "pt", "ja"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 30,
       "accuracy_score": 92,
@@ -833,21 +656,14 @@
     {
       "id": "handy-computer/granite-speech-4.1-2b-plus-gguf",
       "revision": "f73a59df77fef89ac0a34bc539d09d756793b065",
-      "slug": "granite-speech-4.1-2b-plus",
       "name": "Granite Speech 4.1 2B Plus",
       "architecture": "granite_speech",
-      "family": "granite",
-      "parameters": "2.1B",
       "description": "5-language speech-to-text with word-level timestamps.",
-      "base_model": "ibm-granite/granite-speech-4.1-2b-plus",
-      "license": "apache-2.0",
-      "language_count": 5,
       "languages": ["en", "fr", "de", "es", "pt"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "word"
+        "lang_detect": false
       },
       "speed_score": 29,
       "accuracy_score": 90,
@@ -866,21 +682,14 @@
     {
       "id": "handy-computer/medasr-gguf",
       "revision": "6f481df085bb50ae922cea918fb578e664237126",
-      "slug": "medasr",
       "name": "MedASR",
       "architecture": "medasr",
-      "family": "medasr",
-      "parameters": "105M",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "google/medasr",
-      "license": "other",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 30,
@@ -899,21 +708,14 @@
     {
       "id": "handy-computer/moonshine-streaming-tiny-gguf",
       "revision": "85ddff612fa3a2cf40b2f745abcfa90ef82f293b",
-      "slug": "moonshine-streaming-tiny",
       "name": "Moonshine Streaming Tiny",
       "architecture": "moonshine_streaming",
-      "family": "moonshine",
-      "parameters": "44M",
       "description": "English speech-to-text with streaming.",
-      "base_model": "UsefulSensors/moonshine-streaming-tiny",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 74,
@@ -929,21 +731,14 @@
     {
       "id": "handy-computer/moonshine-tiny-gguf",
       "revision": "f5c11906eba3f44cf305eed30feb9cbfb0b4b9d0",
-      "slug": "moonshine-tiny",
       "name": "Moonshine Tiny",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "English speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 74,
@@ -959,21 +754,14 @@
     {
       "id": "handy-computer/moonshine-tiny-ar-gguf",
       "revision": "2360cb6893cb523da51875eaffc8050d2ca7b56d",
-      "slug": "moonshine-tiny-ar",
       "name": "Moonshine Tiny (Arabic)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "Arabic speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny-ar",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ar"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 17,
@@ -989,21 +777,14 @@
     {
       "id": "handy-computer/moonshine-tiny-ja-gguf",
       "revision": "627aae63193d6c47cbdf316346119dcdc65d9b0d",
-      "slug": "moonshine-tiny-ja",
       "name": "Moonshine Tiny (Japanese)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "Japanese speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny-ja",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ja"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 41,
@@ -1019,21 +800,14 @@
     {
       "id": "handy-computer/moonshine-tiny-ko-gguf",
       "revision": "b858a303948b69c8b2442f700e936a07ba5f64da",
-      "slug": "moonshine-tiny-ko",
       "name": "Moonshine Tiny (Korean)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "Korean speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny-ko",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ko"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 55,
@@ -1049,21 +823,14 @@
     {
       "id": "handy-computer/moonshine-tiny-uk-gguf",
       "revision": "b4c991eb4223caa4de770843185476b0c86056b4",
-      "slug": "moonshine-tiny-uk",
       "name": "Moonshine Tiny (Ukrainian)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "Ukrainian speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny-uk",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["uk"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 28,
@@ -1079,21 +846,14 @@
     {
       "id": "handy-computer/moonshine-tiny-vi-gguf",
       "revision": "d97be0111a74a9058689beacc05b38969d2b68aa",
-      "slug": "moonshine-tiny-vi",
       "name": "Moonshine Tiny (Vietnamese)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "Vietnamese speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny-vi",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["vi"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 42,
@@ -1109,21 +869,14 @@
     {
       "id": "handy-computer/moonshine-tiny-zh-gguf",
       "revision": "2aca379ba0dc978d878b84b76231d5ba5550e738",
-      "slug": "moonshine-tiny-zh",
       "name": "Moonshine Tiny (Chinese)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "27M",
       "description": "Chinese speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-tiny-zh",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["zh"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 40,
@@ -1139,21 +892,14 @@
     {
       "id": "handy-computer/moonshine-base-gguf",
       "revision": "3ef112378a8cf46ac8b278d9bfa2d15c846704b8",
-      "slug": "moonshine-base",
       "name": "Moonshine Base",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "English speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 80,
@@ -1169,21 +915,14 @@
     {
       "id": "handy-computer/moonshine-base-ar-gguf",
       "revision": "1ae85af52b16eac8bcebda0287e6195ed1956e86",
-      "slug": "moonshine-base-ar",
       "name": "Moonshine Base (Arabic)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "Arabic speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base-ar",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ar"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 20,
@@ -1199,21 +938,14 @@
     {
       "id": "handy-computer/moonshine-base-ja-gguf",
       "revision": "aac5cfff17ae28b6f17ae790a3e309ae0ca5911c",
-      "slug": "moonshine-base-ja",
       "name": "Moonshine Base (Japanese)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "Japanese speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base-ja",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ja"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 50,
@@ -1229,21 +961,14 @@
     {
       "id": "handy-computer/moonshine-base-ko-gguf",
       "revision": "03813c71abe85b40cd0671d3cfa420e831d7e333",
-      "slug": "moonshine-base-ko",
       "name": "Moonshine Base (Korean)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "Korean speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base-ko",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["ko"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 58,
@@ -1259,21 +984,14 @@
     {
       "id": "handy-computer/moonshine-base-uk-gguf",
       "revision": "d6ec586909c5209c0c17243dc4f5e55164f85dfb",
-      "slug": "moonshine-base-uk",
       "name": "Moonshine Base (Ukrainian)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "Ukrainian speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base-uk",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["uk"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 38,
@@ -1289,21 +1007,14 @@
     {
       "id": "handy-computer/moonshine-base-vi-gguf",
       "revision": "76ccec93f5854ae16d2dab72d5b762fe10c0df81",
-      "slug": "moonshine-base-vi",
       "name": "Moonshine Base (Vietnamese)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "Vietnamese speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base-vi",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["vi"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 52,
@@ -1319,21 +1030,14 @@
     {
       "id": "handy-computer/moonshine-base-zh-gguf",
       "revision": "64385c681d79767be73ce8591b4609854ac750c9",
-      "slug": "moonshine-base-zh",
       "name": "Moonshine Base (Chinese)",
       "architecture": "moonshine",
-      "family": "moonshine",
-      "parameters": "62M",
       "description": "Chinese speech-to-text.",
-      "base_model": "UsefulSensors/moonshine-base-zh",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["zh"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 32,
@@ -1349,21 +1053,14 @@
     {
       "id": "handy-computer/moonshine-streaming-small-gguf",
       "revision": "41444173ed8210852a883e046fadcfba3e7bfbae",
-      "slug": "moonshine-streaming-small",
       "name": "Moonshine Streaming Small",
       "architecture": "moonshine_streaming",
-      "family": "moonshine",
-      "parameters": "140M",
       "description": "English speech-to-text with streaming.",
-      "base_model": "UsefulSensors/moonshine-streaming-small",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 95,
       "accuracy_score": 84,
@@ -1379,21 +1076,14 @@
     {
       "id": "handy-computer/moonshine-streaming-medium-gguf",
       "revision": "c722a9455a40a1844c3d25267dc84eff61d8dd84",
-      "slug": "moonshine-streaming-medium",
       "name": "Moonshine Streaming Medium",
       "architecture": "moonshine_streaming",
-      "family": "moonshine",
-      "parameters": "266M",
       "description": "English speech-to-text with streaming.",
-      "base_model": "UsefulSensors/moonshine-streaming-medium",
-      "license": "mit",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "none"
+        "lang_detect": false
       },
       "speed_score": 83,
       "accuracy_score": 87,
@@ -1409,21 +1099,14 @@
     {
       "id": "handy-computer/moss-transcribe-diarize-gguf",
       "revision": "6fdfa33aed776bbb0ac11a1a9835634fe6d75dd7",
-      "slug": "moss-transcribe-diarize",
       "name": "MOSS-Transcribe-Diarize 0.9B",
       "architecture": "moss",
-      "family": "moss",
-      "parameters": "909M",
       "description": "2-language speech-to-text with segment-level timestamps.",
-      "base_model": "OpenMOSS-Team/MOSS-Transcribe-Diarize",
-      "license": "apache-2.0",
-      "language_count": 2,
       "languages": ["en", "zh"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "segment"
+        "lang_detect": false
       },
       "speed_score": 31,
       "accuracy_score": 88,
@@ -1442,21 +1125,14 @@
     {
       "id": "handy-computer/nemotron-speech-streaming-en-0.6b-gguf",
       "revision": "7d9b719206789e4068d87c6398262ab4dfd4e45d",
-      "slug": "nemotron-speech-streaming-en-0.6b",
       "name": "Nemotron Speech Streaming EN",
       "architecture": "parakeet",
-      "family": "nemotron",
-      "parameters": "0.6B",
       "description": "English speech-to-text with streaming, token-level timestamps.",
-      "base_model": "nvidia/nemotron-speech-streaming-en-0.6b",
-      "license": "other",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 80,
       "accuracy_score": 86,
@@ -1475,21 +1151,14 @@
     {
       "id": "handy-computer/parakeet-tdt_ctc-110m-gguf",
       "revision": "9d66d34f9e1594075c5dd72c90c0f4c321b29f21",
-      "slug": "parakeet-tdt_ctc-110m",
       "name": "Parakeet TDT-CTC 110M",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "110M",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-tdt_ctc-110m",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 98,
       "accuracy_score": 85,
@@ -1508,21 +1177,14 @@
     {
       "id": "handy-computer/multitalker-parakeet-streaming-0.6b-v1-gguf",
       "revision": "31042fb4b5018be38240018492bdbde1923789dc",
-      "slug": "multitalker-parakeet-streaming-0.6b-v1",
       "name": "Multitalker Parakeet Streaming EN",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "English speech-to-text with streaming, token-level timestamps.",
-      "base_model": "nvidia/multitalker-parakeet-streaming-0.6b-v1",
-      "license": "other",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": true,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 96,
       "accuracy_score": 86,
@@ -1547,21 +1209,14 @@
     {
       "id": "handy-computer/parakeet-ctc-0.6b-gguf",
       "revision": "cdc56f0467ec675a9509a46ef2e83f4c9e49af94",
-      "slug": "parakeet-ctc-0.6b",
       "name": "Parakeet CTC 0.6B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-ctc-0.6b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 94,
       "accuracy_score": 88,
@@ -1580,21 +1235,14 @@
     {
       "id": "handy-computer/parakeet-rnnt-0.6b-gguf",
       "revision": "6001ebcc1c64dd821cf70b7b4ffdd4d18097760a",
-      "slug": "parakeet-rnnt-0.6b",
       "name": "Parakeet RNN-T 0.6B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-rnnt-0.6b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 84,
       "accuracy_score": 90,
@@ -1613,21 +1261,14 @@
     {
       "id": "handy-computer/parakeet-ctc-1.1b-gguf",
       "revision": "a9607fbeb480b4a66a3e8bd77efc490e8410cdd4",
-      "slug": "parakeet-ctc-1.1b",
       "name": "Parakeet CTC 1.1B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "1.1B",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-ctc-1.1b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 83,
       "accuracy_score": 88,
@@ -1646,21 +1287,14 @@
     {
       "id": "handy-computer/parakeet-primeline-gguf",
       "revision": "90880dc372f8cc0025ae7a08d2c887278124a538",
-      "slug": "parakeet-primeline",
       "name": "Parakeet TDT 0.6B primeLine (German-tuned)",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "0.6B",
       "description": "25-language speech-to-text with auto language detection, token-level timestamps.",
-      "base_model": "primeline/parakeet-primeline",
-      "license": "cc-by-4.0",
-      "language_count": 25,
       "languages": ["de", "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "token"
+        "lang_detect": true
       },
       "speed_score": 79,
       "accuracy_score": 67,
@@ -1679,21 +1313,14 @@
     {
       "id": "handy-computer/parakeet-tdt-1.1b-gguf",
       "revision": "8c21810615694c53a4f4745996190fcca880f8e5",
-      "slug": "parakeet-tdt-1.1b",
       "name": "Parakeet TDT 1.1B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "1.1B",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-tdt-1.1b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 76,
       "accuracy_score": 91,
@@ -1712,21 +1339,14 @@
     {
       "id": "handy-computer/parakeet-rnnt-1.1b-gguf",
       "revision": "58c3f5108699a6aba6d6dbb21f8fa153fe7d3f62",
-      "slug": "parakeet-rnnt-1.1b",
       "name": "Parakeet RNN-T 1.1B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "1.1B",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-rnnt-1.1b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 75,
       "accuracy_score": 91,
@@ -1745,21 +1365,14 @@
     {
       "id": "handy-computer/parakeet-tdt_ctc-1.1b-gguf",
       "revision": "f1ea20171bfb7a1741e8b695d02e0a9bb2855996",
-      "slug": "parakeet-tdt_ctc-1.1b",
       "name": "Parakeet TDT-CTC 1.1B",
       "architecture": "parakeet",
-      "family": "parakeet",
-      "parameters": "1.1B",
       "description": "English speech-to-text with token-level timestamps.",
-      "base_model": "nvidia/parakeet-tdt_ctc-1.1b",
-      "license": "cc-by-4.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "token"
+        "lang_detect": false
       },
       "speed_score": 75,
       "accuracy_score": 88,
@@ -1778,21 +1391,14 @@
     {
       "id": "handy-computer/Qwen3-ASR-1.7B-gguf",
       "revision": "92282af1610a2db19d66f2bef1e260f5deca782d",
-      "slug": "Qwen3-ASR-1.7B",
       "name": "Qwen3-ASR 1.7B",
       "architecture": "qwen3_asr",
-      "family": "qwen3",
-      "parameters": "2.0B",
       "description": "30-language speech-to-text with auto language detection.",
-      "base_model": "Qwen/Qwen3-ASR-1.7B",
-      "license": "apache-2.0",
-      "language_count": 30,
       "languages": ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "none"
+        "lang_detect": true
       },
       "speed_score": 38,
       "accuracy_score": 90,
@@ -1811,21 +1417,14 @@
     {
       "id": "handy-computer/SenseVoiceSmall-gguf",
       "revision": "4a08b8e900b38a977e32eb08d5d0697d6e72ba04",
-      "slug": "SenseVoiceSmall",
       "name": "SenseVoice Small",
       "architecture": "sensevoice",
-      "family": "sensevoice",
-      "parameters": "234M",
       "description": "5-language speech-to-text with auto language detection.",
-      "base_model": "FunAudioLLM/SenseVoiceSmall",
-      "license": "other",
-      "language_count": 5,
       "languages": ["zh", "yue", "en", "ja", "ko"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "none"
+        "lang_detect": true
       },
       "speed_score": 98,
       "accuracy_score": 81,
@@ -1844,21 +1443,14 @@
     {
       "id": "handy-computer/Voxtral-Mini-3B-2507-gguf",
       "revision": "5690205813042c07cbaa86d2a9dcc585fcd31304",
-      "slug": "Voxtral-Mini-3B-2507",
       "name": "Voxtral Mini 3B",
       "architecture": "voxtral",
-      "family": "voxtral",
-      "parameters": "4.7B",
       "description": "8-language speech-to-text with translation, auto language detection.",
-      "base_model": "mistralai/Voxtral-Mini-3B-2507",
-      "license": "apache-2.0",
-      "language_count": 8,
       "languages": ["en", "fr", "de", "es", "it", "pt", "nl", "hi"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "none"
+        "lang_detect": true
       },
       "speed_score": 14,
       "accuracy_score": 88,
@@ -1877,21 +1469,14 @@
     {
       "id": "handy-computer/Voxtral-Small-24B-2507-gguf",
       "revision": "3b85044238d7d73b0063c54ee6d0754b5f061795",
-      "slug": "Voxtral-Small-24B-2507",
       "name": "Voxtral Small 24B",
       "architecture": "voxtral",
-      "family": "voxtral",
-      "parameters": "24.3B",
       "description": "8-language speech-to-text with translation, auto language detection.",
-      "base_model": "mistralai/Voxtral-Small-24B-2507",
-      "license": "apache-2.0",
-      "language_count": 8,
       "languages": ["en", "fr", "de", "es", "it", "pt", "nl", "hi"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "none"
+        "lang_detect": true
       },
       "speed_score": 10,
       "accuracy_score": 90,
@@ -1910,21 +1495,14 @@
     {
       "id": "handy-computer/whisper-tiny-gguf",
       "revision": "6687f30c99641ee265df421e582354adbc8848fc",
-      "slug": "whisper-tiny",
       "name": "Whisper Tiny",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "38M",
       "description": "99-language speech-to-text with translation, auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-tiny",
-      "license": "apache-2.0",
-      "language_count": 99,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 100,
       "accuracy_score": 61,
@@ -1943,21 +1521,14 @@
     {
       "id": "handy-computer/whisper-tiny.en-gguf",
       "revision": "becb8bcb804405dc97b380a523d9975888820986",
-      "slug": "whisper-tiny.en",
       "name": "Whisper Tiny (English)",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "38M",
       "description": "English speech-to-text with segment-level timestamps.",
-      "base_model": "openai/whisper-tiny.en",
-      "license": "apache-2.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "segment"
+        "lang_detect": false
       },
       "speed_score": 100,
       "accuracy_score": 68,
@@ -1976,21 +1547,14 @@
     {
       "id": "handy-computer/whisper-base-gguf",
       "revision": "e0f69524f648720eca44c024d1d0dbb7027d1fa0",
-      "slug": "whisper-base",
       "name": "Whisper Base",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "73M",
       "description": "99-language speech-to-text with translation, auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-base",
-      "license": "apache-2.0",
-      "language_count": 99,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 99,
       "accuracy_score": 71,
@@ -2009,21 +1573,14 @@
     {
       "id": "handy-computer/whisper-base.en-gguf",
       "revision": "cf0804db15fb341d00c9274b90da9cbb4fe2e5c6",
-      "slug": "whisper-base.en",
       "name": "Whisper Base (English)",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "73M",
       "description": "English speech-to-text with segment-level timestamps.",
-      "base_model": "openai/whisper-base.en",
-      "license": "apache-2.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "segment"
+        "lang_detect": false
       },
       "speed_score": 99,
       "accuracy_score": 76,
@@ -2042,21 +1599,14 @@
     {
       "id": "handy-computer/whisper-small.en-gguf",
       "revision": "41b0f75fd44415ba127a5356c5ba9ed450c1debd",
-      "slug": "whisper-small.en",
       "name": "Whisper Small (English)",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "242M",
       "description": "English speech-to-text with segment-level timestamps.",
-      "base_model": "openai/whisper-small.en",
-      "license": "apache-2.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "segment"
+        "lang_detect": false
       },
       "speed_score": 80,
       "accuracy_score": 81,
@@ -2075,21 +1625,14 @@
     {
       "id": "handy-computer/whisper-small-gguf",
       "revision": "c0214bd34be9296695486f838e0142f900803159",
-      "slug": "whisper-small",
       "name": "Whisper Small",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "242M",
       "description": "99-language speech-to-text with translation, auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-small",
-      "license": "apache-2.0",
-      "language_count": 99,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 78,
       "accuracy_score": 80,
@@ -2108,21 +1651,14 @@
     {
       "id": "handy-computer/whisper-medium.en-gguf",
       "revision": "f25c70d9095dcfdad187ebb3b113d157b414aee8",
-      "slug": "whisper-medium.en",
       "name": "Whisper Medium (English)",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "764M",
       "description": "English speech-to-text with segment-level timestamps.",
-      "base_model": "openai/whisper-medium.en",
-      "license": "apache-2.0",
-      "language_count": 1,
       "languages": ["en"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": false,
-        "timestamps": "segment"
+        "lang_detect": false
       },
       "speed_score": 44,
       "accuracy_score": 83,
@@ -2141,21 +1677,14 @@
     {
       "id": "handy-computer/whisper-large-v3-turbo-gguf",
       "revision": "5eaf945c7978e564bae5b28a5b1639dd93c2bfb1",
-      "slug": "whisper-large-v3-turbo",
       "name": "Whisper Large v3 Turbo",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "809M",
       "description": "100-language speech-to-text with auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-large-v3-turbo",
-      "license": "apache-2.0",
-      "language_count": 100,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su", "yue"],
       "capabilities": {
         "streaming": false,
         "translate": false,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 35,
       "accuracy_score": 88,
@@ -2173,21 +1702,14 @@
     {
       "id": "handy-computer/Breeze-ASR-25-gguf",
       "revision": "1e5e8d7295110e1e14e305e9cf7411d82711beaa",
-      "slug": "Breeze-ASR-25",
       "name": "Breeze-ASR-25",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "1.5B",
       "description": "Optimized for Taiwanese Mandarin. Code-switching support.",
-      "base_model": "MediaTek-Research/Breeze-ASR-25",
-      "license": "apache-2.0",
-      "language_count": 2,
       "languages": ["zh", "en"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 23,
       "accuracy_score": 86,
@@ -2206,21 +1728,14 @@
     {
       "id": "handy-computer/whisper-large-gguf",
       "revision": "1b99acc257d1a605153c9e4d818a065569a3fdcd",
-      "slug": "whisper-large",
       "name": "Whisper Large",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "1.5B",
       "description": "99-language speech-to-text with translation, auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-large",
-      "license": "apache-2.0",
-      "language_count": 99,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 23,
       "accuracy_score": 83,
@@ -2239,21 +1754,14 @@
     {
       "id": "handy-computer/whisper-large-v2-gguf",
       "revision": "b64d145562182428ef04ca992b182aec8c61e578",
-      "slug": "whisper-large-v2",
       "name": "Whisper Large v2",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "1.5B",
       "description": "99-language speech-to-text with translation, auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-large-v2",
-      "license": "apache-2.0",
-      "language_count": 99,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 23,
       "accuracy_score": 84,
@@ -2272,21 +1780,14 @@
     {
       "id": "handy-computer/whisper-large-v3-gguf",
       "revision": "e3e29bee6389c7da4a141406f07bb80ddac5337c",
-      "slug": "whisper-large-v3",
       "name": "Whisper Large v3",
       "architecture": "whisper",
-      "family": "whisper",
-      "parameters": "1.5B",
       "description": "100-language speech-to-text with translation, auto language detection, segment-level timestamps.",
-      "base_model": "openai/whisper-large-v3",
-      "license": "apache-2.0",
-      "language_count": 100,
       "languages": ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su", "yue"],
       "capabilities": {
         "streaming": false,
         "translate": true,
-        "lang_detect": true,
-        "timestamps": "segment"
+        "lang_detect": true
       },
       "speed_score": 23,
       "accuracy_score": 89,

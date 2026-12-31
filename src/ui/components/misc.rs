@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, ClickEvent, Context, ElementId, FontWeight,
+    Animation, AnimationExt, AnyView, App, Bounds, ClickEvent, Context, ElementId, FontWeight,
     Hsla, Pixels, Rems, SharedString, WeakEntity, Window, canvas, div, percentage, prelude::*, px,
     rems,
 };
@@ -9,7 +9,7 @@ use gpui::{
 use super::RowDirection;
 use super::{Button, ButtonSize, ButtonVariant, KeyboardFocus, Typography, icon};
 use crate::i18n::t;
-use crate::ui::theme::{Alpha, palette, shadow_lg, tw};
+use crate::ui::theme::{Alpha, palette, tw};
 
 pub struct Spinner;
 
@@ -122,6 +122,32 @@ pub fn reset_button(
         .child(icon("reset").size(px(20.)))
 }
 
+pub fn x_button(
+    id: impl Into<ElementId>,
+    icon_size: impl Into<gpui::Length> + Clone,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let p = palette(cx);
+    div()
+        .id(id)
+        .flex_none()
+        .p_1()
+        .rounded_lg()
+        .cursor_pointer()
+        .keyboard_focus_ring(0.5, cx)
+        .text_color(p.mid_gray)
+        .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(p.text))
+        .child(icon("x").size(icon_size))
+}
+
+pub fn group_title(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
+    div()
+        .text_px(11.)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette(cx).mid_gray)
+        .child(text.into())
+}
+
 pub fn path_display(
     id: impl Into<ElementId>,
     path: SharedString,
@@ -191,13 +217,22 @@ pub fn width_tracker<T: 'static>(
     entity: WeakEntity<T>,
     slot: impl FnOnce(&mut T) -> &mut Pixels + 'static,
 ) -> impl IntoElement {
+    measure_tracker(entity, slot, |bounds| bounds.size.width)
+}
+
+pub fn measure_tracker<T: 'static, M: PartialEq + 'static>(
+    entity: WeakEntity<T>,
+    slot: impl FnOnce(&mut T) -> &mut M + 'static,
+    measure: fn(Bounds<Pixels>) -> M,
+) -> impl IntoElement {
     canvas(
         move |bounds, _, cx| {
             let changed = entity
                 .update(cx, |this, _| {
-                    let width = slot(this);
-                    let changed = *width != bounds.size.width;
-                    *width = bounds.size.width;
+                    let measured = measure(bounds);
+                    let slot = slot(this);
+                    let changed = *slot != measured;
+                    *slot = measured;
                     changed
                 })
                 .unwrap_or(false);
@@ -213,29 +248,30 @@ pub fn width_tracker<T: 'static>(
     .size_full()
 }
 
-type TooltipBuilder = std::rc::Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+/// Stores the bounds of its parent in `slot`, without a re-render. Add it as a child of a
+/// `relative()` parent.
+pub fn bounds_tracker<T: 'static>(
+    entity: WeakEntity<T>,
+    slot: impl FnOnce(&mut T) -> &mut Bounds<Pixels> + 'static,
+) -> impl IntoElement {
+    canvas(
+        move |bounds, _, cx| {
+            let _ = entity.update(cx, |this, _| *slot(this) = bounds);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
 
 pub struct Tooltip {
-    build: TooltipBuilder,
+    text: SharedString,
 }
 
 impl Tooltip {
     pub fn text(text: impl Into<SharedString>, cx: &mut App) -> AnyView {
         let text = text.into();
-        Self::element(
-            move |_, _| div().sm_text().child(text.clone()).into_any_element(),
-            cx,
-        )
-    }
-
-    pub fn element(
-        build: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
-        cx: &mut App,
-    ) -> AnyView {
-        cx.new(|_| Self {
-            build: std::rc::Rc::new(build),
-        })
-        .into()
+        cx.new(|_| Self { text }).into()
     }
 }
 
@@ -246,7 +282,7 @@ impl Render for Tooltip {
             if crate::ui::popup::popovers_hidden(cx) {
                 return div().into_any_element();
             }
-            let build = self.build.clone();
+            let text = self.text.clone();
             let spec = crate::ui::popup::Spec {
                 placement: crate::ui::popup::Placement::At,
                 width: None,
@@ -256,21 +292,16 @@ impl Render for Tooltip {
             };
             return div()
                 .size(px(1.))
-                .child(crate::ui::popup::anchor(
-                    "tooltip",
-                    spec,
-                    move |window, cx| {
-                        crate::ui::popup::surface("tooltip", crate::ui::theme::radius::ROW)
-                            .max_w(px(200.))
-                            .px_3()
-                            .py_2()
-                            .child(build(window, cx))
-                            .into_any_element()
-                    },
-                ))
+                .child(crate::ui::popup::anchor("tooltip", spec, move |_, _| {
+                    crate::ui::popup::surface("tooltip", crate::ui::theme::radius::ROW)
+                        .max_w(px(200.))
+                        .px_3()
+                        .py_2()
+                        .child(div().sm_text().child(text.clone()))
+                        .into_any_element()
+                }))
                 .into_any_element();
         }
-        let content = (self.build)(window, cx);
         div()
             .max_w(px(200.))
             .px_3()
@@ -279,9 +310,9 @@ impl Render for Tooltip {
             .border_1()
             .border_color(p.mid_gray.a(0.25))
             .rounded_lg()
-            .shadow(shadow_lg())
+            .shadow_lg()
             .text_color(p.text)
-            .child(content)
+            .child(div().sm_text().child(self.text.clone()))
             .into_any_element()
     }
 }

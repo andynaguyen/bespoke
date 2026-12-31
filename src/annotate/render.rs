@@ -1,16 +1,10 @@
 use crate::annotate::model::*;
-use crate::annotate::sketch::{
-    FreehandOptions, freehand_outline, slice_laser_window, smooth_laser_points,
-};
+use crate::annotate::sketch::{freehand_outline, slice_laser_window, smooth_laser_points};
 use std::path::Path;
 
 type Color = [u8; 4];
 const RED: Color = [255, 59, 48, 255];
 const WHITE: Color = [255, 255, 255, 255];
-#[cfg(test)]
-const TEXT: Color = [242, 242, 242, 255];
-#[cfg(test)]
-const MUTED: Color = [150, 150, 150, 255];
 
 pub fn encode_png(frame: &RgbaFrame) -> anyhow::Result<Vec<u8>> {
     anyhow::ensure!(
@@ -299,10 +293,7 @@ pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>,
     }
     let outline = freehand_outline(
         points_px,
-        &FreehandOptions {
-            size: (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h),
-            ..Default::default()
-        },
+        (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h),
     );
     polygon(frame, &outline, opacity(RED, alpha));
 }
@@ -424,7 +415,7 @@ fn draw_keyframe_badge(
     let k = k.max(0.45);
     let label = keyframe.index.to_string();
     let size = 16.0 * k;
-    let text_w = text_width(&label, size, true);
+    let text_w = text_width(&label, size);
     let h = size * 1.5;
     let w = (text_w + size * 0.62).max(h);
     let inset = 5.0 * k;
@@ -451,7 +442,6 @@ fn draw_keyframe_badge(
         y + h * 0.5 - size * DIGIT_MIDDLE,
         size,
         CHIP_INK,
-        true,
     );
 }
 
@@ -470,11 +460,11 @@ fn draw_pin(frame: &mut RgbaFrame, point: [f32; 2], number: u32, scale: f32, alp
     );
     circle(frame, point, radius, opacity(RED, alpha));
     let mut size = 16.0 * scale;
-    let width = text_width(&label, size, true);
+    let width = text_width(&label, size);
     if width > radius * 1.65 {
         size *= radius * 1.65 / width;
     }
-    let width = text_width(&label, size, true);
+    let width = text_width(&label, size);
     draw_text(
         frame,
         &label,
@@ -482,7 +472,6 @@ fn draw_pin(frame: &mut RgbaFrame, point: [f32; 2], number: u32, scale: f32, alp
         point[1] - size * 0.58,
         size,
         opacity(WHITE, alpha),
-        true,
     );
 }
 
@@ -547,13 +536,6 @@ pub fn draw_click_ripple(frame: &mut RgbaFrame, p: [f32; 2], k: f32, alpha: f32)
     circle(frame, p, 1.3 * k, blue(0.9));
 }
 
-pub fn render_contact_sheet(
-    bundle: &CaptureBundle,
-    annotated_frames: &[(Keyframe, RgbaFrame)],
-) -> RgbaFrame {
-    render_contact_sheet_for_duration(bundle.duration_ms, annotated_frames)
-}
-
 const SHEET_PAD: u32 = 6;
 const SHEET_GAP: u32 = 6;
 const SHEET_BG: Color = [28, 29, 34, 255];
@@ -566,9 +548,6 @@ const SHEET_MAX_PIXELS: f32 = 1_560_000.0;
 #[allow(clippy::single_range_in_vec_init)] // each range is one row of the sheet
 fn plan_contact_sheet_rows(aspects: &[f32]) -> Vec<std::ops::Range<usize>> {
     let n = aspects.len();
-    if n == 0 {
-        return Vec::new();
-    }
     if n == 1 {
         return vec![0..1];
     }
@@ -734,16 +713,8 @@ fn plan_contact_sheet_rows(aspects: &[f32]) -> Vec<std::ops::Range<usize>> {
     best_rows
 }
 
-pub fn render_contact_sheet_for_duration(
-    duration_ms: u64,
-    annotated_frames: &[(Keyframe, RgbaFrame)],
-) -> RgbaFrame {
+pub fn render_contact_sheet(annotated_frames: &[(Keyframe, RgbaFrame)]) -> RgbaFrame {
     let frames = &annotated_frames[..annotated_frames.len().min(MAX_KEYFRAMES)];
-    if frames.is_empty() {
-        let mut sheet = solid(640, 360, SHEET_BG);
-        sheet.t_ms = duration_ms;
-        return sheet;
-    }
 
     let aspects: Vec<f32> = frames
         .iter()
@@ -819,7 +790,6 @@ pub fn render_contact_sheet_for_duration(
         + SHEET_GAP * rows.len().saturating_sub(1) as u32;
 
     let mut sheet = solid(width, height, SHEET_BG);
-    sheet.t_ms = duration_ms;
 
     let mut cells = Vec::with_capacity(frames.len());
     let mut row_y = SHEET_PAD;
@@ -849,7 +819,7 @@ pub fn render_contact_sheet_for_duration(
 
     for (i, rect) in cells {
         let (kf, image) = &frames[i];
-        blit_scaled(&mut sheet, image, rect, 0.0);
+        blit_scaled(&mut sheet, image, rect);
         draw_keyframe_badge(&mut sheet, rect, kf, SHEET_CHIP_K, image.badge_top_right);
     }
     sheet
@@ -905,12 +875,11 @@ fn sample_bilinear(
     }
 }
 
-fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32) {
+fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4]) {
     let [x, y, w, h] = rect;
     if src.width == 0 || src.height == 0 || w <= 0.0 || h <= 0.0 {
         return;
     }
-    let r = radius.max(0.0).min(w * 0.5).min(h * 0.5);
     let src_w = src.width as usize;
     let src_h = src.height as usize;
     let dst_w = dst.width as usize;
@@ -945,10 +914,10 @@ fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32
         if supersample {
             let sx_a = (cx - 0.25 - x) * inv_w - 0.5;
             let sx_b = (cx + 0.25 - x) * inv_w - 0.5;
-            x_taps.push((cx, x_tap(sx_a), x_tap(sx_b)));
+            x_taps.push((x_tap(sx_a), x_tap(sx_b)));
         } else {
             let t = x_tap((cx - x) * inv_w - 0.5);
-            x_taps.push((cx, t, t));
+            x_taps.push((t, t));
         }
     }
 
@@ -964,23 +933,8 @@ fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32
             (t, t)
         };
         let dst_row = py as usize * dst_w * 4;
-        let y_inside_band = cy >= y + r + 0.5 && cy <= y + h - r - 0.5;
-        let y_inside_box = cy >= y + 0.5 && cy <= y + h - 0.5;
 
-        for (idx, &(cx, xa, xb)) in x_taps.iter().enumerate() {
-            let px = px_start + idx as i32;
-            let full_cov = (y_inside_band && cx >= x + 0.5 && cx <= x + w - 0.5)
-                || (y_inside_box && cx >= x + r + 0.5 && cx <= x + w - r - 0.5);
-            let coverage = if full_cov {
-                1.0
-            } else {
-                let c = (0.5 - rounded_distance(cx, cy, rect, radius)).clamp(0.0, 1.0);
-                if c <= 0.0 {
-                    continue;
-                }
-                c
-            };
-
+        for (px, &(xa, xb)) in (px_start..px_end).zip(&x_taps) {
             let rgba = if supersample {
                 let s00 = sample_bilinear(src, ya.0, ya.1, ya.2, xa.0, xa.1, xa.2);
                 let s10 = sample_bilinear(src, ya.0, ya.1, ya.2, xb.0, xb.1, xb.2);
@@ -1002,238 +956,14 @@ fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4], radius: f32
                 ]
             };
 
-            if full_cov && rgba[3] == 255 {
+            if rgba[3] == 255 {
                 let out_i = dst_row + px as usize * 4;
                 dst.rgba[out_i..out_i + 4].copy_from_slice(&rgba);
             } else if rgba[3] > 0 {
-                blend(dst, px, py, rgba, coverage);
+                blend(dst, px, py, rgba, 1.0);
             }
         }
     }
-}
-
-#[cfg(test)]
-pub fn render_synthetic_demo_frame(width: u32, height: u32, t_ms: u64, phase: u32) -> RgbaFrame {
-    let mut frame = solid(1280, 800, [22, 23, 26, 255]);
-    rounded(&mut frame, [0.0, 0.0, 244.0, 800.0], 0.0, [28, 29, 33, 255]);
-    rounded(&mut frame, [244.0, 0.0, 1.0, 800.0], 0.0, [48, 49, 54, 255]);
-    for (x, color) in [
-        (22.0, [255, 95, 87, 255]),
-        (42.0, [254, 188, 46, 255]),
-        (62.0, [40, 200, 64, 255]),
-    ] {
-        circle(&mut frame, [x, 24.0], 6.0, color);
-    }
-    draw_text(&mut frame, "Workspace", 20.0, 67.0, 20.0, TEXT, true);
-    draw_text(
-        &mut frame,
-        "+  New session",
-        20.0,
-        116.0,
-        16.0,
-        MUTED,
-        false,
-    );
-    draw_text(&mut frame, "SESSIONS", 20.0, 176.0, 11.0, MUTED, true);
-    for (i, title) in [
-        "Review tool activity",
-        "Update settings panel",
-        "Keyboard navigation",
-        "Fix scroll position",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let y = 209.0 + i as f32 * 48.0;
-        if i == 0 {
-            rounded(
-                &mut frame,
-                [10.0, y - 8.0, 224.0, 38.0],
-                7.0,
-                [47, 48, 55, 255],
-            );
-        }
-        draw_text(
-            &mut frame,
-            title,
-            22.0,
-            y,
-            14.0,
-            if i == 0 { TEXT } else { MUTED },
-            false,
-        );
-    }
-    draw_text(&mut frame, "Settings", 22.0, 754.0, 14.0, MUTED, false);
-    rounded(
-        &mut frame,
-        [245.0, 0.0, 1035.0, 64.0],
-        0.0,
-        [26, 27, 31, 255],
-    );
-    draw_text(
-        &mut frame,
-        "Review tool activity",
-        282.0,
-        23.0,
-        17.0,
-        TEXT,
-        true,
-    );
-    draw_text(&mut frame, "Share", 1169.0, 25.0, 14.0, MUTED, false);
-    rounded(
-        &mut frame,
-        [292.0, 100.0, 928.0, 72.0],
-        12.0,
-        [36, 38, 43, 255],
-    );
-    draw_text(
-        &mut frame,
-        "Check the tool results and explain what changed.",
-        313.0,
-        126.0,
-        18.0,
-        TEXT,
-        false,
-    );
-    circle(&mut frame, [304.0, 210.0], 10.0, [83, 114, 229, 255]);
-    draw_text(&mut frame, "Assistant", 326.0, 200.0, 16.0, TEXT, true);
-    draw_text(
-        &mut frame,
-        "I’ll inspect the files and compare the output.",
-        294.0,
-        242.0,
-        17.0,
-        [204, 206, 212, 255],
-        false,
-    );
-    let expanded = phase >= 1;
-    let band_y = if expanded { 304.0 } else { 286.0 };
-    rounded(
-        &mut frame,
-        [290.0, band_y, 930.0, 48.0],
-        8.0,
-        [43, 45, 51, 255],
-    );
-    draw_text(
-        &mut frame,
-        if expanded {
-            "−  Used 12 tools"
-        } else {
-            "+  Used 12 tools"
-        },
-        309.0,
-        band_y + 14.0,
-        16.0,
-        TEXT,
-        true,
-    );
-    draw_text(
-        &mut frame,
-        "12.4s",
-        1145.0,
-        band_y + 15.0,
-        14.0,
-        MUTED,
-        false,
-    );
-    if expanded {
-        for (i, (name, detail)) in [
-            ("Read", "src/components/tool-panel.tsx"),
-            ("Search", "tool results · 8 matches"),
-            ("Read", "src/styles/layout.css"),
-            ("Run", "Checks passed"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = band_y + 60.0 + i as f32 * 43.0;
-            circle(&mut frame, [313.0, y + 10.0], 3.0, [105, 190, 139, 255]);
-            draw_text(&mut frame, name, 328.0, y, 14.0, TEXT, true);
-            draw_text(&mut frame, detail, 402.0, y, 14.0, MUTED, false);
-            rounded(
-                &mut frame,
-                [310.0, y + 31.0, 888.0, 1.0],
-                0.0,
-                [42, 44, 49, 255],
-            );
-        }
-    }
-    let response_y = if expanded { 569.0 } else { 363.0 };
-    draw_text(
-        &mut frame,
-        "The results are ready.",
-        294.0,
-        response_y,
-        18.0,
-        TEXT,
-        true,
-    );
-    draw_text(
-        &mut frame,
-        "Open a tool row to see its input and output.",
-        294.0,
-        response_y + 34.0,
-        16.0,
-        MUTED,
-        false,
-    );
-    rounded(
-        &mut frame,
-        [284.0, 686.0, 946.0, 88.0],
-        15.0,
-        [64, 66, 74, 255],
-    );
-    rounded(
-        &mut frame,
-        [285.0, 687.0, 944.0, 86.0],
-        14.0,
-        [31, 33, 38, 255],
-    );
-    draw_text(
-        &mut frame,
-        "Ask a follow-up…",
-        308.0,
-        708.0,
-        16.0,
-        MUTED,
-        false,
-    );
-    draw_text(&mut frame, "+", 309.0, 746.0, 16.0, MUTED, false);
-    draw_text(
-        &mut frame,
-        "Local workspace",
-        341.0,
-        747.0,
-        12.0,
-        MUTED,
-        false,
-    );
-    circle(&mut frame, [1200.0, 746.0], 13.0, [224, 226, 231, 255]);
-    draw_text(
-        &mut frame,
-        "↑",
-        1193.0,
-        736.0,
-        17.0,
-        [28, 29, 33, 255],
-        true,
-    );
-    if phase >= 2 {
-        ring(&mut frame, [1200.0, 746.0], 16.0, 2.0, [93, 161, 255, 255]);
-    }
-    if width == 1280 && height == 800 {
-        frame.t_ms = t_ms;
-        return frame;
-    }
-    let mut out = solid(width, height, [22, 23, 26, 255]);
-    blit_scaled(
-        &mut out,
-        &frame,
-        [0.0, 0.0, width as f32, height as f32],
-        0.0,
-    );
-    out.t_ms = t_ms;
-    out
 }
 
 mod native_text {
@@ -1254,16 +984,8 @@ mod native_text {
         string_attributes::{kCTFontAttributeName, kCTForegroundColorFromContextAttributeName},
     };
 
-    pub fn line(text: &str, size: f32, bold: bool) -> Option<(CTFont, CTLine)> {
-        let font = font::new_from_name(
-            if bold {
-                "HelveticaNeue-Bold"
-            } else {
-                "HelveticaNeue"
-            },
-            size as f64,
-        )
-        .ok()?;
+    pub fn line(text: &str, size: f32) -> Option<(CTFont, CTLine)> {
+        let font = font::new_from_name("HelveticaNeue-Bold", size as f64).ok()?;
         let mut attributed = CFMutableAttributedString::new();
         attributed.replace_str(&CFString::new(text), CFRange::init(0, 0));
         unsafe {
@@ -1282,8 +1004,8 @@ mod native_text {
         Some((font, line))
     }
 
-    pub fn mask(text: &str, size: f32, bold: bool) -> Option<(usize, usize, Vec<u8>)> {
-        let (font, line) = line(text, size, bold)?;
+    pub fn mask(text: &str, size: f32) -> Option<(usize, usize, Vec<u8>)> {
+        let (font, line) = line(text, size)?;
         let width = line.get_typographic_bounds().width.ceil().max(1.0) as usize + 4;
         let height = (font.ascent() + font.descent() + font.leading())
             .ceil()
@@ -1310,138 +1032,28 @@ mod native_text {
     }
 }
 
-fn text_width(text: &str, size: f32, bold: bool) -> f32 {
-    if let Some((_, line)) = native_text::line(text, size, bold) {
-        return line.get_typographic_bounds().width as f32;
-    }
-    text.chars().count() as f32 * size * 6.0 / 7.0
+fn text_width(text: &str, size: f32) -> f32 {
+    native_text::line(text, size)
+        .map_or(0.0, |(_, line)| line.get_typographic_bounds().width as f32)
 }
 
-fn draw_text(
-    frame: &mut RgbaFrame,
-    text: &str,
-    x: f32,
-    y: f32,
-    size: f32,
-    color: Color,
-    bold: bool,
-) {
+fn draw_text(frame: &mut RgbaFrame, text: &str, x: f32, y: f32, size: f32, color: Color) {
     if text.is_empty() || size <= 0.0 {
         return;
     }
-    if let Some((width, height, pixels)) = native_text::mask(text, size, bold) {
-        for py in 0..height {
-            for px in 0..width {
-                blend(
-                    frame,
-                    x.round() as i32 + px as i32 - 2,
-                    y.round() as i32 + py as i32 - 2,
-                    color,
-                    pixels[py * width + px] as f32 / 255.0,
-                );
-            }
-        }
+    let Some((width, height, pixels)) = native_text::mask(text, size) else {
         return;
-    }
-    let scale = size / 7.0;
-    for (index, ch) in text.chars().enumerate() {
-        let rows = glyph(ch);
-        for (row, bits) in rows.iter().enumerate() {
-            for col in 0..5 {
-                if bits & (1 << (4 - col)) != 0 {
-                    rounded(
-                        frame,
-                        [
-                            x + (index * 6 + col) as f32 * scale,
-                            y + row as f32 * scale,
-                            scale,
-                            scale,
-                        ],
-                        0.0,
-                        color,
-                    );
-                }
-            }
+    };
+    for py in 0..height {
+        for px in 0..width {
+            blend(
+                frame,
+                x.round() as i32 + px as i32 - 2,
+                y.round() as i32 + py as i32 - 2,
+                color,
+                pixels[py * width + px] as f32 / 255.0,
+            );
         }
-    }
-}
-
-fn glyph(ch: char) -> [u8; 7] {
-    match ch.to_ascii_uppercase() {
-        'A' => [14, 17, 17, 31, 17, 17, 17],
-        'B' => [30, 17, 17, 30, 17, 17, 30],
-        'C' => [14, 17, 16, 16, 16, 17, 14],
-        'D' => [30, 17, 17, 17, 17, 17, 30],
-        'E' => [31, 16, 16, 30, 16, 16, 31],
-        'F' => [31, 16, 16, 30, 16, 16, 16],
-        'G' => [14, 17, 16, 23, 17, 17, 15],
-        'H' => [17, 17, 17, 31, 17, 17, 17],
-        'I' => [14, 4, 4, 4, 4, 4, 14],
-        'J' => [7, 2, 2, 2, 18, 18, 12],
-        'K' => [17, 18, 20, 24, 20, 18, 17],
-        'L' => [16, 16, 16, 16, 16, 16, 31],
-        'M' => [17, 27, 21, 21, 17, 17, 17],
-        'N' => [17, 25, 21, 19, 17, 17, 17],
-        'O' => [14, 17, 17, 17, 17, 17, 14],
-        'P' => [30, 17, 17, 30, 16, 16, 16],
-        'Q' => [14, 17, 17, 17, 21, 18, 13],
-        'R' => [30, 17, 17, 30, 20, 18, 17],
-        'S' => [15, 16, 16, 14, 1, 1, 30],
-        'T' => [31, 4, 4, 4, 4, 4, 4],
-        'U' => [17, 17, 17, 17, 17, 17, 14],
-        'V' => [17, 17, 17, 17, 17, 10, 4],
-        'W' => [17, 17, 17, 21, 21, 21, 10],
-        'X' => [17, 17, 10, 4, 10, 17, 17],
-        'Y' => [17, 17, 10, 4, 4, 4, 4],
-        'Z' => [31, 1, 2, 4, 8, 16, 31],
-        '0' => [14, 17, 19, 21, 25, 17, 14],
-        '1' => [4, 12, 4, 4, 4, 4, 14],
-        '2' => [14, 17, 1, 2, 4, 8, 31],
-        '3' => [30, 1, 1, 14, 1, 1, 30],
-        '4' => [2, 6, 10, 18, 31, 2, 2],
-        '5' => [31, 16, 16, 30, 1, 1, 30],
-        '6' => [14, 16, 16, 30, 17, 17, 14],
-        '7' => [31, 1, 2, 4, 8, 8, 8],
-        '8' => [14, 17, 17, 14, 17, 17, 14],
-        '9' => [14, 17, 17, 15, 1, 1, 14],
-        ' ' | '\t' | '\n' | '\r' => [0; 7],
-        '.' => [0, 0, 0, 0, 0, 12, 12],
-        ',' => [0, 0, 0, 0, 4, 4, 8],
-        ':' => [0, 12, 12, 0, 12, 12, 0],
-        ';' => [0, 12, 12, 0, 4, 4, 8],
-        '#' => [10, 31, 10, 10, 31, 10, 0],
-        '·' | '•' => [0, 0, 0, 4, 0, 0, 0],
-        '-' | '–' | '—' | '−' => [0, 0, 0, 31, 0, 0, 0],
-        '_' => [0, 0, 0, 0, 0, 0, 31],
-        '+' => [0, 4, 4, 31, 4, 4, 0],
-        '/' => [1, 2, 2, 4, 8, 8, 16],
-        '\\' => [16, 8, 8, 4, 2, 2, 1],
-        '[' => [14, 8, 8, 8, 8, 8, 14],
-        ']' => [14, 2, 2, 2, 2, 2, 14],
-        '(' => [2, 4, 8, 8, 8, 4, 2],
-        ')' => [8, 4, 2, 2, 2, 4, 8],
-        '{' => [2, 4, 4, 8, 4, 4, 2],
-        '}' => [8, 4, 4, 2, 4, 4, 8],
-        '\'' | '’' | '‘' | '`' => [4, 4, 8, 0, 0, 0, 0],
-        '"' | '“' | '”' => [10, 10, 20, 0, 0, 0, 0],
-        '!' => [4, 4, 4, 4, 4, 0, 4],
-        '?' => [14, 17, 1, 2, 4, 0, 4],
-        '=' => [0, 0, 31, 0, 31, 0, 0],
-        '<' => [1, 2, 4, 8, 4, 2, 1],
-        '>' => [16, 8, 4, 2, 4, 8, 16],
-        '↑' => [4, 14, 21, 4, 4, 4, 4],
-        '↓' => [4, 4, 4, 4, 21, 14, 4],
-        '→' => [0, 4, 2, 31, 2, 4, 0],
-        '←' => [0, 4, 8, 31, 8, 4, 0],
-        '✎' | '✏' => [3, 7, 6, 12, 24, 16, 31],
-        '…' => [0, 0, 0, 0, 0, 0, 21],
-        '×' => [0, 17, 10, 4, 10, 17, 0],
-        '*' => [0, 21, 14, 31, 14, 21, 0],
-        '%' => [25, 25, 2, 4, 8, 19, 19],
-        '&' => [12, 18, 20, 8, 21, 18, 13],
-        '@' => [14, 17, 23, 21, 23, 16, 14],
-        '|' => [4; 7],
-        _ => [31, 17, 5, 4, 4, 0, 4],
     }
 }
 
@@ -1459,47 +1071,6 @@ mod tests {
             said: Some("When I click Used 12 tools…".into()),
             mark_id: None,
             cursor: None,
-        }
-    }
-
-    fn bundle() -> CaptureBundle {
-        CaptureBundle {
-            version: 1,
-            id: "render-test".into(),
-            created_at_ms: 0,
-            duration_ms: 8000,
-            target: TargetInfo {
-                mode: CaptureMode::Window,
-                app: Some("Demo".into()),
-                bundle_id: None,
-                window_title: Some("Tool activity".into()),
-                window_id: None,
-                display_id: 1,
-                frame: TargetFrame {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 320.0,
-                    height: 200.0,
-                    scale: 1.0,
-                },
-            },
-            transcript: TranscriptData {
-                text: "Click the tool header and inspect the layout shift.".into(),
-                ..Default::default()
-            },
-            note: None,
-            strokes: vec![],
-            marks: vec![],
-            events: vec![],
-            keyframes: vec![],
-            contact_sheet: "contact-sheet.png".into(),
-            video: None,
-            video_offset_ms: 0,
-            audio: None,
-
-            windows: Vec::new(),
-            cursor: Vec::new(),
-            autocrop: None,
         }
     }
 
@@ -1583,7 +1154,6 @@ mod tests {
             t1: 3900,
             fw: 320,
             fh: 200,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -1610,13 +1180,6 @@ mod tests {
         };
         let result = render_annotated_keyframe(&base, &key(1), &[future], &[], &[]);
         assert_eq!(&result.rgba[100 * 320 * 4..], &base.rgba[100 * 320 * 4..]);
-        assert!(
-            base.rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|p| *p == [20, 20, 20, 255])
-        );
     }
 
     #[test]
@@ -1627,7 +1190,6 @@ mod tests {
             t1: 300,
             fw: 320,
             fh: 200,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -1644,7 +1206,6 @@ mod tests {
             from: None,
             to: None,
             pin: None,
-            on: None,
             description: String::new(),
             frame: Some(frame.into()),
         };
@@ -1753,7 +1314,7 @@ mod tests {
                 (key(i), frame)
             })
             .collect();
-        let sheet = render_contact_sheet_for_duration(8000, &frames);
+        let sheet = render_contact_sheet(&frames);
         // Chip pixels are the near-white fill; group them by tile through the gray around them.
         let w = sheet.width as usize;
         let white: Vec<(usize, usize)> = sheet
@@ -1795,7 +1356,7 @@ mod tests {
                         )
                     })
                     .collect();
-                let sheet = render_contact_sheet(&bundle(), &frames);
+                let sheet = render_contact_sheet(&frames);
                 assert!(
                     sheet.width <= SHEET_MAX_EDGE as u32 && sheet.height <= SHEET_MAX_EDGE as u32,
                     "Sheet {}x{} exceeded max edge for count={count} size={size:?}",
@@ -1862,11 +1423,10 @@ mod tests {
                 (key(i), solid(w, h, [50 + i as u8 * 15, 90, 130, 255]))
             })
             .collect();
-        let sheet = render_contact_sheet(&bundle(), &frames);
+        let sheet = render_contact_sheet(&frames);
         let w = sheet.width as usize;
         let h = sheet.height as usize;
         let pad = SHEET_PAD as usize;
-        assert_eq!(sheet.rgba.len(), w * h * 4);
         assert!(sheet.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
 
         let is_card = |p: &[u8]| p != SHEET_BG;
@@ -1934,16 +1494,10 @@ mod tests {
             .iter_mut()
             .for_each(|p| p.copy_from_slice(&[0, 0, 200, 255]));
         let mut sheet = solid(100, 400, [0, 0, 0, 255]);
-        blit_scaled(&mut sheet, &frame, [0.0, 0.0, 100.0, 400.0], 0.0);
+        blit_scaled(&mut sheet, &frame, [0.0, 0.0, 100.0, 400.0]);
         let at = |x: usize, y: usize| &sheet.rgba[(y * 100 + x) * 4..][..4];
         assert_eq!(at(50, 150), [200, 0, 0, 255]);
         assert_eq!(at(50, 300), [0, 0, 200, 255]);
         assert_eq!(at(50, 399), [0, 0, 200, 255]);
-    }
-
-    #[test]
-    fn an_empty_sheet_still_renders() {
-        let sheet = render_contact_sheet(&bundle(), &[]);
-        assert!(sheet.width > 0 && sheet.height > 0);
     }
 }

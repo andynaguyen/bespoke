@@ -66,45 +66,25 @@ fn paste_direct(text: &str, app_handle: &AppHandle) -> Result<(), String> {
 }
 
 pub(crate) fn send_return_key(enigo: &mut Enigo, key_type: AutoSubmitKey) -> Result<(), String> {
-    match key_type {
-        AutoSubmitKey::Enter => {
-            enigo
-                .key(Key::Return, Direction::Press)
-                .map_err(|e| format!("Failed to press Return key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Release)
-                .map_err(|e| format!("Failed to release Return key: {}", e))?;
-        }
-        AutoSubmitKey::CtrlEnter => {
-            enigo
-                .key(Key::Control, Direction::Press)
-                .map_err(|e| format!("Failed to press Control key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Press)
-                .map_err(|e| format!("Failed to press Return key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Release)
-                .map_err(|e| format!("Failed to release Return key: {}", e))?;
-            enigo
-                .key(Key::Control, Direction::Release)
-                .map_err(|e| format!("Failed to release Control key: {}", e))?;
-        }
-        AutoSubmitKey::CmdEnter => {
-            enigo
-                .key(Key::Meta, Direction::Press)
-                .map_err(|e| format!("Failed to press Meta/Cmd key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Press)
-                .map_err(|e| format!("Failed to press Return key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Release)
-                .map_err(|e| format!("Failed to release Return key: {}", e))?;
-            enigo
-                .key(Key::Meta, Direction::Release)
-                .map_err(|e| format!("Failed to release Meta/Cmd key: {}", e))?;
-        }
-    }
+    let modifier = match key_type {
+        AutoSubmitKey::Enter => None,
+        AutoSubmitKey::CtrlEnter => Some(Key::Control),
+        AutoSubmitKey::CmdEnter => Some(Key::Meta),
+    };
+    let mut send = |key: Key, direction: Direction| {
+        enigo
+            .key(key, direction)
+            .map_err(|e| format!("Failed to send {key:?} {direction:?}: {e}"))
+    };
 
+    if let Some(modifier) = modifier {
+        send(modifier, Direction::Press)?;
+    }
+    send(Key::Return, Direction::Press)?;
+    send(Key::Return, Direction::Release)?;
+    if let Some(modifier) = modifier {
+        send(modifier, Direction::Release)?;
+    }
     Ok(())
 }
 

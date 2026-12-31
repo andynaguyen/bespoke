@@ -131,6 +131,19 @@ struct Candidate {
     cursor: Option<[f32; 2]>,
 }
 
+fn par_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = items
+            .chunks(items.len().div_ceil(6).max(1))
+            .map(|chunk| scope.spawn(|| chunk.iter().map(&map).collect::<Vec<_>>()))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect()
+    })
+}
+
 fn nearest_frame(frames: &[&RgbaFrame], t: u64) -> usize {
     let after = frames.partition_point(|frame| frame.t_ms < t);
     if after == 0 {
@@ -155,6 +168,7 @@ const GROUP_MS: u64 = 20_000;
 const GROUP_STROKES: usize = 12;
 const COVERAGE_WORDS: f32 = 100.0;
 const COVERAGE_MS: f32 = 35_000.0;
+const BELOW_EVERY_OTHER_CANDIDATE: f32 = 100.0;
 
 fn group_marks(
     frames: &[&RgbaFrame],
@@ -166,26 +180,8 @@ fn group_marks(
     let mut drawn = at.clone();
     drawn.sort_unstable();
     drawn.dedup();
-    let grids: Vec<(usize, LumaGrid)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = drawn
-            .chunks(drawn.len().div_ceil(6).max(1))
-            .map(|chunk| {
-                scope.spawn(move || -> Vec<_> {
-                    chunk.iter().map(|&f| (f, luma_grid(frames[f]))).collect()
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().unwrap())
-            .collect()
-    });
-    let grid = |i: usize| {
-        grids
-            .iter()
-            .find(|(f, _)| *f == at[i])
-            .map(|(_, grid)| grid)
-    };
+    let grids = par_map(&drawn, |&f| luma_grid(frames[f]));
+    let grid = |i: usize| &grids[drawn.partition_point(|&f| f < at[i])];
     let ink = |group: &[usize]| group.iter().map(|&i| marks[i].strokes.len()).sum::<usize>();
     let spread = |group: &[usize], last: usize| {
         let [x0, y0, x1, y1] =
@@ -209,10 +205,7 @@ fn group_marks(
         ];
         group
             .iter()
-            .map(|&j| match (grid(j), grid(last)) {
-                (Some(a), Some(b)) => region_diff(a, b, around),
-                _ => 1.0,
-            })
+            .map(|&j| region_diff(grid(j), grid(last), around))
             .fold(0.0, f32::max)
     };
     let mut order: Vec<usize> = (0..marks.len()).collect();
@@ -297,20 +290,6 @@ fn word_count(text: &str) -> usize {
         .filter(|w| w.chars().any(char::is_alphanumeric))
         .count()
         .max(1)
-}
-
-fn align_transcript(
-    selected: &mut [(Keyframe, RgbaFrame)],
-    anchors: &[u64],
-    transcript: &TranscriptData,
-) {
-    let times: Vec<u64> = selected.iter().map(|(frame, _)| frame.t).collect();
-    for ((frame, _), said) in selected
-        .iter_mut()
-        .zip(said_per_keyframe(&times, anchors, transcript))
-    {
-        frame.said = said;
-    }
 }
 
 pub fn said_per_keyframe(
@@ -404,7 +383,6 @@ pub fn said_per_keyframe(
 
 pub fn select_keyframes(
     frames: &[RgbaFrame],
-    strokes: &[Stroke],
     marks: &mut [Mark],
     events: &[InteractionEvent],
     transcript: &TranscriptData,
@@ -413,31 +391,12 @@ pub fn select_keyframes(
     for mark in marks.iter_mut() {
         mark.frame = None;
     }
-    if frames.is_empty() || max_keyframes == 0 {
+    if frames.is_empty() {
         return Vec::new();
     }
     let mut frames: Vec<_> = frames.iter().collect();
     frames.sort_by_key(|frame| frame.t_ms);
-    let thumbnails: Vec<_> = if frames.len() >= 128 {
-        let chunk_size = frames.len().div_ceil(6).max(1);
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = frames
-                .chunks(chunk_size)
-                .map(|chunk| {
-                    scope.spawn(move || -> Vec<[f32; THUMB_PIXELS]> {
-                        chunk.iter().map(|frame| luma_thumbnail(frame)).collect()
-                    })
-                })
-                .collect();
-            let mut out = Vec::with_capacity(frames.len());
-            for worker in workers {
-                out.extend(worker.join().unwrap());
-            }
-            out
-        })
-    } else {
-        frames.iter().map(|frame| luma_thumbnail(frame)).collect()
-    };
+    let thumbnails = par_map(&frames, |frame| luma_thumbnail(frame));
     let settled = settled_events(events);
     let actions: Vec<u64> = settled
         .iter()
@@ -496,37 +455,8 @@ pub fn select_keyframes(
                     cursor: Some([*x, *y]),
                 });
             }
-            InteractionEvent::Point { t, x, y, .. } => candidates.push(Candidate {
-                frame: nearest_frame(&frames, *t),
-                span: (*t, *t),
-                score: 55.0,
-                reason: KeyframeReason::Laser,
-                marks: Vec::new(),
-                event: describe_event(&event),
-                cursor: Some([*x, *y]),
-            }),
             _ => {}
         }
-    }
-    for stroke in strokes.iter().filter(|s| s.laser) {
-        let cursor = stroke.normalized_points().last().copied();
-        let label = stroke
-            .on
-            .as_ref()
-            .map(|on| format!(" “{on}”"))
-            .unwrap_or_default();
-        let position = cursor
-            .map(|[x, y]| format!(" (x {x:.2}, y {y:.2})"))
-            .unwrap_or_default();
-        candidates.push(Candidate {
-            frame: nearest_frame(&frames, stroke.t1),
-            span: (stroke.t0, stroke.t1),
-            score: 55.0,
-            reason: KeyframeReason::Laser,
-            marks: Vec::new(),
-            event: format!("pointed at{label}{position}"),
-            cursor,
-        });
     }
     let mut transitions: Vec<(usize, (u64, u64), f32)> = Vec::new();
     let mut transition: Option<(usize, u64, f32)> = None;
@@ -575,7 +505,7 @@ pub fn select_keyframes(
                 ),
                 None => (
                     nearest_frame(&frames, word.t0 + 150),
-                    score,
+                    score - BELOW_EVERY_OTHER_CANDIDATE,
                     format!("said “{cue}”"),
                 ),
             };
@@ -604,14 +534,9 @@ pub fn select_keyframes(
         });
     }
     candidates.sort_by(|a, b| {
-        let a_unsnapped_speech =
-            a.reason == KeyframeReason::Speech && !a.event.ends_with("as the screen changed");
-        let b_unsnapped_speech =
-            b.reason == KeyframeReason::Speech && !b.event.ends_with("as the screen changed");
         a.marks
             .is_empty()
             .cmp(&b.marks.is_empty())
-            .then_with(|| a_unsnapped_speech.cmp(&b_unsnapped_speech))
             .then_with(|| b.score.total_cmp(&a.score))
             .then_with(|| frames[a.frame].t_ms.cmp(&frames[b.frame].t_ms))
     });
@@ -658,31 +583,28 @@ pub fn select_keyframes(
             selected.push(candidate);
         }
     }
-    if selected.len() > 1 {
-        let non_speech_frames: Vec<usize> = selected
-            .iter()
-            .filter(|c| c.reason != KeyframeReason::Speech)
-            .map(|c| c.frame)
-            .collect();
-        if !non_speech_frames.is_empty() {
-            selected.retain(|c| {
-                c.reason != KeyframeReason::Speech
-                    || non_speech_frames.iter().all(|&other_frame| {
-                        scene_transition_diff(&thumbnails[other_frame], &thumbnails[c.frame])
-                            >= CUE_NOVELTY
-                    })
-            });
-        }
-    }
+    let non_speech_frames: Vec<usize> = selected
+        .iter()
+        .filter(|c| c.reason != KeyframeReason::Speech)
+        .map(|c| c.frame)
+        .collect();
+    selected.retain(|c| {
+        c.reason != KeyframeReason::Speech
+            || non_speech_frames.iter().all(|&other_frame| {
+                scene_transition_diff(&thumbnails[other_frame], &thumbnails[c.frame]) >= CUE_NOVELTY
+            })
+    });
     selected.sort_by_key(|candidate| frames[candidate.frame].t_ms);
     let anchors: Vec<u64> = selected
         .iter()
         .map(|c| c.span.0.min(frames[c.frame].t_ms))
         .collect();
-    let mut out: Vec<_> = selected
+    let times: Vec<u64> = selected.iter().map(|c| frames[c.frame].t_ms).collect();
+    selected
         .into_iter()
+        .zip(said_per_keyframe(&times, &anchors, transcript))
         .enumerate()
-        .map(|(i, candidate)| {
+        .map(|(i, (candidate, said))| {
             let index = i + 1;
             let file = format!("frames/frame-{index:02}.png");
             for &j in &candidate.marks {
@@ -697,16 +619,14 @@ pub fn select_keyframes(
                     reason: candidate.reason,
                     file,
                     event: candidate.event,
-                    said: None,
+                    said,
                     mark_id,
                     cursor: candidate.cursor,
                 },
                 frame.clone(),
             )
         })
-        .collect();
-    align_transcript(&mut out, &anchors, transcript);
-    out
+        .collect()
 }
 
 fn cover_long_stretches(
@@ -849,6 +769,15 @@ mod tests {
         RgbaFrame::new(t, 2, 2, [gray, gray, gray, 255].repeat(4))
     }
 
+    fn select(
+        frames: &[RgbaFrame],
+        marks: &mut [Mark],
+        events: &[InteractionEvent],
+        transcript: &TranscriptData,
+    ) -> Vec<(Keyframe, RgbaFrame)> {
+        select_keyframes(frames, marks, events, transcript, MAX_KEYFRAMES)
+    }
+
     fn mark(id: &str, t: u64) -> Mark {
         Mark {
             id: id.into(),
@@ -860,7 +789,6 @@ mod tests {
             from: None,
             to: None,
             pin: None,
-            on: None,
             description: "tapped x 0.50, y 0.50".into(),
             frame: None,
         }
@@ -871,8 +799,6 @@ mod tests {
             t,
             x: 0.5,
             y: 0.5,
-            label: None,
-            role: None,
             button: None,
         }
     }
@@ -897,7 +823,6 @@ mod tests {
         let mut marks = vec![mark("m1", 2000), mark("m2", 2200), mark("m3", 2200)];
         let selected = select_keyframes(
             &frames,
-            &[],
             &mut marks,
             &[click(750)],
             &TranscriptData::default(),
@@ -926,8 +851,7 @@ mod tests {
         let mut marks: Vec<_> = (0..8)
             .map(|i| mark(&format!("m{}", i + 1), i * 2_000 + 1_000))
             .collect();
-        let selected =
-            select_keyframes(&frames, &[], &mut marks, &[], &TranscriptData::default(), 7);
+        let selected = select_keyframes(&frames, &mut marks, &[], &TranscriptData::default(), 7);
         assert_eq!(selected.len(), 7);
         assert!(marks.iter().all(|m| m.frame.is_some()));
         assert_eq!(marks[4].frame, marks[5].frame);
@@ -939,14 +863,7 @@ mod tests {
             .enumerate()
             .map(|(i, &t)| mark(&format!("m{}", i + 1), t))
             .collect();
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut marks,
-            &[],
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
+        let selected = select(&frames, &mut marks, &[], &TranscriptData::default());
         let at: Vec<_> = selected.iter().map(|(k, _)| k.t).collect();
         assert_eq!(at, [20_000, 40_000]);
         assert!(marks.iter().all(|m| m.frame.is_some()));
@@ -961,14 +878,7 @@ mod tests {
             frame(1500, 255),
             frame(1750, 255),
         ];
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &[],
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
+        let selected = select(&frames, &mut [], &[], &TranscriptData::default());
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].0.reason, KeyframeReason::SceneChange);
         assert_eq!(selected[0].0.t, 1500);
@@ -981,7 +891,7 @@ mod tests {
         let mut marks = vec![mark("m1", 1000), mark("m2", 4000)];
         let transcript = TranscriptData {
             text: "Make this smaller, and move that.".into(),
-            words: [
+            words: words(&[
                 (0, "Make"),
                 (1000, "this"),
                 (2000, "smaller"),
@@ -989,14 +899,7 @@ mod tests {
                 (3000, "and"),
                 (4000, "move"),
                 (7000, "that."),
-            ]
-            .into_iter()
-            .map(|(t, text)| WordTiming {
-                t0: t,
-                t1: t + 100,
-                text: text.into(),
-            })
-            .collect(),
+            ]),
             segments: vec![TranscriptSegment {
                 t0: 0,
                 t1: 7100,
@@ -1004,7 +907,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let selected = select_keyframes(&frames, &[], &mut marks, &[], &transcript, MAX_KEYFRAMES);
+        let selected = select(&frames, &mut marks, &[], &transcript);
         assert_eq!(selected[0].0.said.as_deref(), Some("Make this smaller,"));
         assert_eq!(selected[1].0.said.as_deref(), Some("and move that."));
     }
@@ -1028,13 +931,12 @@ mod tests {
             ],
             ..Default::default()
         };
-        let selected = select_keyframes(&frames, &[], &mut [], &events, &transcript, MAX_KEYFRAMES);
+        let selected = select(&frames, &mut [], &events, &transcript);
         assert_eq!(selected.len(), 2);
         assert_eq!(selected[0].0.said.as_deref(), Some("First thought."));
         assert_eq!(selected[1].0.said.as_deref(), Some("Second thought."));
 
-        let static_speech =
-            select_keyframes(&frames, &[], &mut [], &[], &transcript, MAX_KEYFRAMES);
+        let static_speech = select(&frames, &mut [], &[], &transcript);
         assert_eq!(static_speech.len(), 1);
         assert_eq!(static_speech[0].0.reason, KeyframeReason::Initial);
         let mut long_marks = vec![
@@ -1051,29 +953,15 @@ mod tests {
         ];
         let span_frames = vec![frame(600, 0), frame(5000, 255)];
         let span_transcript = TranscriptData {
-            words: [
+            words: words(&[
                 (400, "First."),
                 (2000, "Started"),
                 (2600, "drawing"),
                 (4800, "this."),
-            ]
-            .into_iter()
-            .map(|(t, text)| WordTiming {
-                t0: t,
-                t1: t + 100,
-                text: text.into(),
-            })
-            .collect(),
+            ]),
             ..Default::default()
         };
-        let span_selected = select_keyframes(
-            &span_frames,
-            &[],
-            &mut long_marks,
-            &[],
-            &span_transcript,
-            MAX_KEYFRAMES,
-        );
+        let span_selected = select(&span_frames, &mut long_marks, &[], &span_transcript);
         assert_eq!(span_selected[0].0.said.as_deref(), Some("First."));
         assert_eq!(
             span_selected[1].0.said.as_deref(),
@@ -1105,7 +993,7 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let selected = select_keyframes(&frames, &[], &mut [], &[], &transcript, MAX_KEYFRAMES);
+        let selected = select(&frames, &mut [], &[], &transcript);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].0.reason, KeyframeReason::Speech);
         assert_eq!(
@@ -1121,14 +1009,7 @@ mod tests {
             words: words(&[(3_500, "Look"), (3_700, "here.")]),
             ..Default::default()
         };
-        let selected2 = select_keyframes(
-            &changing,
-            &[],
-            &mut [],
-            &[],
-            &cue_after_change,
-            MAX_KEYFRAMES,
-        );
+        let selected2 = select(&changing, &mut [], &[], &cue_after_change);
         assert_eq!(selected2.len(), 1);
         assert_eq!(selected2[0].0.reason, KeyframeReason::SceneChange);
     }
@@ -1150,14 +1031,7 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &[click(500), click(2_600)],
-            &transcript,
-            MAX_KEYFRAMES,
-        );
+        let selected = select(&frames, &mut [], &[click(500), click(2_600)], &transcript);
         assert_eq!(selected.len(), 2);
         assert_eq!(
             selected[0].0.said.as_deref(),
@@ -1186,14 +1060,7 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &[click(500)],
-            &transcript,
-            MAX_KEYFRAMES,
-        );
+        let selected = select(&frames, &mut [], &[click(500)], &transcript);
         assert_eq!(
             selected.len(),
             2,
@@ -1215,7 +1082,7 @@ mod tests {
             estimated: true,
             ..Default::default()
         };
-        let selected = select_keyframes(&frames, &[], &mut [], &[], &transcript, MAX_KEYFRAMES);
+        let selected = select(&frames, &mut [], &[], &transcript);
         assert!(
             selected
                 .iter()
@@ -1241,7 +1108,7 @@ mod tests {
             words: words(&talk),
             ..Default::default()
         };
-        let selected = select_keyframes(&frames, &[], &mut [], &[], &transcript, 4);
+        let selected = select_keyframes(&frames, &mut [], &[], &transcript, 4);
         let at: Vec<_> = selected.iter().map(|(k, _)| k.t).collect();
         assert_eq!(at.len(), 4, "{at:?}");
         assert!(at[0] <= 30_000 && at[1] <= 60_000, "{at:?}");
@@ -1252,10 +1119,7 @@ mod tests {
         assert!(most <= Some(120), "{most:?}");
 
         let still: Vec<_> = (0..=240).map(|i| frame(i * 500, 90)).collect();
-        assert_eq!(
-            select_keyframes(&still, &[], &mut [], &[], &transcript, MAX_KEYFRAMES).len(),
-            1
-        );
+        assert_eq!(select(&still, &mut [], &[], &transcript).len(), 1);
     }
 
     #[test]
@@ -1269,7 +1133,7 @@ mod tests {
             _ => 210,
         };
         let frames: Vec<_> = (0..=300).map(|i| frame(i * 500, gray(i * 500))).collect();
-        let selected = select_keyframes(&frames, &[], &mut [], &[], &TranscriptData::default(), 2);
+        let selected = select_keyframes(&frames, &mut [], &[], &TranscriptData::default(), 2);
         let at: Vec<_> = selected.iter().map(|(k, _)| k.t).collect();
         assert_eq!(at, [70_000, 138_000]);
     }
@@ -1278,13 +1142,11 @@ mod tests {
     fn groups_close_at_a_click_or_too_much_ink() {
         let frames: Vec<_> = (0..=40).map(|i| frame(i * 250, 128)).collect();
         let mut marks = vec![mark("m1", 2_000), mark("m2", 4_000)];
-        select_keyframes(
+        select(
             &frames,
-            &[],
             &mut marks,
             &[click(3_000)],
             &TranscriptData::default(),
-            MAX_KEYFRAMES,
         );
         assert_ne!(marks[0].frame, marks[1].frame);
 
@@ -1293,14 +1155,7 @@ mod tests {
             ..mark(id, t)
         };
         let mut marks = vec![heavy("m1", 2_000), heavy("m2", 4_000), heavy("m3", 6_000)];
-        select_keyframes(
-            &frames,
-            &[],
-            &mut marks,
-            &[],
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
+        select(&frames, &mut marks, &[], &TranscriptData::default());
         assert_eq!(marks[0].frame, marks[1].frame);
         assert_ne!(marks[1].frame, marks[2].frame);
     }
@@ -1312,14 +1167,7 @@ mod tests {
             .map(|i| mark(&format!("m{}", i + 1), 1_000 + i * 2_000))
             .collect();
         let clicks: Vec<_> = (0..5).map(|i| click(2_000 + i * 2_000)).collect();
-        select_keyframes(
-            &frames,
-            &[],
-            &mut marks,
-            &clicks,
-            &TranscriptData::default(),
-            3,
-        );
+        select_keyframes(&frames, &mut marks, &clicks, &TranscriptData::default(), 3);
         let frames_of: Vec<_> = marks.iter().map(|m| m.frame.clone().unwrap()).collect();
         assert_eq!(frames_of[0], frames_of[1]);
         assert_eq!(frames_of[2], frames_of[3]);
@@ -1330,22 +1178,20 @@ mod tests {
 
     #[test]
     fn nothing_cuts_into_a_drawing_session() {
-        let frames: Vec<_> = (0..=40).map(|i| frame(i * 250, 128)).collect();
-        let mut marks = vec![mark("m1", 2_000), mark("m2", 6_000)];
-        let point = InteractionEvent::Point {
-            t: 4_000,
-            x: 0.5,
-            y: 0.5,
-            label: None,
+        let gray = |t: u64| {
+            if (3_500..5_750).contains(&t) {
+                220
+            } else {
+                128
+            }
         };
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut marks,
-            &[point],
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
+        let frames: Vec<_> = (0..=40).map(|i| frame(i * 250, gray(i * 250))).collect();
+        let mut marks = vec![mark("m1", 2_000), mark("m2", 6_000)];
+        let transcript = TranscriptData {
+            words: words(&[(4_000, "look")]),
+            ..Default::default()
+        };
+        let selected = select(&frames, &mut marks, &[], &transcript);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].0.reason, KeyframeReason::Mark);
     }
@@ -1361,50 +1207,23 @@ mod tests {
     #[test]
     fn fallback_and_empty_inputs() {
         let frames = vec![frame(0, 0), frame(1000, 0), frame(2000, 0)];
-        let selected = select_keyframes(
-            &frames,
-            &[],
-            &mut [],
-            &[],
-            &TranscriptData::default(),
-            MAX_KEYFRAMES,
-        );
+        let selected = select(&frames, &mut [], &[], &TranscriptData::default());
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].0.reason, KeyframeReason::Initial);
         assert_eq!(selected[0].0.t, 1000);
-        assert!(
-            select_keyframes(&frames, &[], &mut [], &[], &TranscriptData::default(), 0).is_empty()
-        );
-        assert!(
-            select_keyframes(
-                &[],
-                &[],
-                &mut [],
-                &[],
-                &TranscriptData::default(),
-                MAX_KEYFRAMES
-            )
-            .is_empty()
-        );
+        assert!(select(&[], &mut [], &[], &TranscriptData::default()).is_empty());
     }
 
     #[test]
     fn a_punctuation_token_at_a_keyframes_start_ends_the_one_before() {
         let transcript = TranscriptData {
-            words: [
+            words: words(&[
                 (0, "Lots"),
                 (500, "of"),
                 (900, "glitches"),
                 (5_000, "."),
                 (5_200, "Yeah"),
-            ]
-            .into_iter()
-            .map(|(t, text)| WordTiming {
-                t0: t,
-                t1: t + 100,
-                text: text.into(),
-            })
-            .collect(),
+            ]),
             ..Default::default()
         };
         assert_eq!(

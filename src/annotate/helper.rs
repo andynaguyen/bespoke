@@ -20,15 +20,7 @@ pub fn path() -> Result<PathBuf> {
 }
 
 fn run<T: for<'de> Deserialize<'de>>(args: &[&std::ffi::OsStr], timeout: Duration) -> Result<T> {
-    run_program(&path()?, args, timeout)
-}
-
-fn run_program<T: for<'de> Deserialize<'de>>(
-    program: &Path,
-    args: &[&std::ffi::OsStr],
-    timeout: Duration,
-) -> Result<T> {
-    let mut child = Command::new(program)
+    let mut child = Command::new(path()?)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -258,10 +250,6 @@ pub fn copy_video(
     out: &Path,
     length_ms: u64,
 ) -> Result<()> {
-    #[derive(Deserialize)]
-    struct Copied {
-        frames: u64,
-    }
     let length = length_ms.to_string();
     let mut args = vec![
         os("copy-video"),
@@ -274,8 +262,7 @@ pub fn copy_video(
     if let Some(narration) = narration {
         args.extend([os("--narration"), narration.as_os_str()]);
     }
-    let copied: Copied = run(&args, Duration::from_secs(300))?;
-    ensure!(copied.frames > 0, "The marked video has no frames");
+    run::<serde_json::Value>(&args, Duration::from_secs(300))?;
     Ok(())
 }
 

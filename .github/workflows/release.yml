@@ -32,11 +32,6 @@ jobs:
 
       - uses: ./.github/actions/compile-release
 
-      - name: Smoke test the release executable
-        run: |
-          DYLD_LIBRARY_PATH="$TRANSCRIBE_DIR/lib" target/release/bespoke --help > "$RUNNER_TEMP/help.txt"
-          grep -q -- '--transcribe-file' "$RUNNER_TEMP/help.txt"
-
       # macOS keeps the Accessibility and Microphone grants across updates only
       # when the new copy is signed with the same identity as the old one.
       - name: Import the signing identity

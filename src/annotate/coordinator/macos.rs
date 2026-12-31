@@ -1,10 +1,12 @@
 use gpui::{App, Window};
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSApplication, NSColor, NSStatusWindowLevel, NSView, NSWindow, NSWindowButton,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSApplication, NSColor, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
 use objc2_foundation::MainThreadMarker;
+
+use crate::ui::platform::ns_window;
 
 pub(super) fn display_at(
     frame: [f32; 4],
@@ -21,20 +23,9 @@ fn move_window_to_screen(ns_win: &NSWindow, frame: [f64; 4]) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    let Some(primary_h) = objc2_app_kit::NSScreen::screens(mtm)
-        .firstObject()
-        .map(|s| s.frame().size.height)
-    else {
-        return;
-    };
-    let [x, y, w, h] = crate::annotate::screens::flip(frame, primary_h);
-    ns_win.setFrame_display(
-        objc2_foundation::NSRect::new(
-            objc2_foundation::NSPoint::new(x, y),
-            objc2_foundation::NSSize::new(w, h),
-        ),
-        true,
-    );
+    if let Some(frame) = crate::annotate::screens::to_appkit(frame, mtm) {
+        ns_win.setFrame_display(frame, true);
+    }
 }
 
 pub(super) fn move_picker_window(frame: [f64; 4]) {
@@ -120,32 +111,29 @@ pub(super) fn hand_back_keys(cx: &mut App) {
     }
 }
 
-pub(super) fn configure_picker_window(window: &mut Window, frame: [f64; 4]) -> Option<u32> {
-    let ns_win = ns_window(window)?;
+pub(super) fn configure_picker_window(window: &mut Window, frame: [f64; 4]) {
+    let Some(ns_win) = ns_window(window) else {
+        return;
+    };
     ns_win.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
-    configure_floating_window(&ns_win, 1);
+    ns_win.setHidesOnDeactivate(false);
+    ns_win.setIgnoresMouseEvents(false);
+    ns_win.setOpaque(false);
+    ns_win.setBackgroundColor(Some(&NSColor::clearColor()));
+    ns_win.setHasShadow(false);
+    ns_win.setLevel(NSStatusWindowLevel + 1);
+    ns_win.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary,
+    );
     move_window_to_screen(&ns_win, frame);
     // Keys come later (`focus_picker_soon`): AppKit calls back into GPUI as a window becomes
     // key, and GPUI is still opening this one.
     ns_win.orderFrontRegardless();
-    let number = ns_win.windowNumber();
-    PICKER_WINDOW.store(number, std::sync::atomic::Ordering::Release);
-    let num = number.max(0) as u32;
-    (num > 0).then_some(num)
+    PICKER_WINDOW.store(ns_win.windowNumber(), std::sync::atomic::Ordering::Release);
 }
 
 static PICKER_WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
-fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let handle = HasWindowHandle::window_handle(window).ok()?;
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return None;
-    };
-    // SAFETY: GPUI hands out its live content view; it outlives this call.
-    let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    view.window()
-}
 
 fn find_picker_ns_window() -> Option<Retained<NSWindow>> {
     let number = PICKER_WINDOW.load(std::sync::atomic::Ordering::Acquire);
@@ -154,49 +142,4 @@ fn find_picker_ns_window() -> Option<Retained<NSWindow>> {
     }
     let mtm = MainThreadMarker::new()?;
     NSApplication::sharedApplication(mtm).windowWithWindowNumber(number)
-}
-
-fn sync_full_size_content_view(ns_window: &NSWindow) {
-    for kind in [
-        NSWindowButton::CloseButton,
-        NSWindowButton::MiniaturizeButton,
-        NSWindowButton::ZoomButton,
-    ] {
-        if let Some(button) = ns_window.standardWindowButton(kind) {
-            button.setHidden(true);
-        }
-    }
-    if let Some(cv) = ns_window.contentView() {
-        let bounds = cv.bounds();
-        for sub in cv.subviews() {
-            sub.setFrame(bounds);
-        }
-        if let Some(frame_view) = unsafe { cv.superview() } {
-            for sub in frame_view.subviews() {
-                if sub
-                    .class()
-                    .name()
-                    .to_bytes()
-                    .windows(8)
-                    .any(|w| w == b"Titlebar")
-                {
-                    sub.setHidden(true);
-                }
-            }
-        }
-    }
-}
-
-fn configure_floating_window(ns_window: &NSWindow, level_offset: isize) {
-    ns_window.setHidesOnDeactivate(false);
-    ns_window.setIgnoresMouseEvents(false);
-    ns_window.setOpaque(false);
-    ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
-    ns_window.setHasShadow(false);
-    ns_window.setLevel(NSStatusWindowLevel + level_offset);
-    ns_window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::FullScreenAuxiliary,
-    );
-    sync_full_size_content_view(ns_window);
 }

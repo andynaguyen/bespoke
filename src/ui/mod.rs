@@ -67,12 +67,7 @@ pub fn init(ui_messages: async_channel::Receiver<UiMessage>, settings: &AppSetti
     gpui_component::init(cx);
     components::focus_init(cx);
     theme::init(settings.theme, cx);
-    let language = if settings.app_language.is_empty() {
-        sys_locale::get_locale().unwrap_or_else(|| "en".into())
-    } else {
-        settings.app_language.clone()
-    };
-    crate::i18n::set_language(&language);
+    crate::i18n::set_language(&settings.app_language);
     event_bus::init(ui_messages, cx);
     toast::init(cx);
     pages::triage::init(cx);
@@ -160,12 +155,6 @@ pub fn main_window(cx: &App) -> Option<WindowHandle<Root>> {
 }
 
 pub fn open_main_window(show: bool, cx: &mut App) {
-    if main_window(cx).is_some() {
-        if show {
-            show_main_window(cx);
-        }
-        return;
-    }
     let bounds = Bounds::centered(None, size(px(1024.), px(800.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -195,7 +184,10 @@ pub fn open_main_window(show: bool, cx: &mut App) {
     };
 
     let handle = cx.open_window(options, |window, cx| {
-        window.on_window_should_close(cx, hide_main_window);
+        window.on_window_should_close(cx, |window, cx| {
+            hide_main_window(window, cx);
+            false
+        });
         platform::prepare_main_window(window);
         let view = cx.new(|cx| MainWindow::new(window, cx));
         cx.global_mut::<MainWindowSlot>().view = Some(view.clone());
@@ -212,27 +204,18 @@ pub fn open_main_window(show: bool, cx: &mut App) {
     }
 }
 
-pub fn hide_main_window(window: &mut gpui::Window, cx: &mut App) -> bool {
+pub fn hide_main_window(window: &mut gpui::Window, cx: &mut App) {
     hover_card::hide(cx);
-    let hidden = platform::hide_window(window, cx);
-    if !hidden {
-        let slot = cx.global_mut::<MainWindowSlot>();
-        slot.handle = None;
-        slot.view = None;
-    }
+    platform::hide_window(window, cx);
 
-    {
-        let app = AppHandle::global();
-        let settings = crate::settings::get_settings(app);
-        let tray_visible = settings.show_tray_icon && !app.state::<CliArgs>().no_tray;
-        if tray_visible {
-            cx.foreground_executor()
-                .spawn(async { platform::set_activation_policy_regular(false) })
-                .detach();
-        }
+    let app = AppHandle::global();
+    let settings = crate::settings::get_settings(app);
+    let tray_visible = settings.show_tray_icon && !app.state::<CliArgs>().no_tray;
+    if tray_visible {
+        cx.foreground_executor()
+            .spawn(async { platform::set_activation_policy_regular(false) })
+            .detach();
     }
-
-    !hidden
 }
 
 pub fn show_main_window(cx: &mut App) {

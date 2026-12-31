@@ -22,11 +22,8 @@
     "dictate": "Диктування",
     "dictionary": "Словник",
     "annotate": "Анотування",
-    "mcp": "MCP",
     "update": {
-      "available": "Є оновлення",
-      "version": "Версія {{version}}",
-      "button": "Оновити"
+      "available": "Є оновлення"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Швидка та досить точна"
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Хороша точність, середня швидкість"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Збалансована точність та швидкість"
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Хороша точність, але повільна"
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Лише англійська. Найкраща модель для англомовних"
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Швидка та точна"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Дуже швидкий, лише англійська. Добре справляється з акцентами."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Надшвидкий, лише англійська"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Швидкий, лише англійська. Добрий баланс швидкості та точності."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Лише англійська. Висока якість."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Оптимізовано для тайванської мандаринської. Підтримка перемикання мов."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Дуже швидкий. Китайська, англійська, японська, корейська, кантонська."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Розпізнавання російського мовлення. Швидко і точно."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Дуже швидка. Англійська, німецька, іспанська, французька. Підтримує переклад."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Точна багатомовна. 25 європейських мов. Підтримує переклад."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Велика, повільніша, але дуже точна багатомовна модель."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Вбудовано в macOS. Працює на цьому Mac із мовною моделлю Apple."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Скасувати",
     "legacy": "Застаріле",
     "errors": {
-      "rescan": "Не вдалося пересканувати моделі",
       "delete": "Не вдалося видалити модель"
     },
     "builtIn": "Вбудовано в macOS"
@@ -190,10 +169,9 @@
         },
         "errors": {
           "remove": "Не вдалося вилучити сполучення: {{error}}",
-          "restore": "Не вдалося відновити початкове скорочення",
           "set": "Не вдалося встановити скорочення: {{error}}",
-          "reset": "Не вдалося скинути скорочення до початкового значення",
-          "updateBinding": "Не вдалося оновити призначення"
+          "restore": "Не вдалося відновити початкове скорочення",
+          "reset": "Не вдалося скинути скорочення до початкового значення"
         },
         "pressKeysOrMouse": "Натисніть клавіші або кнопку миші..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Пристрій виводу",
         "description": "Оберіть бажаний пристрій виводу звуку для звукових сповіщень.",
-        "placeholder": "Оберіть пристрій виводу...",
-        "loading": "Завантаження..."
+        "placeholder": "Оберіть пристрій виводу..."
       },
       "volume": {
         "title": "Гучність",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Прискорення Whisper",
           "description": "Апаратне прискорення для моделей transcribe.cpp (сімейство Whisper). Автоматичний режим використовує GPU через Metal, якщо він доступний."
-        },
-        "ort": {
-          "title": "Прискорення ONNX",
-          "description": "Апаратне прискорення для моделей ONNX (Parakeet, Canary, Moonshine тощо). Моделі можуть не виконувати транскрипцію."
         },
         "gpuDevice": {
           "auto": "Авто"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Рушій виявлення голосу",
-        "description": "Виберіть детектор для фільтрації тиші. Earshot — експериментальний; поверніться до Silero, якщо мовлення обрізається або шум зберігається.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Виберіть детектор для фільтрації тиші. Earshot — експериментальний; поверніться до Silero, якщо мовлення обрізається або шум зберігається."
       },
       "fillerWordRemoval": {
         "title": "Видаляти слова-паразити",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "Базова URL-адреса",
-          "description": "Базова URL-адреса API для обраного провайдера. Лише власний провайдер можна редагувати.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Базову URL-адресу визначає вибраний провайдер."
+          "description": "Базова URL-адреса API для обраного провайдера. Лише власний провайдер можна редагувати."
         },
         "apiKey": {
           "title": "API-ключ",
@@ -463,7 +430,6 @@
           "title": "Обраний промпт",
           "description": "Оберіть шаблон для покращення транскрипцій або створіть новий. Використовуйте ${output} у тексті промпта для посилання на захоплену транскрипцію."
         },
-        "noPrompts": "Немає доступних промптів",
         "selectPrompt": "Оберіть промпт",
         "createNew": "Створити новий промпт",
         "promptLabel": "Назва промпта",
@@ -475,8 +441,7 @@
         "deletePrompt": "Видалити промпт",
         "createPrompt": "Створити промпт",
         "cancel": "Скасувати",
-        "selectToEdit": "Оберіть промпт вище для перегляду та редагування його деталей.",
-        "createFirst": "Натисніть «Створити новий промпт» вище, щоб створити ваш перший промпт постобробки."
+        "selectToEdit": "Оберіть промпт вище для перегляду та редагування його деталей."
       }
     },
     "stats": {
@@ -494,17 +459,13 @@
       "streak_one": "{{count}} день поспіль",
       "streak_few": "{{count}} дні поспіль",
       "streak_many": "{{count}} днів поспіль",
-      "streak_other": "{{count}} днів поспіль",
       "longestStreak_one": "Рекорд: {{count}} день поспіль",
       "longestStreak_few": "Рекорд: {{count}} дні поспіль",
       "longestStreak_many": "Рекорд: {{count}} днів поспіль",
-      "longestStreak_other": "Рекорд: {{count}} днів поспіль",
       "dayPopover": {
         "words": "Усього слів",
         "appsUsed": "Використано застосунків",
-        "topApp": "Головний застосунок",
-        "captures": "Записи",
-        "timeRecorded": "Час запису"
+        "topApp": "Головний застосунок"
       },
       "less": "Менше",
       "more": "Більше",
@@ -567,8 +528,7 @@
       "transcript": "Транскрипція",
       "wordCount": "Слова",
       "duration": "Тривалість",
-      "postProcessed": "Після постобробки",
-      "copy": "Копіювати"
+      "postProcessed": "Після постобробки"
     },
     "debug": {
       "logDirectory": {
@@ -623,8 +583,7 @@
         "preserveLimit": "Зберігати останні {{count}}",
         "days3": "Через 3 дні",
         "weeks2": "Через 2 тижні",
-        "months3": "Через 3 місяці",
-        "placeholder": "Оберіть період зберігання..."
+        "months3": "Через 3 місяці"
       },
       "alwaysOnMicrophone": {
         "label": "Постійно активний мікрофон",
@@ -787,11 +746,6 @@
   },
   "errors": {
     "loadDirectory": "Помилка завантаження папки: {{error}}",
-    "micPermissionDeniedTitle": "Доступ до мікрофона заборонено",
-    "micPermissionDenied": {
-      "generic": "Доступ до мікрофона було заборонено операційною системою. Надайте дозвіл на використання мікрофона в налаштуваннях системи.",
-      "macos": "Надайте доступ до мікрофона в Системні налаштування → Конфіденційність і безпека → Мікрофон."
-    },
     "noInputDeviceTitle": "Мікрофон не знайдено",
     "noInputDevice": "Не виявлено жодного пристрою введення звуку. Підключіть мікрофон або гарнітуру та спробуйте знову.",
     "recordingFailed": "Не вдалося розпочати запис: {{error}}",
@@ -799,8 +753,7 @@
     "modelLoadFailedUnknown": "невідома модель",
     "pasteFailedTitle": "Не вдалося вставити текст",
     "pasteFailed": "Не вдалося вставити текст до активної програми.",
-    "transcriptionFailedTitle": "Помилка транскрипції",
-    "unknown": "Невідома помилка"
+    "transcriptionFailedTitle": "Помилка транскрипції"
   },
   "appLanguage": {
     "title": "Мова",
@@ -824,9 +777,7 @@
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} може блокувати {{count}} комбінацію клавіш",
-    "blockedWithCulprit_other": "{{name}} може блокувати {{count}} комбінацій клавіш",
     "blockedNoCulprit_one": "macOS тимчасово блокує {{count}} комбінацію клавіш",
-    "blockedNoCulprit_other": "macOS тимчасово блокує {{count}} комбінацій клавіш",
     "recorderBlockedWithCulprit": "{{name}} може блокувати зміну комбінацій клавіш",
     "recorderBlockedNoCulprit": "macOS тимчасово блокує зміну комбінацій клавіш",
     "recorderBlocked": "Зараз неможливо записати комбінацію — Secure Input у macOS блокує події клавіш. Спершу усуньте попередження про Secure Input.",
@@ -847,13 +798,10 @@
     "sendDescription": "Bespoke записує свої логи й налаштування в папку та відкриває агента з готовим промптом. Ви натискаєте «Надіслати», і агент запитує, що пішло не так. Перш ніж щось змінити чи опублікувати, він спитає вас.",
     "start": "Почати розбір",
     "cancel": "Скасувати",
-    "claude": "Claude",
     "claudeDescription": "Claude Code у застосунку Claude",
     "claudeMissing": "Щоб скористатися цим, установіть застосунок Claude",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code у вікні термінала",
     "claudeCodeMissing": "Надішліть один промпт claude у терміналі, щоб увімкнути його посилання",
-    "codex": "Codex",
     "codexDescription": "ChatGPT у застосунку Codex",
     "codexMissing": "На цьому Mac немає застосунку, що відкриває посилання Codex",
     "copy": "Копіювати промпт",
@@ -889,8 +837,7 @@
       "title": "Записи",
       "size": "Записи займають {{size}}.",
       "measuring": "Обчислення…",
-      "openLatest": "Відкрити останній",
-      "showInFinder": "Показати у Finder"
+      "openLatest": "Відкрити останній"
     },
     "permissions": {
       "granted": "Дозволено",
@@ -948,7 +895,6 @@
       "keyframes_many": "{{count}} ключових кадрів",
       "timeline": "Часова шкала",
       "showInFinder": "Показати у Finder",
-      "copy": "Копіювати",
       "copied": "Скопійовано",
       "copyFailed": "Не вдалося скопіювати запис",
       "exportVideo": "Експорт відео",
@@ -981,16 +927,13 @@
       "failed": "Сервер не запустився: {{error}}",
       "options": {
         "off": "Вимк.",
-        "local": "Цей Mac",
-        "tailnet": "Tailnet"
+        "local": "Цей Mac"
       }
     },
     "agents": {
       "title": "Додати до агента",
       "local": "Копіює налаштування разом із токеном, тому не поширюйте його. Для машини, до якої ви підключаєтеся через SSH, також додайте рядок SSH до її запису Host у ~/.ssh/config цього Mac.",
       "tailnet": "Копіює налаштування разом із токеном, тому не поширюйте його. Працює на цьому Mac і на кожній машині у вашому tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Рядок SSH"
     },
     "token": {

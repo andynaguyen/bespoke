@@ -16,9 +16,9 @@ use objc2_core_graphics::{
 use crate::shortcut::keys::error::{Error, Result};
 use crate::shortcut::keys::platform::state::{BlockingHotkeys, ListenerState};
 use crate::shortcut::keys::types::{Key, KeyEvent, Modifiers};
+use crate::ui::platform::accessibility_granted;
 
 use super::keycode::{flags_have_alpha_shift, flags_have_fn, keycode_to_key, keycode_to_modifier};
-use super::permissions::check_accessibility;
 
 /// The tap thread's run loop, handed back to the public listener so Drop can
 /// stop it. CFRunLoop is one of the documented thread-safe CF types; objc2
@@ -64,7 +64,7 @@ pub(crate) struct MacOSListenerState {
 }
 
 pub(crate) fn spawn(blocking_hotkeys: Option<BlockingHotkeys>) -> Result<MacOSListenerState> {
-    if !check_accessibility() {
+    if !accessibility_granted() {
         return Err(Error::AccessibilityNotGranted);
     }
 
@@ -229,8 +229,6 @@ struct CallbackCtx {
     tap: Cell<Option<NonNull<CFMachPort>>>,
 }
 
-/// The callback function for the event tap
-///
 /// Returns NULL to block the event, or the event pointer to pass it through.
 unsafe extern "C-unwind" fn event_tap_callback(
     _proxy: CGEventTapProxy,
@@ -244,10 +242,7 @@ unsafe extern "C-unwind" fn event_tap_callback(
     // Handle tap-disable pseudo-events before touching the state lock: macOS
     // stops delivering real events until the tap is re-enabled, so recovery
     // must not depend on the mutex being healthy. Re-enabling from the
-    // callback (rather than polling CGEventTapIsEnabled from the run loop) is
-    // the Apple-documented pattern and avoids recurring WindowServer RPCs —
-    // those leak kernel IPC vouchers and eventually panic the whole machine
-    // (cjpais/Handy#1827).
+    // callback is the Apple-documented pattern.
     if matches!(
         event_type,
         CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
@@ -374,26 +369,6 @@ unsafe extern "C-unwind" fn event_tap_callback(
                         key: None,
                         is_key_down,
                     });
-                } else if keycode == 0x3F {
-                    let had_fn = modifiers.contains(Modifiers::FN);
-                    let has_fn = flags_have_fn(flags);
-                    if had_fn != has_fn {
-                        let new_modifiers = if has_fn {
-                            state.current_modifiers | Modifiers::FN
-                        } else {
-                            state.current_modifiers & !Modifiers::FN
-                        };
-
-                        if has_fn {
-                            should_block = state.should_block(new_modifiers, None);
-                        }
-
-                        let _ = state.event_sender.send(KeyEvent {
-                            modifiers: new_modifiers,
-                            key: None,
-                            is_key_down: has_fn,
-                        });
-                    }
                 }
             }
             CGEventType::LeftMouseDown if !modifiers.is_empty() => {
@@ -492,7 +467,7 @@ fn run_event_tap(
                 drop(Box::from_raw(ctx_ptr));
             }
             let _ = init_tx.send(Err(
-                "Failed to create event tap. Your terminal app may need accessibility permission in System Settings > Privacy & Security > Accessibility".to_string()
+                "Bespoke may need Accessibility permission in System Settings > Privacy & Security > Accessibility".to_string()
             ));
             return;
         }
@@ -515,19 +490,7 @@ fn run_event_tap(
         }
     };
 
-    let run_loop = CFRunLoop::current();
-
-    let run_loop = match run_loop {
-        Some(rl) => rl,
-        None => {
-            unsafe {
-                CFMachPort::invalidate(&tap);
-                drop(Box::from_raw(ctx_ptr));
-            }
-            let _ = init_tx.send(Err("Failed to get current run loop".to_string()));
-            return;
-        }
-    };
+    let run_loop = CFRunLoop::current().expect("CFRunLoopGetCurrent creates the run loop");
 
     run_loop.add_source(Some(&source), unsafe {
         objc2_core_foundation::kCFRunLoopCommonModes
@@ -536,16 +499,9 @@ fn run_event_tap(
 
     let _ = init_tx.send(Ok(TapRunLoop(run_loop.clone())));
 
-    // Park in the run loop: no periodic wakeups, no watchdog. v0.3.2 cycled
-    // CFRunLoopRunInMode every 100ms and polled CGEventTapIsEnabled each
-    // pass; that RPC leaked kernel IPC vouchers until macOS panicked with
-    // "Cannot grow ipc space beyond IVAC_ENTRIES_MAX" (cjpais/Handy#1827),
-    // and even the bare 100ms cycling cost ~10 mach messages/sec. Tap
-    // recovery is event-driven in event_tap_callback; shutdown goes through
-    // TapRunLoop::stop. Guarded by `running` in case the loop returns
-    // without a stop request; bail out if the tap's port died (e.g. the
-    // accessibility permission was revoked) so we don't spin on a dead
-    // source.
+    // Never poll CGEventTapIsEnabled here: that RPC leaks kernel IPC vouchers until macOS
+    // panics with "Cannot grow ipc space beyond IVAC_ENTRIES_MAX" (cjpais/Handy#1827).
+    // Revoking Accessibility kills the tap's port, and the run loop then returns at once.
     while running.load(std::sync::atomic::Ordering::SeqCst) {
         CFRunLoop::run();
 
@@ -628,7 +584,7 @@ mod tests {
     }
 
     fn create_test_tap() -> Option<CFRetained<CFMachPort>> {
-        if !check_accessibility() {
+        if !accessibility_granted() {
             eprintln!("SKIPPED: accessibility permission not granted to the test runner");
             return None;
         }

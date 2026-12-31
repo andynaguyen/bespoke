@@ -11,7 +11,7 @@ use std::io::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -43,10 +43,7 @@ pub enum Status {
 
 static STATUS: parking_lot::Mutex<Status> = parking_lot::Mutex::new(Status::Off);
 
-fn server() -> &'static tokio::sync::Mutex<Option<JoinHandle<()>>> {
-    static SERVER: OnceLock<tokio::sync::Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
-    SERVER.get_or_init(Default::default)
-}
+static SERVER: tokio::sync::Mutex<Option<JoinHandle<()>>> = tokio::sync::Mutex::const_new(None);
 
 pub fn status() -> Status {
     STATUS.lock().clone()
@@ -111,8 +108,9 @@ pub fn tailscale_address() -> Option<Ipv4Addr> {
     found
 }
 
-/// Whether a connection from `peer` to the address `here` stayed on this Mac. An agent here can
-/// use the Tailscale address too, and then both ends have it.
+/// Whether a connection from `peer` to the address `here` came from this Mac. An agent here can
+/// use the Tailscale address too, and then both ends have it. An agent that reaches the port
+/// through an SSH `RemoteForward` counts as one on this Mac.
 fn is_this_mac(peer: IpAddr, here: Option<IpAddr>) -> bool {
     peer.is_loopback() || Some(peer) == here
 }
@@ -167,7 +165,7 @@ pub fn renew_token(app: &AppHandle) -> Result<()> {
 pub fn sync(app: &AppHandle) {
     let app = app.clone();
     crate::runtime::spawn(async move {
-        let mut running = server().lock().await;
+        let mut running = SERVER.lock().await;
         if let Some(task) = running.take() {
             task.abort();
             let _ = task.await;

@@ -120,13 +120,13 @@ impl VoiceSubmit {
             && self.revision.load(Ordering::Acquire) == revision
     }
 
-    pub fn keyword_for(&self, session: u64) -> Option<String> {
+    pub fn session_settings(&self, session: u64) -> Option<(String, bool)> {
         self.session
             .lock()
             .unwrap()
             .as_ref()
             .filter(|s| s.id == session)
-            .map(|s| s.keyword.clone())
+            .map(|s| (s.keyword.clone(), s.streaming))
     }
 
     pub fn request_stop(&self, session: u64, revision: u64) {
@@ -147,14 +147,7 @@ impl VoiceSubmit {
             if !self.is_current(pause.session, pause.revision) {
                 continue;
             }
-            let Some((keyword, streaming)) = self
-                .session
-                .lock()
-                .unwrap()
-                .as_ref()
-                .filter(|s| s.id == pause.session)
-                .map(|s| (s.keyword.clone(), s.streaming))
-            else {
+            let Some((keyword, streaming)) = self.session_settings(pause.session) else {
                 continue;
             };
 

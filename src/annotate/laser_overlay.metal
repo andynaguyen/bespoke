@@ -55,7 +55,7 @@ vertex VertexOutput laser_vertex(uint vertex_id [[vertex_id]]) {
     return out;
 }
 
-// Each frame picks a specialisation (`encode_overlay`), so it compiles only the work it needs:
+// Each frame picks a specialisation (`OverlayPipelines::for_frame`), so it compiles only the work it needs:
 // an unused tile loop or early return still costs every pixel registers, and so occupancy.
 // `has_ink`: some segment is binned. `skip_clear`: no picker, constrained target or intro effect
 // shows (`LaserUniforms::has_backdrop`), so a pixel nothing reaches can return clear at once.
@@ -123,8 +123,7 @@ fragment float4 laser_fragment(
     }
 
     // Pin pulses: a 1.5 pt ring, no fill, so nothing under it is hidden.
-    uint pcount = min(u.pin_count, 64u);
-    for (uint i = 0; i < pcount; ++i) {
+    for (uint i = 0; i < u.pin_count; ++i) {
         PinMarker pin = pins[i];
         float off = abs(length(p - pin.pos) - pin.radius);
         if (off < 2.0) {
@@ -149,11 +148,8 @@ fragment float4 laser_fragment(
     float intro_fade = 1.0 - intro_ease;
 
     if (u.constrain_rect > 0.5) {
-        bool is_device = u._pad1 > 2.5;
-        bool is_window = u._pad1 > 1.5 && !is_device;
-        float corner_r = is_device
-            ? (min(u.target_rect.z, u.target_rect.w) * 0.135)
-            : (is_window ? 10.0 : 0.0);
+        bool is_window = u._pad1 > 1.5;
+        float corner_r = is_window ? 10.0 : 0.0;
         float2 box_min = u.target_rect.xy;
         float2 box_max = u.target_rect.xy + u.target_rect.zw;
         float2 box_center = (box_min + box_max) * 0.5;
@@ -176,16 +172,14 @@ fragment float4 laser_fragment(
             out.a = fill_a + out.a * (1.0 - fill_a);
         }
 
-        if (!is_device) {
-            float border_w = is_window ? 2.0 : mix(1.5, 2.0, intro_ease);
-            float border_cov = clamp(border_w + 0.5 + sdf, 0.0, 1.0) * clamp(0.5 - sdf, 0.0, 1.0);
-            if (border_cov > 0.001) {
-                float3 picker_border = is_window ? float3(0.357, 0.486, 0.980) : float3(1.0, 1.0, 1.0);
-                float3 border_col = mix(picker_border, float3(1.0, 0.23, 0.19), intro_ease);
-                float border_alpha = border_cov * mix(is_window ? 0.93 : 0.92, 0.8, intro_ease) * picker_fade;
-                out.rgb = border_col * border_alpha + out.rgb * (1.0 - border_alpha);
-                out.a = border_alpha + out.a * (1.0 - border_alpha);
-            }
+        float border_w = is_window ? 2.0 : mix(1.5, 2.0, intro_ease);
+        float border_cov = clamp(border_w + 0.5 + sdf, 0.0, 1.0) * clamp(0.5 - sdf, 0.0, 1.0);
+        if (border_cov > 0.001) {
+            float3 picker_border = is_window ? float3(0.357, 0.486, 0.980) : float3(1.0, 1.0, 1.0);
+            float3 border_col = mix(picker_border, float3(1.0, 0.23, 0.19), intro_ease);
+            float border_alpha = border_cov * mix(is_window ? 0.93 : 0.92, 0.8, intro_ease) * picker_fade;
+            out.rgb = border_col * border_alpha + out.rgb * (1.0 - border_alpha);
+            out.a = border_alpha + out.a * (1.0 - border_alpha);
         }
     } else if (u._pad1 < -0.0001) {
         out.rgb = float3(0.0);

@@ -8,22 +8,22 @@ use gpui_component::input::{InputEvent, InputState};
 
 use crate::i18n::{t, t_with};
 use crate::managers::history::HistoryManager;
-use crate::settings::{AppSettings, PasteMethod};
-use crate::shortcut;
+use crate::managers::model::{CHINESE_LANGUAGE_CODE, canonical_language_code, effective_language};
+use crate::settings::AppSettings;
 use crate::ui::components::{
     Dropdown, DropdownOption, RowDirection, SettingContainer, SettingsGroup, Spinner, TextField,
     Typography, reset_button,
 };
 use crate::ui::languages::{
-    CHINESE_LANGUAGE_CODE, language_label, language_name, recognition_language,
-    selectable_languages, supports_language_code, unique_capability_languages,
+    language_label, language_name, selectable_languages, supports_language_code,
+    unique_capability_languages,
 };
 use crate::ui::stores::{ModelStore, SettingsStore};
 use crate::ui::theme::{Alpha, palette};
 
 use super::keyword_field::{KeywordField, KeywordSetting};
 use super::language_picker::{LanguagePicker, PickerStyle};
-use super::rows::{self, set};
+use super::rows::{self, save};
 use super::shortcut_input::ShortcutInput;
 
 pub struct DictationSettings {
@@ -40,27 +40,11 @@ pub struct DictationSettings {
 }
 
 fn picker_language(code: &str) -> String {
-    if selectable_languages().any(|(c, _)| *c == code) {
+    if selectable_languages().any(|c| c == code) {
         code.to_string()
     } else {
-        recognition_language(code).to_string()
+        canonical_language_code(code).to_string()
     }
-}
-
-fn effective_language(intent: &str, supported: &[String], detection: bool) -> String {
-    if supported.is_empty() {
-        return picker_language(intent);
-    }
-    if intent != "auto" && supports_language_code(supported, intent) {
-        return picker_language(intent);
-    }
-    if detection {
-        return "auto".into();
-    }
-    if supports_language_code(supported, "en") {
-        return "en".into();
-    }
-    picker_language(&supported[0])
 }
 
 impl DictationSettings {
@@ -134,13 +118,7 @@ impl DictationSettings {
                     PickerStyle::Setting,
                     |code, _, cx| {
                         let code = code.to_string();
-                        let stored = code.clone();
-                        set(
-                            cx,
-                            "selected_language",
-                            move |s| s.selected_language = stored,
-                            move |app| shortcut::change_selected_language_setting(app, code),
-                        );
+                        save(cx, "selected_language", move |s| s.selected_language = code);
                     },
                     window,
                     cx,
@@ -153,7 +131,6 @@ impl DictationSettings {
                         i18n_prefix: "settings.advanced.voiceScrub.keyword",
                         read: |s| &s.scrub_keyword,
                         apply: |s, v| s.scrub_keyword = v,
-                        command: shortcut::change_scrub_keyword_setting,
                     },
                     window,
                     cx,
@@ -166,7 +143,6 @@ impl DictationSettings {
                         i18n_prefix: "settings.advanced.voiceScratch.keyword",
                         read: |s| &s.scratch_keyword,
                         apply: |s, v| s.scratch_keyword = v,
-                        command: shortcut::change_scratch_keyword_setting,
                     },
                     window,
                     cx,
@@ -179,7 +155,6 @@ impl DictationSettings {
                         i18n_prefix: "settings.advanced.voiceSubmit.keyword",
                         read: |s| &s.voice_submit_keyword,
                         apply: |s, v| s.voice_submit_keyword = v,
-                        command: shortcut::change_voice_submit_keyword_setting,
                     },
                     window,
                     cx,
@@ -197,11 +172,7 @@ impl DictationSettings {
 
     fn refresh_channels(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let connected: Vec<&str> = store
-            .audio_devices
-            .iter()
-            .map(|d| d.name.as_str())
-            .collect();
+        let connected: Vec<&str> = store.audio_devices.iter().map(String::as_str).collect();
         let device = crate::managers::audio::first_connected(
             &store.settings.microphone_priority,
             &connected,
@@ -233,13 +204,13 @@ impl DictationSettings {
             return;
         };
         let settings = &self.store.read(cx).settings;
-        let selected = effective_language(
+        let selected = picker_language(&effective_language(
             &settings.selected_language,
             &model.supported_languages,
             model.supports_language_detection,
-        );
+        ));
         let options: Vec<(SharedString, SharedString)> = selectable_languages()
-            .filter(|(code, _)| {
+            .filter(|code| {
                 model.supported_languages.is_empty()
                     || if *code == "auto" {
                         model.supports_language_detection
@@ -247,7 +218,7 @@ impl DictationSettings {
                         supports_language_code(&model.supported_languages, code)
                     }
             })
-            .map(|(code, label)| (SharedString::new_static(code), language_name(code, label)))
+            .map(|code| (SharedString::new_static(code), language_name(code)))
             .collect();
         let label_selected = language_label(&selected).map(|_| selected.clone());
         let updating = self.store.read(cx).is_updating("selected_language");
@@ -284,15 +255,9 @@ impl DictationSettings {
                                         .defaults
                                         .selected_language
                                         .clone();
-                                    let stored = default.clone();
-                                    set(
-                                        cx,
-                                        "selected_language",
-                                        move |s| s.selected_language = stored,
-                                        move |app| {
-                                            shortcut::change_selected_language_setting(app, default)
-                                        },
-                                    );
+                                    save(cx, "selected_language", move |s| {
+                                        s.selected_language = default
+                                    });
                                 },
                                 cx,
                             )),
@@ -368,35 +333,6 @@ impl DictationSettings {
                 )
                 .into_any_element(),
         )
-    }
-
-    fn paste_method_row(&self, s: &AppSettings, cx: &App) -> AnyElement {
-        let store = self.store.read(cx);
-        let method = s.paste_method;
-        SettingContainer::new(t("settings.advanced.pasteMethod.title"))
-            .description(t("settings.advanced.pasteMethod.description"))
-            .child(
-                div().flex().flex_col().gap_2().child(
-                    Dropdown::new("paste_method", rows::paste_method_options(method))
-                        .selected(Some(rows::paste_method_value(method)))
-                        .disabled(store.is_updating("paste_method"))
-                        .on_select(|value, _, cx| {
-                            let method = match value.as_ref() {
-                                "direct" => PasteMethod::Direct,
-                                "none" => PasteMethod::None,
-                                _ => PasteMethod::CtrlV,
-                            };
-                            let value = value.to_string();
-                            set(
-                                cx,
-                                "paste_method",
-                                move |s| s.paste_method = method,
-                                move |app| shortcut::change_paste_method_setting(app, value),
-                            );
-                        }),
-                ),
-            )
-            .into_any_element()
     }
 }
 
@@ -551,7 +487,7 @@ impl DictationSettings {
     fn pasting_group(&self, s: &AppSettings, cx: &App) -> SettingsGroup {
         SettingsGroup::new()
             .title(t("settings.advanced.groups.pasting"))
-            .child(self.paste_method_row(s, cx))
+            .child(rows::paste_method(s, cx))
             .child(rows::clipboard_handling(s, cx))
     }
 
@@ -564,14 +500,7 @@ impl DictationSettings {
                 "settings.advanced.voiceScrub.description",
                 s.scrub_enabled,
                 cx,
-                |v, cx| {
-                    set(
-                        cx,
-                        "scrub_enabled",
-                        move |s| s.scrub_enabled = v,
-                        move |app| shortcut::change_scrub_enabled_setting(app, v),
-                    )
-                },
+                |v, cx| save(cx, "scrub_enabled", move |s| s.scrub_enabled = v),
             ));
         if s.scrub_enabled {
             group = group.child(self.scrub_keyword.clone());
@@ -582,14 +511,7 @@ impl DictationSettings {
             "settings.advanced.voiceScratch.description",
             s.scratch_enabled,
             cx,
-            |v, cx| {
-                set(
-                    cx,
-                    "scratch_enabled",
-                    move |s| s.scratch_enabled = v,
-                    move |app| shortcut::change_scratch_enabled_setting(app, v),
-                )
-            },
+            |v, cx| save(cx, "scratch_enabled", move |s| s.scratch_enabled = v),
         ));
         if s.scratch_enabled {
             group = group.child(self.scratch_keyword.clone());
@@ -601,12 +523,9 @@ impl DictationSettings {
             s.voice_submit_enabled,
             cx,
             |v, cx| {
-                set(
-                    cx,
-                    "voice_submit_enabled",
-                    move |s| s.voice_submit_enabled = v,
-                    move |app| shortcut::change_voice_submit_enabled_setting(app, v),
-                )
+                save(cx, "voice_submit_enabled", move |s| {
+                    s.voice_submit_enabled = v
+                })
             },
         ));
         if s.voice_submit_enabled {

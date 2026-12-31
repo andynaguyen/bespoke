@@ -1,14 +1,13 @@
 //! Apple's on-device speech model. A fresh Mac doesn't have it, and each app has to reserve it
-//! for itself (`AssetInventory`, attributed to `scrawl-helper`), so Scrawl checks and installs
-//! it in the background at launch (`scrawl-helper speech-model --install`) instead of during the
-//! first capture. Onboarding and Settings show how that's going (`view`).
+//! for itself (`AssetInventory`, attributed to `scrawl-helper`), so Bespoke checks and installs
+//! it in the background when Annotate starts (`scrawl-helper speech-model --install`) instead of
+//! during the first capture.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use serde::Serialize;
 
 use crate::annotate::model::MissingTranscript;
 
@@ -20,8 +19,7 @@ const RETRY_AFTER: [Duration; 3] = [
     Duration::from_secs(30 * 60),
 ];
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum State {
     #[default]
     Unknown,
@@ -32,16 +30,12 @@ pub enum State {
     Failed,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
     pub state: State,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
     pub progress: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Install attempts started since launch.
     pub attempts: u32,
@@ -93,6 +87,8 @@ fn lock_worker() -> std::sync::MutexGuard<'static, Worker> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Starts an install, or the next try now when an earlier one failed. Returns the
+/// `attempts` number of the try that answers this call.
 pub fn ensure() -> u32 {
     let status = current();
     if matches!(status.state, State::Ready | State::Unavailable) {

@@ -52,8 +52,8 @@ pub fn rows(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
     let connected: Vec<&str> = store
         .audio_devices
         .iter()
-        .filter(|d| !d.is_default)
-        .map(|d| d.name.as_str())
+        .map(String::as_str)
+        .filter(|name| *name != "Default")
         .collect();
     let priority = &s.microphone_priority;
     let in_use = first_connected(priority, &connected);
@@ -104,9 +104,6 @@ fn header(priority: &[String], connected: &[&str], cx: &App) -> AnyElement {
                     SettingsStore::global(cx).update(cx, SettingsStore::refresh_audio_devices)
                 })
                 .on_select(|name, _, cx| {
-                    if name.is_empty() {
-                        return;
-                    }
                     let mut list = SettingsStore::get(cx).microphone_priority.clone();
                     if !list.iter().any(|m| m == name.as_ref()) {
                         list.push(name.to_string());

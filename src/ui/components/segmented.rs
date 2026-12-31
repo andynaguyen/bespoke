@@ -38,7 +38,7 @@ impl SegmentedControl {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default)]
 struct Span {
     left: f32,
     width: f32,
@@ -173,11 +173,7 @@ impl RenderOnce for SegmentedControl {
                                 width: f32::from(b.size.width),
                             })
                             .collect();
-                        let _ = measured.update(cx, |slide, _| {
-                            if slide.spans != spans {
-                                slide.spans = spans;
-                            }
-                        });
+                        let _ = measured.update(cx, |slide, _| slide.spans = spans);
                     })
                     .child(match thumb {
                         Some(span) => div()

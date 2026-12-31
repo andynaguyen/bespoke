@@ -22,11 +22,8 @@
     "dictate": "Dikte",
     "dictionary": "Sözlük",
     "annotate": "İşaretle",
-    "mcp": "MCP",
     "update": {
-      "available": "Güncelleme var",
-      "version": "Sürüm {{version}}",
-      "button": "Güncelle"
+      "available": "Güncelleme var"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Hızlı ve oldukça doğru."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "İyi doğruluk, orta hız."
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Dengeli doğruluk ve hız."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "İyi doğruluk, ancak yavaş."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Yalnızca İngilizce. İngilizce konuşanlar için en iyi model."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Hızlı ve doğru."
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Çok hızlı, yalnızca İngilizce. Aksanları iyi işler."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultra hızlı, yalnızca İngilizce"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Hızlı, yalnızca İngilizce. Hız ve doğruluk arasında iyi denge."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Yalnızca İngilizce. Yüksek kalite."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Tayvan Mandarin Çincesi için optimize edilmiş. Dil değiştirme desteği."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Çok hızlı. Çince, İngilizce, Japonca, Korece, Kantonca."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Rusça konuşma tanıma. Hızlı ve doğru."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Çok hızlı. İngilizce, Almanca, İspanyolca, Fransızca. Çeviri desteği."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Doğru çok dilli. 25 Avrupa dili. Çeviri desteği."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Büyük, daha yavaş, ancak çok doğru çok dilli bir model."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "macOS'a yerleşiktir. Apple'ın konuşma modeliyle bu Mac'te çalışır."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "İptal",
     "legacy": "Eski",
     "errors": {
-      "rescan": "Modeller yeniden taranamadı",
       "delete": "Model silinemedi"
     },
     "builtIn": "macOS'a yerleşik"
@@ -208,10 +187,9 @@
         },
         "errors": {
           "remove": "Kısayol kaldırılamadı: {{error}}",
-          "restore": "Orijinal kısayol geri yüklenemedi",
           "set": "Kısayol ayarlanamadı: {{error}}",
-          "reset": "Kısayol orijinal değerine sıfırlanamadı",
-          "updateBinding": "Kısayol güncellenemedi"
+          "restore": "Orijinal kısayol geri yüklenemedi",
+          "reset": "Kısayol orijinal değerine sıfırlanamadı"
         },
         "pressKeysOrMouse": "Tuşlara veya bir fare düğmesine basın..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Çıkış Cihazı",
         "description": "Geri bildirim sesleri için ses çıkış cihazını seçin.",
-        "placeholder": "Çıkış cihazı seçin...",
-        "loading": "Yükleniyor..."
+        "placeholder": "Çıkış cihazı seçin..."
       },
       "volume": {
         "title": "Ses Seviyesi",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "transcribe.cpp Hızlandırması",
           "description": "transcribe.cpp (Whisper ailesi) modelleri için donanım hızlandırması. Otomatik mod, mevcutsa GPU'yu Metal üzerinden kullanır."
-        },
-        "ort": {
-          "title": "ONNX Hızlandırma",
-          "description": "ONNX modelleri için donanım hızlandırma (Parakeet, Canary, Moonshine vb.). Modeller transkripsiyon yapamayabilir."
         },
         "gpuDevice": {
           "auto": "Otomatik"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Ses Etkinliği Arka Ucu",
-        "description": "Sessizliği filtrelemek için kullanılan algılayıcıyı seçin. Earshot deneyseldir; konuşma kesiliyorsa veya gürültü korunuyorsa Silero'ya geri dönün.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Sessizliği filtrelemek için kullanılan algılayıcıyı seçin. Earshot deneyseldir; konuşma kesiliyorsa veya gürültü korunuyorsa Silero'ya geri dönün."
       },
       "fillerWordRemoval": {
         "title": "Dolgu Sözcüklerini Kaldır",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "Temel URL",
-          "description": "Seçili sağlayıcı için API temel URL'si. Yalnızca özel sağlayıcı düzenlenebilir.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Temel URL'yi seçili sağlayıcı yönetir."
+          "description": "Seçili sağlayıcı için API temel URL'si. Yalnızca özel sağlayıcı düzenlenebilir."
         },
         "apiKey": {
           "title": "API Anahtarı",
@@ -463,7 +430,6 @@
           "title": "Seçili Prompt",
           "description": "Transkripsiyonları iyileştirmek için bir şablon seçin veya yeni bir tane oluşturun. Yakalanan transkripte referans vermek için prompt metni içinde ${output} kullanın."
         },
-        "noPrompts": "Kullanılabilir prompt yok",
         "selectPrompt": "Prompt Seç",
         "createNew": "Yeni Prompt Oluştur",
         "promptLabel": "Prompt Etiketi",
@@ -475,8 +441,7 @@
         "deletePrompt": "Promptu Sil",
         "createPrompt": "Prompt Oluştur",
         "cancel": "İptal",
-        "selectToEdit": "Ayrıntılarını görüntülemek ve düzenlemek için yukarıdan bir prompt seçin.",
-        "createFirst": "İlk son işlem promptunuzu oluşturmak için yukarıdaki “Yeni Prompt Oluştur” seçeneğine tıklayın."
+        "selectToEdit": "Ayrıntılarını görüntülemek ve düzenlemek için yukarıdan bir prompt seçin."
       }
     },
     "stats": {
@@ -491,16 +456,12 @@
       "wordsPerMinute": "Dakika başına kelime",
       "totalWords": "Dikte edilen kelime",
       "transcriptions": "Dikteler",
-      "streak_one": "{{count}} günlük seri",
       "streak_other": "{{count}} günlük seri",
-      "longestStreak_one": "En uzun seri: {{count}} gün",
       "longestStreak_other": "En uzun seri: {{count}} gün",
       "dayPopover": {
         "words": "Toplam kelime",
         "appsUsed": "Kullanılan uygulamalar",
-        "topApp": "En çok kullanılan uygulama",
-        "captures": "Yakalamalar",
-        "timeRecorded": "Kayıt süresi"
+        "topApp": "En çok kullanılan uygulama"
       },
       "less": "Az",
       "more": "Çok",
@@ -539,7 +500,6 @@
       "tryIt": "Deneyin",
       "tryItHint": "Bu sayfa açıkken {{shortcut}} ile dikte edin. Bespoke metni yapıştırmak yerine burada gösterir.",
       "tryItEmpty": "Bespoke hiç kelime duymadı.",
-      "fixedCount_one": "Sözlükten {{count}} düzeltme",
       "fixedCount_other": "Sözlükten {{count}} düzeltme",
       "pickWord": "Bespoke'a öğretmek için yanlış yazdığı kelimeye tıklayın. Sonraki kelimeyi eklemek için Shift ile tıklayın.",
       "teachLabel": "Bespoke'un duyduğu",
@@ -562,8 +522,7 @@
       "transcript": "Transkript",
       "wordCount": "Kelime",
       "duration": "Süre",
-      "postProcessed": "Son işlemden geçti",
-      "copy": "Kopyala"
+      "postProcessed": "Son işlemden geçti"
     },
     "debug": {
       "logDirectory": {
@@ -618,8 +577,7 @@
         "preserveLimit": "Son {{count}} kaydı tut",
         "days3": "3 gün sonra",
         "weeks2": "2 hafta sonra",
-        "months3": "3 ay sonra",
-        "placeholder": "Saklama süresi seçin..."
+        "months3": "3 ay sonra"
       },
       "alwaysOnMicrophone": {
         "label": "Mikrofon Her Zaman Açık",
@@ -782,11 +740,6 @@
   },
   "errors": {
     "loadDirectory": "Dizin yüklenirken hata oluştu: {{error}}",
-    "micPermissionDeniedTitle": "Mikrofon erişimi reddedildi",
-    "micPermissionDenied": {
-      "generic": "Mikrofon erişimi işletim sistemi tarafından reddedildi. Lütfen sistem ayarlarından mikrofon iznini verin.",
-      "macos": "Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden mikrofon erişimini verin."
-    },
     "noInputDeviceTitle": "Mikrofon bulunamadı",
     "noInputDevice": "Ses giriş aygıtı algılanamadı. Lütfen bir mikrofon veya kulaklık bağlayın ve tekrar deneyin.",
     "recordingFailed": "Kayıt başlatılamadı: {{error}}",
@@ -794,8 +747,7 @@
     "modelLoadFailedUnknown": "bilinmeyen model",
     "pasteFailedTitle": "Metin yapıştırılamadı",
     "pasteFailed": "Metin etkin uygulamaya yapıştırılamadı.",
-    "transcriptionFailedTitle": "Transkripsiyon başarısız oldu",
-    "unknown": "Bilinmeyen hata"
+    "transcriptionFailedTitle": "Transkripsiyon başarısız oldu"
   },
   "appLanguage": {
     "title": "Dil",
@@ -838,13 +790,10 @@
     "sendDescription": "Bespoke loglarını ve ayarlarını bir klasöre yazar ve ajanı hazır bir promptla açar. Siz gönder tuşuna basarsınız, ajan da neyin yanlış gittiğini sorar. Bir şeyi değiştirmeden veya paylaşmadan önce size sorar.",
     "start": "İncelemeyi Başlat",
     "cancel": "İptal",
-    "claude": "Claude",
     "claudeDescription": "Claude uygulamasında Claude Code",
     "claudeMissing": "Bunu kullanmak için Claude uygulamasını yükleyin",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Terminal penceresinde Claude Code",
     "claudeCodeMissing": "Bağlantılarını açmak için terminalde claude'a bir prompt gönderin",
-    "codex": "Codex",
     "codexDescription": "Codex uygulamasında ChatGPT",
     "codexMissing": "Bu Mac'te Codex bağlantılarını açan uygulama yok",
     "copy": "Promptu Kopyala",
@@ -880,8 +829,7 @@
       "title": "Yakalamalar",
       "size": "Yakalamalar {{size}} kullanıyor.",
       "measuring": "Ölçülüyor…",
-      "openLatest": "Sonuncuyu Aç",
-      "showInFinder": "Finder'da Göster"
+      "openLatest": "Sonuncuyu Aç"
     },
     "permissions": {
       "granted": "İzin verildi",
@@ -921,7 +869,6 @@
       "failed": "Yakalama kaydedilemedi",
       "paste": "Yapıştır",
       "inspect": "İncele",
-      "marks_one": "{{count}} işaret",
       "marks_other": "{{count}} işaret"
     },
     "library": {
@@ -933,11 +880,9 @@
       "back": "Yakalamalara dön",
       "contactSheet": "Önizleme Sayfası",
       "keyframe": "Ana Kare",
-      "keyframes_one": "{{count}} ana kare",
       "keyframes_other": "{{count}} ana kare",
       "timeline": "Zaman Çizelgesi",
       "showInFinder": "Finder'da Göster",
-      "copy": "Kopyala",
       "copied": "Kopyalandı",
       "copyFailed": "Yakalama kopyalanamadı",
       "exportVideo": "Videoyu Dışa Aktar",
@@ -970,16 +915,13 @@
       "failed": "Sunucu başlatılamadı: {{error}}",
       "options": {
         "off": "Kapalı",
-        "local": "Bu Mac",
-        "tailnet": "Tailnet"
+        "local": "Bu Mac"
       }
     },
     "agents": {
       "title": "Bir Ajana Ekle",
       "local": "Kurulumu token ile birlikte kopyalar, bu yüzden gizli tutun. SSH ile bağlandığınız bir makine için SSH satırını bu Mac'teki ~/.ssh/config dosyasında o makinenin Host kaydına da ekleyin.",
       "tailnet": "Kurulumu token ile birlikte kopyalar, bu yüzden gizli tutun. Bu Mac'te ve tailnet'inizdeki her makinede çalışır.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH Satırı"
     },
     "token": {

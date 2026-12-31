@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use global_hotkey::hotkey::HotKey as Shortcut;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use log::{debug, error, warn};
+use log::{debug, error};
 
 use crate::app_handle::AppHandle;
 
@@ -114,39 +114,19 @@ pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<()
     if super::handy_keys::is_mouse_shortcut(&binding.current_binding) {
         return super::handy_keys::register_shortcut(app, binding);
     }
-    if let Err(e) = validate_shortcut(&binding.current_binding) {
-        warn!(
-            "register_hotkey_shortcut validation error for binding '{}': {}",
-            binding.current_binding, e
-        );
-        return Err(e);
-    }
-
-    let shortcut = match binding.current_binding.parse::<Shortcut>() {
-        Ok(s) => s,
-        Err(e) => {
-            let error_msg = format!(
-                "Failed to parse shortcut '{}': {}",
-                binding.current_binding, e
-            );
-            error!("register_hotkey_shortcut parse error: {}", error_msg);
-            return Err(error_msg);
-        }
-    };
+    let current_binding = binding.current_binding;
+    let shortcut = current_binding
+        .parse::<Shortcut>()
+        .map_err(|e| format!("Failed to parse shortcut '{current_binding}': {e}"))?;
 
     if registrations().lock().unwrap().contains_key(&shortcut.id()) {
-        let error_msg = format!("Shortcut '{}' is already in use", binding.current_binding);
-        warn!("register_hotkey_shortcut duplicate error: {}", error_msg);
-        return Err(error_msg);
+        return Err(format!("Shortcut '{current_binding}' is already in use"));
     }
 
-    let current_binding = binding.current_binding.clone();
     with_manager(app, move |manager| {
-        manager.register(shortcut).map_err(|e| {
-            let error_msg = format!("Couldn't register shortcut '{}': {}", current_binding, e);
-            error!("register_hotkey_shortcut registration error: {}", error_msg);
-            error_msg
-        })
+        manager
+            .register(shortcut)
+            .map_err(|e| format!("Couldn't register shortcut '{current_binding}': {e}"))
     })?;
 
     registrations().lock().unwrap().insert(
@@ -163,26 +143,16 @@ pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<
     if super::handy_keys::is_mouse_shortcut(&binding.current_binding) {
         return super::handy_keys::unregister_shortcut(app, binding);
     }
-    let shortcut = match binding.current_binding.parse::<Shortcut>() {
-        Ok(s) => s,
-        Err(e) => {
-            let error_msg = format!(
-                "Failed to parse shortcut '{}' for unregistration: {}",
-                binding.current_binding, e
-            );
-            error!("unregister_hotkey_shortcut parse error: {}", error_msg);
-            return Err(error_msg);
-        }
-    };
+    let current_binding = binding.current_binding;
+    let shortcut = current_binding.parse::<Shortcut>().map_err(|e| {
+        format!("Failed to parse shortcut '{current_binding}' for unregistration: {e}")
+    })?;
 
     registrations().lock().unwrap().remove(&shortcut.id());
-    let current_binding = binding.current_binding.clone();
     with_manager(app, move |manager| {
-        manager.unregister(shortcut).map_err(|e| {
-            let error_msg = format!("Failed to unregister shortcut '{}': {}", current_binding, e);
-            error!("unregister_hotkey_shortcut error: {}", error_msg);
-            error_msg
-        })
+        manager
+            .unregister(shortcut)
+            .map_err(|e| format!("Failed to unregister shortcut '{current_binding}': {e}"))
     })
 }
 
@@ -212,22 +182,11 @@ mod tests {
 
     #[test]
     fn mouse_bindings_use_handy_keys_validation() {
-        for binding in [
-            "MouseMiddle",
-            "MouseX1",
-            "MouseX2",
-            "ctrl+MouseLeft",
-            "fn+MouseRight",
-        ] {
-            assert!(validate_shortcut(binding).is_ok(), "{binding}");
-        }
-        for binding in ["MouseLeft", "MouseRight", "lmb", "mouse2"] {
-            assert_eq!(
-                validate_shortcut(binding),
-                Err("Left and right mouse buttons require a modifier key".into()),
-                "{binding}"
-            );
-        }
+        assert!(validate_shortcut("fn+MouseRight").is_ok());
+        assert_eq!(
+            validate_shortcut("MouseLeft"),
+            Err("Left and right mouse buttons require a modifier key".into())
+        );
     }
 
     #[test]

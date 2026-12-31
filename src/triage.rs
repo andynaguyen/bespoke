@@ -185,7 +185,7 @@ pub fn run_cli(app: &AppHandle) -> i32 {
 }
 
 pub fn write_session(app: &AppHandle, origin: Origin) -> Result<Session, String> {
-    let data_dir = crate::portable::app_data_dir(app).map_err(|e| e.to_string())?;
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let now = chrono::Local::now();
     let dir = data_dir
         .join("triage")
@@ -436,7 +436,7 @@ fn permissions() -> Vec<String> {
     }
     lines.push(format!(
         "Secure Input on now: {}",
-        match bounded(crate::secure_input::is_enabled_now) {
+        match bounded(crate::secure_input::is_enabled) {
             Some(true) => "yes (global shortcuts may not fire)",
             Some(false) => "no",
             None => NO_ANSWER,
@@ -588,7 +588,7 @@ fn paths(
             annotate.join("mcp-token"),
         ),
     ]);
-    if let Ok(logs) = crate::portable::app_log_dir(app) {
+    if let Ok(logs) = app.path().app_log_dir() {
         paths.extend([
             (
                 "Main log (starts over past 500 KB)",

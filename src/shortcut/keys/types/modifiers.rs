@@ -1,5 +1,4 @@
 use bitflags::bitflags;
-use std::fmt;
 
 bitflags! {
     /// Modifier keys for hotkey combinations
@@ -31,50 +30,6 @@ const GROUPS: [(Modifiers, Modifiers); 4] = [
     (Modifiers::CTRL_LEFT, Modifiers::CTRL_RIGHT),
     (Modifiers::OPT_LEFT, Modifiers::OPT_RIGHT),
 ];
-
-impl fmt::Display for Modifiers {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut parts = Vec::new();
-
-        if self.contains(Modifiers::CTRL) {
-            parts.push("Ctrl");
-        } else if self.contains(Modifiers::CTRL_LEFT) {
-            parts.push("CtrlLeft");
-        } else if self.contains(Modifiers::CTRL_RIGHT) {
-            parts.push("CtrlRight");
-        }
-
-        if self.contains(Modifiers::OPT) {
-            parts.push("Opt");
-        } else if self.contains(Modifiers::OPT_LEFT) {
-            parts.push("OptLeft");
-        } else if self.contains(Modifiers::OPT_RIGHT) {
-            parts.push("OptRight");
-        }
-
-        if self.contains(Modifiers::SHIFT) {
-            parts.push("Shift");
-        } else if self.contains(Modifiers::SHIFT_LEFT) {
-            parts.push("ShiftLeft");
-        } else if self.contains(Modifiers::SHIFT_RIGHT) {
-            parts.push("ShiftRight");
-        }
-
-        if self.contains(Modifiers::CMD) {
-            parts.push("Cmd");
-        } else if self.contains(Modifiers::CMD_LEFT) {
-            parts.push("CmdLeft");
-        } else if self.contains(Modifiers::CMD_RIGHT) {
-            parts.push("CmdRight");
-        }
-
-        if self.contains(Modifiers::FN) {
-            parts.push("Fn");
-        }
-
-        write!(f, "{}", parts.join("+"))
-    }
-}
 
 impl Modifiers {
     pub(crate) fn parse_single(s: &str) -> Option<Modifiers> {
@@ -152,65 +107,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_side_specific_modifiers() {
-        assert_eq!(
-            Modifiers::parse_single("CmdLeft").unwrap(),
-            Modifiers::CMD_LEFT
-        );
-        assert_eq!(
-            Modifiers::parse_single("LCmd").unwrap(),
-            Modifiers::CMD_LEFT
-        );
-        assert_eq!(
-            Modifiers::parse_single("CmdRight").unwrap(),
-            Modifiers::CMD_RIGHT
-        );
-        assert_eq!(
-            Modifiers::parse_single("RCmd").unwrap(),
-            Modifiers::CMD_RIGHT
-        );
-
-        assert_eq!(
-            Modifiers::parse_single("ShiftLeft").unwrap(),
-            Modifiers::SHIFT_LEFT
-        );
-        assert_eq!(
-            Modifiers::parse_single("ShiftRight").unwrap(),
-            Modifiers::SHIFT_RIGHT
-        );
-
-        assert_eq!(
-            Modifiers::parse_single("CtrlLeft").unwrap(),
-            Modifiers::CTRL_LEFT
-        );
-        assert_eq!(
-            Modifiers::parse_single("CtrlRight").unwrap(),
-            Modifiers::CTRL_RIGHT
-        );
-
-        assert_eq!(
-            Modifiers::parse_single("OptLeft").unwrap(),
-            Modifiers::OPT_LEFT
-        );
-        assert_eq!(
-            Modifiers::parse_single("AltRight").unwrap(),
-            Modifiers::OPT_RIGHT
-        );
-        assert_eq!(
-            Modifiers::parse_single("AltGr").unwrap(),
-            Modifiers::OPT_RIGHT
-        );
-        assert_eq!(Modifiers::parse_single("command"), Some(Modifiers::CMD));
-        assert_eq!(Modifiers::parse_single("option"), Some(Modifiers::OPT));
-    }
-
-    #[test]
-    fn modifiers_display_side_specific() {
-        assert_eq!(format!("{}", Modifiers::CMD_LEFT), "CmdLeft");
-        assert_eq!(format!("{}", Modifiers::CMD_RIGHT), "CmdRight");
-        assert_eq!(format!("{}", Modifiers::SHIFT_LEFT), "ShiftLeft");
-        assert_eq!(format!("{}", Modifiers::CTRL_RIGHT), "CtrlRight");
-        assert_eq!(format!("{}", Modifiers::OPT_LEFT), "OptLeft");
+    fn parses_every_modifier_name() {
+        for (name, expected) in [
+            ("Cmd", Modifiers::CMD),
+            ("command", Modifiers::CMD),
+            ("meta", Modifiers::CMD),
+            ("super", Modifiers::CMD),
+            ("win", Modifiers::CMD),
+            ("Shift", Modifiers::SHIFT),
+            ("SHIFT", Modifiers::SHIFT),
+            ("Ctrl", Modifiers::CTRL),
+            ("control", Modifiers::CTRL),
+            ("Opt", Modifiers::OPT),
+            ("option", Modifiers::OPT),
+            ("alt", Modifiers::OPT),
+            ("Fn", Modifiers::FN),
+            ("function", Modifiers::FN),
+            ("CmdLeft", Modifiers::CMD_LEFT),
+            ("LCmd", Modifiers::CMD_LEFT),
+            ("CmdRight", Modifiers::CMD_RIGHT),
+            ("RCmd", Modifiers::CMD_RIGHT),
+            ("ShiftLeft", Modifiers::SHIFT_LEFT),
+            ("ShiftRight", Modifiers::SHIFT_RIGHT),
+            ("CtrlLeft", Modifiers::CTRL_LEFT),
+            ("CtrlRight", Modifiers::CTRL_RIGHT),
+            ("OptLeft", Modifiers::OPT_LEFT),
+            ("AltRight", Modifiers::OPT_RIGHT),
+            ("AltGr", Modifiers::OPT_RIGHT),
+        ] {
+            assert_eq!(Modifiers::parse_single(name), Some(expected), "{name}");
+        }
     }
 
     #[test]

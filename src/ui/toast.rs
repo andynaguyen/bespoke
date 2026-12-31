@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::ui::components::RowDirection;
 use crate::ui::popup::{self, Placement, Spec};
-use crate::ui::theme::{Alpha, palette, radius, shadow_lg};
+use crate::ui::theme::{palette, radius};
 
 const DURATION: Duration = Duration::from_millis(4000);
 const MAX_VISIBLE: usize = 3;
@@ -98,39 +98,30 @@ pub fn warning(title: impl Into<SharedString>, cx: &mut App) {
 }
 
 impl Render for Toasts {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let start = self.toasts.len().saturating_sub(MAX_VISIBLE);
         let visible = self.toasts[start..].to_vec();
         if visible.is_empty() {
             return div().into_any_element();
         }
-        if popup::hosts(window, cx) {
-            let spec = Spec {
-                placement: Placement::BottomRight { margin: px(MARGIN) },
-                width: Some(px(WIDTH)),
-                frame_radius: None,
-                interactive: true,
-                window: crate::ui::popup::PopupWindow::ChildOfMain,
-            };
-            return div()
-                .absolute()
-                .inset_0()
-                .child(popup::anchor("toasts", spec, move |_, cx| {
-                    stack(&visible, true, cx).into_any_element()
-                }))
-                .into_any_element();
-        }
+        let spec = Spec {
+            placement: Placement::BottomRight { margin: px(MARGIN) },
+            width: Some(px(WIDTH)),
+            frame_radius: None,
+            interactive: true,
+            window: crate::ui::popup::PopupWindow::ChildOfMain,
+        };
         div()
             .absolute()
-            .bottom(px(MARGIN))
-            .right(px(MARGIN))
-            .w(px(WIDTH))
-            .child(stack(&visible, false, cx))
+            .inset_0()
+            .child(popup::anchor("toasts", spec, move |_, cx| {
+                stack(&visible, cx).into_any_element()
+            }))
             .into_any_element()
     }
 }
 
-fn stack(toasts: &[Toast], on_glass: bool, cx: &App) -> impl IntoElement {
+fn stack(toasts: &[Toast], cx: &App) -> impl IntoElement {
     let p = palette(cx);
     div()
         .w_full()
@@ -143,50 +134,41 @@ fn stack(toasts: &[Toast], on_glass: bool, cx: &App) -> impl IntoElement {
                 ToastKind::Info => "icons/info.svg",
                 ToastKind::Warning => "icons/triangle-alert.svg",
             };
-            let card = if on_glass {
-                popup::surface(
-                    SharedString::from(format!("toast-{}", toast.id)),
-                    radius::CARD,
-                )
-            } else {
+            popup::surface(
+                SharedString::from(format!("toast-{}", toast.id)),
+                radius::CARD,
+            )
+            .id(("toast", toast.id))
+            .occlude()
+            .px_4()
+            .py_3()
+            .flex()
+            .row_dir()
+            .items_center()
+            .gap_3()
+            .text_sm()
+            .text_color(p.text)
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(16.))
+                    .flex_none()
+                    .text_color(p.text),
+            )
+            .child(
                 div()
-                    .bg(p.background)
-                    .border_1()
-                    .border_color(p.mid_gray.a(0.2))
-                    .rounded(radius::CARD)
-                    .shadow(shadow_lg())
-            };
-            card.id(("toast", toast.id))
-                .occlude()
-                .px_4()
-                .py_3()
-                .flex()
-                .row_dir()
-                .items_center()
-                .gap_3()
-                .text_sm()
-                .text_color(p.text)
-                .child(
-                    svg()
-                        .path(icon)
-                        .size(px(16.))
-                        .flex_none()
-                        .text_color(p.text),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .child(toast.title.clone()),
-                        )
-                        .when_some(toast.description.clone(), |el, description| {
-                            el.child(div().text_color(p.mid_gray).child(description))
-                        }),
-                )
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(toast.title.clone()),
+                    )
+                    .when_some(toast.description.clone(), |el, description| {
+                        el.child(div().text_color(p.mid_gray).child(description))
+                    }),
+            )
         }))
 }

@@ -7,7 +7,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use futures_util::StreamExt as _;
 use sha2::{Digest as _, Sha256};
 use tokio::task::JoinHandle;
 
@@ -141,7 +140,7 @@ async fn download(url: &str) -> Result<Vec<u8>> {
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(STALLED)
         .build()?;
-    let response = client
+    let mut response = client
         .get(url)
         .send()
         .await
@@ -149,9 +148,8 @@ async fn download(url: &str) -> Result<Vec<u8>> {
         .context("The download failed")?;
     let total = response.content_length().filter(|total| *total > 0);
     let mut archive = Vec::new();
-    let mut chunks = response.bytes_stream();
-    while let Some(chunk) = chunks.next().await {
-        archive.extend_from_slice(&chunk.context("The download stopped")?);
+    while let Some(chunk) = response.chunk().await.context("The download stopped")? {
+        archive.extend_from_slice(&chunk);
         ensure!(archive.len() <= MAX_ARCHIVE, "The download is too large");
         if let Some(total) = total {
             let percent = (archive.len() as u64 * 100 / total).min(100) as u8;

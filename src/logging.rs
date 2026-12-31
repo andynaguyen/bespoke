@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use env_filter::Builder as EnvFilterBuilder;
-use log::{LevelFilter, Log, Metadata, Record};
+use log::{Level, LevelFilter, Log, Metadata, Record};
 use serde::Serialize;
 
 use crate::app_handle::AppHandle;
@@ -22,22 +22,11 @@ const MAX_FILE_SIZE: u64 = 500_000;
 #[derive(Clone, Debug, Serialize, serde::Deserialize)]
 pub struct LogEventPayload {
     pub message: String,
-    pub level: u8,
+    pub level: log::Level,
 }
 
-fn level_filter_from_u8(value: u8) -> LevelFilter {
-    match value {
-        0 => LevelFilter::Off,
-        1 => LevelFilter::Error,
-        2 => LevelFilter::Warn,
-        3 => LevelFilter::Info,
-        4 => LevelFilter::Debug,
-        _ => LevelFilter::Trace,
-    }
-}
-
-fn file_level() -> LevelFilter {
-    level_filter_from_u8(FILE_LOG_LEVEL.load(Ordering::Relaxed))
+fn reaches_file(level: Level) -> bool {
+    level as u8 <= FILE_LOG_LEVEL.load(Ordering::Relaxed)
 }
 
 fn build_console_filter() -> env_filter::Filter {
@@ -109,7 +98,7 @@ thread_local! {
 
 impl Log for BespokeLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.console.enabled(metadata) || metadata.level() <= file_level()
+        self.console.enabled(metadata) || reaches_file(metadata.level())
     }
 
     fn log(&self, record: &Record) {
@@ -130,7 +119,7 @@ impl Log for BespokeLogger {
             }
         }
 
-        if record.level() <= file_level() {
+        if reaches_file(record.level()) {
             if let Ok(mut file) = self.file.lock() {
                 file.write_line(&line);
             }
@@ -138,18 +127,11 @@ impl Log for BespokeLogger {
             if LOG_STREAMING.load(Ordering::Relaxed) && !FORWARDING.get() {
                 FORWARDING.set(true);
                 if let Some(app) = AppHandle::try_global() {
-                    let level = match record.level() {
-                        log::Level::Trace => 1,
-                        log::Level::Debug => 2,
-                        log::Level::Info => 3,
-                        log::Level::Warn => 4,
-                        log::Level::Error => 5,
-                    };
                     let _ = app.emit(
                         LOG_EVENT,
                         LogEventPayload {
                             message: record.args().to_string(),
-                            level,
+                            level: record.level(),
                         },
                     );
                 }

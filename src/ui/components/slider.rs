@@ -112,11 +112,7 @@ impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| SliderState::default());
-        let fraction = if self.max > self.min {
-            ((self.value - self.min) / (self.max - self.min)).clamp(0., 1.)
-        } else {
-            0.
-        };
+        let fraction = ((self.value - self.min) / (self.max - self.min)).clamp(0., 1.);
         let (min, max, step, disabled) = (self.min, self.max, self.step, self.disabled);
 
         let tracker_state = state.clone();
@@ -131,7 +127,6 @@ impl RenderOnce for Slider {
                     return;
                 }
                 let move_state = drag_state.clone();
-                let on_change = drag_change.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble
                         || event.pressed_button != Some(MouseButton::Left)
@@ -139,7 +134,7 @@ impl RenderOnce for Slider {
                         return;
                     }
                     let track = move_state.read(cx).track;
-                    if let Some(on_change) = &on_change {
+                    if let Some(on_change) = &drag_change {
                         on_change(
                             value_at(event.position.x, track, min, max, step),
                             window,
@@ -147,10 +142,9 @@ impl RenderOnce for Slider {
                         );
                     }
                 });
-                let up_state = drag_state.clone();
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Bubble {
-                        up_state.update(cx, |state, cx| {
+                        drag_state.update(cx, |state, cx| {
                             state.dragging = false;
                             cx.notify();
                         });
@@ -161,7 +155,6 @@ impl RenderOnce for Slider {
         .absolute()
         .size_full();
 
-        let down_state = state.clone();
         let key_change = self.on_change.clone();
         let value = self.value;
         let on_change = self.on_change.clone();
@@ -191,8 +184,8 @@ impl RenderOnce for Slider {
                     })
                     .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                         cx.stop_propagation();
-                        let track = down_state.read(cx).track;
-                        down_state.update(cx, |state, cx| {
+                        let track = state.read(cx).track;
+                        state.update(cx, |state, cx| {
                             state.dragging = true;
                             cx.notify();
                         });
@@ -230,7 +223,6 @@ impl RenderOnce for Slider {
             )
             .child(tracker);
 
-        let on_reset = self.on_reset.clone();
         SettingContainer::new(self.title)
             .description(self.description)
             .disabled(disabled)
@@ -251,7 +243,7 @@ impl RenderOnce for Slider {
                             .text_color(p.text.a(0.9))
                             .child((self.format)(self.value)),
                     )
-                    .when_some(on_reset, |el, on_reset| {
+                    .when_some(self.on_reset, |el, on_reset| {
                         el.child(reset_button(
                             (self.id, SharedString::from("reset")),
                             disabled,

@@ -5,14 +5,10 @@ pub mod keys;
 
 use crate::app_handle::AppHandle;
 use log::{debug, error, info, warn};
-use serde::Serialize;
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-use crate::settings::APPLE_INTELLIGENCE_DEFAULT_MODEL_ID;
 use crate::settings::{
-    self, APPLE_INTELLIGENCE_PROVIDER_ID, AutoSubmitKey, ClipboardHandling, KeyboardImplementation,
-    LLMPrompt, OverlayPosition, OverlayStyle, PasteMethod, ShortcutActivation, ShortcutBinding,
-    SoundTheme, Theme, VadBackend, get_settings,
+    self, KeyboardImplementation, LLMPrompt, OverlayPosition, OverlayStyle, ShortcutBinding,
+    VadBackend, get_settings,
 };
 use crate::tray;
 
@@ -64,7 +60,7 @@ pub fn registers_globally(id: &str) -> bool {
     id != "cancel" && id != crate::annotate::CANCEL_BINDING
 }
 
-fn registers_with(id: &str, settings: &settings::AppSettings) -> bool {
+pub(crate) fn registers_with(id: &str, settings: &settings::AppSettings) -> bool {
     registers_globally(id)
         && (id != "transcribe_with_post_process" || settings.post_process_enabled)
 }
@@ -89,7 +85,7 @@ fn register_all(app: &AppHandle, binding: &ShortcutBinding) {
     for slot in binding.slots() {
         let slot_id = slot.id.clone();
         if let Err(e) = register_shortcut(app, slot) {
-            debug!("Could not register '{slot_id}': {e}");
+            warn!("Could not register '{slot_id}': {e}");
         }
     }
 }
@@ -103,31 +99,9 @@ fn unregister_all(app: &AppHandle, binding: &ShortcutBinding) {
     }
 }
 
-#[derive(Serialize)]
-pub struct BindingResponse {
-    pub success: bool,
-    pub error: Option<String>,
-}
-
-pub fn change_binding(
-    app: AppHandle,
-    id: String,
-    binding: String,
-) -> Result<BindingResponse, String> {
-    if binding.trim().is_empty() {
-        return Err("Binding cannot be empty".to_string());
-    }
-
-    let mut settings = settings::get_settings(&app);
-
-    let Some(binding_to_modify) = settings.bindings.get(&id).cloned() else {
-        let error_msg = format!("Binding with id '{}' not found", id);
-        warn!("change_binding error: {}", error_msg);
-        return Ok(BindingResponse {
-            success: false,
-            error: Some(error_msg),
-        });
-    };
+pub fn change_binding(app: AppHandle, id: String, binding: String) -> Result<(), String> {
+    let settings = settings::get_settings(&app);
+    let binding_to_modify = settings::get_stored_binding(&settings, &id)?;
 
     validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)?;
     if shortcut_in_use(
@@ -148,28 +122,15 @@ pub fn change_binding(
         }
         let mut b = binding_to_modify;
         b.current_binding = binding;
-        settings.bindings.insert(id.clone(), b.clone());
-        crate::annotate::sync_shortcuts(&settings);
-        settings::update(&app, |settings| {
-            settings.bindings.insert(id, b);
-        });
-        return Ok(BindingResponse {
-            success: true,
-            error: None,
-        });
+        save_binding(&app, &id, b);
+        return Ok(());
     }
 
     if id == "cancel" {
         let mut b = binding_to_modify;
         b.current_binding = binding;
-        settings::update(&app, |settings| {
-            settings.bindings.insert(id.clone(), b);
-        });
-        crate::secure_input::reconcile_fallback(&app);
-        return Ok(BindingResponse {
-            success: true,
-            error: None,
-        });
+        save_binding(&app, &id, b);
+        return Ok(());
     }
 
     if let Err(e) = unregister_shortcut(&app, binding_to_modify.clone()) {
@@ -184,28 +145,22 @@ pub fn change_binding(
         let error_msg = format!("Failed to register shortcut: {}", e);
         error!("change_binding error: {}", error_msg);
         restore_registration(&app, &binding_to_modify);
-        return Ok(BindingResponse {
-            success: false,
-            error: Some(error_msg),
-        });
+        return Err(error_msg);
     }
 
-    settings
-        .bindings
-        .insert(id.clone(), updated_binding.clone());
+    save_binding(&app, &id, updated_binding);
+    Ok(())
+}
 
-    if crate::annotate::is_annotate_binding(&id) {
+fn save_binding(app: &AppHandle, id: &str, binding: ShortcutBinding) {
+    let settings = settings::update(app, |settings| {
+        settings.bindings.insert(id.to_string(), binding);
+        settings.clone()
+    });
+    if crate::annotate::is_annotate_binding(id) || id == crate::annotate::CANCEL_BINDING {
         crate::annotate::sync_shortcuts(&settings);
     }
-    settings::update(&app, |settings| {
-        settings.bindings.insert(id.clone(), updated_binding);
-    });
-    crate::secure_input::reconcile_fallback(&app);
-
-    Ok(BindingResponse {
-        success: true,
-        error: None,
-    })
+    crate::secure_input::reconcile_fallback(app);
 }
 
 fn shortcut_in_use(
@@ -244,22 +199,14 @@ pub fn set_extra_binding(
     id: String,
     previous: Option<String>,
     binding: String,
-) -> Result<BindingResponse, String> {
+) -> Result<(), String> {
     let binding = binding.trim().to_string();
-    if binding.is_empty() {
-        return Err("Binding cannot be empty".to_string());
-    }
     if !settings::allows_extra_bindings(&id) {
         return Err(format!("'{id}' takes one shortcut"));
     }
 
-    let mut settings = settings::get_settings(&app);
-    let Some(existing) = settings.bindings.get(&id).cloned() else {
-        return Ok(BindingResponse {
-            success: false,
-            error: Some(format!("Binding with id '{}' not found", id)),
-        });
-    };
+    let settings = settings::get_settings(&app);
+    let existing = settings::get_stored_binding(&settings, &id)?;
     let position = match &previous {
         Some(previous) => Some(
             existing
@@ -277,10 +224,7 @@ pub fn set_extra_binding(
         None => None,
     };
     if previous.as_deref() == Some(binding.as_str()) {
-        return Ok(BindingResponse {
-            success: true,
-            error: None,
-        });
+        return Ok(());
     }
 
     validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)?;
@@ -302,10 +246,7 @@ pub fn set_extra_binding(
             if let Some(previous) = &previous {
                 restore_registration(&app, &existing.slot(previous));
             }
-            return Ok(BindingResponse {
-                success: false,
-                error: Some(error_msg),
-            });
+            return Err(error_msg);
         }
     }
 
@@ -314,37 +255,17 @@ pub fn set_extra_binding(
         Some(position) => updated.extra_bindings[position] = binding,
         None => updated.extra_bindings.push(binding),
     }
-    settings.bindings.insert(id.clone(), updated.clone());
-    if crate::annotate::is_annotate_binding(&id) {
-        crate::annotate::sync_shortcuts(&settings);
-    }
-    settings::update(&app, |settings| {
-        settings.bindings.insert(id, updated);
-    });
-    crate::secure_input::reconcile_fallback(&app);
-
-    Ok(BindingResponse {
-        success: true,
-        error: None,
-    })
+    save_binding(&app, &id, updated);
+    Ok(())
 }
 
 /// Removes shortcut `binding` from binding `id`. Removing the first shortcut moves the next one
 /// into its place. A binding keeps at least one shortcut, so removing its only one fails.
-pub fn remove_shortcut(
-    app: AppHandle,
-    id: String,
-    binding: String,
-) -> Result<BindingResponse, String> {
+pub fn remove_shortcut(app: AppHandle, id: String, binding: String) -> Result<(), String> {
     let settings = settings::get_settings(&app);
-    let Some(existing) = settings.bindings.get(&id).cloned() else {
-        return Err(format!("Binding with id '{}' not found", id));
-    };
+    let existing = settings::get_stored_binding(&settings, &id)?;
     if !existing.keys().any(|key| key == binding) {
-        return Ok(BindingResponse {
-            success: true,
-            error: None,
-        });
+        return Ok(());
     }
     let Some(updated) = existing.without(&binding) else {
         return Err("An action needs at least one shortcut".to_string());
@@ -354,25 +275,11 @@ pub fn remove_shortcut(
         && let Err(e) = replace_registrations(&app, &existing, &updated)
     {
         error!("remove_shortcut error: {e}");
-        return Ok(BindingResponse {
-            success: false,
-            error: Some(e),
-        });
+        return Err(e);
     }
 
-    let settings = settings::update(&app, |settings| {
-        settings.bindings.insert(id.clone(), updated);
-        settings.clone()
-    });
-    if crate::annotate::is_annotate_binding(&id) {
-        crate::annotate::sync_shortcuts(&settings);
-    }
-    crate::secure_input::reconcile_fallback(&app);
-
-    Ok(BindingResponse {
-        success: true,
-        error: None,
-    })
+    save_binding(&app, &id, updated);
+    Ok(())
 }
 
 fn replace_registrations(
@@ -421,32 +328,29 @@ fn restore_registration(app: &AppHandle, binding: &ShortcutBinding) {
     }
 }
 
-pub fn reset_binding(app: AppHandle, id: String) -> Result<BindingResponse, String> {
+pub fn reset_binding(app: AppHandle, id: String) -> Result<(), String> {
     let binding = settings::get_stored_binding(&settings::get_settings(&app), &id)?;
     change_binding(app, id, binding.default_binding)
 }
 
 fn startup_bindings(app: &AppHandle) -> Vec<(String, ShortcutBinding)> {
-    let user_settings = settings::load_or_create_app_settings(app);
+    let user_settings = settings::get_settings(app);
     settings::get_default_settings()
         .bindings
-        .into_iter()
-        .filter(|(id, _)| registers_with(id, &user_settings))
-        .flat_map(|(id, default_binding)| {
-            user_settings
-                .bindings
-                .get(&id)
-                .cloned()
-                .unwrap_or(default_binding)
-                .slots()
-        })
+        .into_keys()
+        .filter(|id| registers_with(id, &user_settings))
+        .flat_map(|id| user_settings.bindings[&id].slots())
         .map(|slot| (slot.id.clone(), slot))
         .collect()
 }
 
 pub fn suspend_all_shortcuts(app: &AppHandle) {
     crate::annotate::capture::pause_shortcuts(true);
-    for (id, binding) in settings::get_bindings(app) {
+    unregister_all_shortcuts(app);
+}
+
+fn unregister_all_shortcuts(app: &AppHandle) {
+    for (id, binding) in get_settings(app).bindings {
         if registers_globally(&id) {
             unregister_all(app, &binding);
         }
@@ -463,23 +367,15 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
     }
 }
 
-#[derive(Serialize)]
-pub struct ImplementationChangeResult {
-    pub reset_bindings: Vec<String>,
-}
-
 pub fn change_keyboard_implementation_setting(
     app: AppHandle,
-    implementation: String,
-) -> Result<ImplementationChangeResult, String> {
+    new_impl: KeyboardImplementation,
+) -> Result<Vec<String>, String> {
     let current_settings = settings::get_settings(&app);
     let current_impl = current_settings.keyboard_implementation;
-    let new_impl = parse_keyboard_implementation(&implementation);
 
     if current_impl == new_impl {
-        return Ok(ImplementationChangeResult {
-            reset_bindings: vec![],
-        });
+        return Ok(Vec::new());
     }
 
     info!(
@@ -487,7 +383,7 @@ pub fn change_keyboard_implementation_setting(
         current_impl, new_impl
     );
 
-    unregister_all_shortcuts(&app, current_impl);
+    unregister_all_shortcuts(&app);
 
     settings::update(&app, |settings| settings.keyboard_implementation = new_impl);
 
@@ -497,26 +393,15 @@ pub fn change_keyboard_implementation_setting(
 
     if new_impl == KeyboardImplementation::HandyKeys && initialize_handy_keys_with_rollback(&app)? {
         crate::secure_input::reconcile_fallback(&app);
-        return Ok(ImplementationChangeResult {
-            reset_bindings: vec![],
-        });
+        return Ok(Vec::new());
     }
 
     let reset_bindings = register_all_shortcuts_for_implementation(&app, new_impl);
     crate::secure_input::reconcile_fallback(&app);
 
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "keyboard_implementation",
-            "value": implementation,
-            "reset_bindings": reset_bindings
-        }),
-    );
-
     info!("Keyboard implementation switched to {:?}", new_impl);
 
-    Ok(ImplementationChangeResult { reset_bindings })
+    Ok(reset_bindings)
 }
 
 fn validate_shortcut_for_implementation(
@@ -526,42 +411,6 @@ fn validate_shortcut_for_implementation(
     match implementation {
         KeyboardImplementation::Tauri => hotkey_impl::validate_shortcut(raw),
         KeyboardImplementation::HandyKeys => handy_keys::validate_shortcut(raw),
-    }
-}
-
-fn parse_keyboard_implementation(s: &str) -> KeyboardImplementation {
-    match s {
-        "tauri" => KeyboardImplementation::Tauri,
-        "handy_keys" => KeyboardImplementation::HandyKeys,
-        other => {
-            warn!(
-                "Invalid keyboard implementation '{}', defaulting to tauri",
-                other
-            );
-            KeyboardImplementation::Tauri
-        }
-    }
-}
-
-fn unregister_all_shortcuts(app: &AppHandle, implementation: KeyboardImplementation) {
-    let bindings = settings::get_bindings(app);
-
-    for (id, binding) in bindings {
-        if !registers_globally(&id) {
-            continue;
-        }
-
-        for slot in binding.slots() {
-            let slot_id = slot.id.clone();
-            let result = match implementation {
-                KeyboardImplementation::Tauri => hotkey_impl::unregister_shortcut(app, slot),
-                KeyboardImplementation::HandyKeys => handy_keys::unregister_shortcut(app, slot),
-            };
-
-            if let Err(e) = result {
-                warn!("Failed to unregister shortcut '{slot_id}' during switch: {e}");
-            }
-        }
     }
 }
 
@@ -578,11 +427,7 @@ fn register_all_shortcuts_for_implementation(
             continue;
         }
 
-        let mut binding = current_settings
-            .bindings
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| default_binding.clone());
+        let mut binding = current_settings.bindings[id].clone();
 
         if let Err(e) =
             validate_shortcut_for_implementation(&binding.current_binding, implementation)
@@ -619,12 +464,7 @@ fn register_all_shortcuts_for_implementation(
 
         for slot in binding.slots() {
             let slot_id = slot.id.clone();
-            let result = match implementation {
-                KeyboardImplementation::Tauri => hotkey_impl::register_shortcut(app, slot),
-                KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, slot),
-            };
-
-            if let Err(e) = result {
+            if let Err(e) = register_shortcut(app, slot) {
                 error!("Failed to register shortcut '{slot_id}' for {implementation:?}: {e}");
             }
         }
@@ -664,116 +504,21 @@ fn initialize_handy_keys_with_rollback(app: &AppHandle) -> Result<bool, String> 
     Ok(true)
 }
 
-pub fn change_shortcut_activation_setting(
+pub fn change_overlay_position_setting(
     app: AppHandle,
-    activation: ShortcutActivation,
+    position: OverlayPosition,
 ) -> Result<(), String> {
-    settings::update(&app, |settings| settings.shortcut_activation = activation);
-    Ok(())
-}
-
-pub fn change_annotate_shortcut_activation_setting(
-    app: AppHandle,
-    activation: ShortcutActivation,
-) -> Result<(), String> {
-    settings::update(&app, |settings| {
-        settings.annotate_shortcut_activation = activation;
-    });
-    Ok(())
-}
-
-pub fn change_annotate_prepare_videos_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.annotate_prepare_videos = enabled);
-    Ok(())
-}
-
-pub fn change_hold_threshold_ms_setting(app: AppHandle, ms: u64) -> Result<(), String> {
-    settings::update(&app, |settings| settings.hold_threshold_ms = ms);
-    Ok(())
-}
-
-pub fn change_audio_feedback_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.audio_feedback = enabled);
-    Ok(())
-}
-
-pub fn change_audio_feedback_volume_setting(app: AppHandle, volume: f32) -> Result<(), String> {
-    settings::update(&app, |settings| settings.audio_feedback_volume = volume);
-    Ok(())
-}
-
-pub fn change_sound_theme_setting(app: AppHandle, theme: String) -> Result<(), String> {
-    let parsed = match theme.as_str() {
-        "marimba" => SoundTheme::Marimba,
-        "pop" => SoundTheme::Pop,
-        "custom" => SoundTheme::Custom,
-        other => {
-            warn!("Invalid sound theme '{}', defaulting to marimba", other);
-            SoundTheme::Marimba
-        }
-    };
-    settings::update(&app, |settings| settings.sound_theme = parsed);
-    Ok(())
-}
-
-pub fn change_theme_setting(app: AppHandle, theme: String) -> Result<(), String> {
-    let parsed = match theme.as_str() {
-        "system" => Theme::System,
-        "light" => Theme::Light,
-        "dark" => Theme::Dark,
-        other => {
-            warn!("Invalid theme '{}', defaulting to system", other);
-            Theme::System
-        }
-    };
-    settings::update(&app, |settings| settings.theme = parsed);
-    apply_window_theme(&app, parsed);
-    Ok(())
-}
-
-pub fn apply_window_theme(app: &AppHandle, theme: Theme) {
-    app.with_ui(move |cx| crate::ui::theme::apply_theme_setting(theme, cx));
-}
-
-pub fn change_translate_to_english_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.translate_to_english = enabled);
-    Ok(())
-}
-
-pub fn change_selected_language_setting(app: AppHandle, language: String) -> Result<(), String> {
-    settings::update(&app, |settings| settings.selected_language = language);
-    Ok(())
-}
-
-pub fn change_overlay_position_setting(app: AppHandle, position: String) -> Result<(), String> {
-    let parsed = match position.as_str() {
-        "none" | "bottom" => OverlayPosition::Bottom,
-        "top" => OverlayPosition::Top,
-        other => {
-            warn!("Invalid overlay position '{}', defaulting to bottom", other);
-            OverlayPosition::Bottom
-        }
-    };
-    settings::update(&app, |settings| settings.overlay_position = parsed);
+    settings::update(&app, |settings| settings.overlay_position = position);
 
     crate::utils::update_overlay_position(&app);
 
     Ok(())
 }
 
-pub fn change_overlay_style_setting(app: AppHandle, style: String) -> Result<(), String> {
-    let parsed = match style.as_str() {
-        "none" => OverlayStyle::None,
-        "minimal" => OverlayStyle::Minimal,
-        "live" => OverlayStyle::Live,
-        other => {
-            warn!("Invalid overlay style '{}', defaulting to minimal", other);
-            OverlayStyle::Minimal
-        }
-    };
-    settings::update(&app, |settings| settings.overlay_style = parsed);
+pub fn change_overlay_style_setting(app: AppHandle, style: OverlayStyle) -> Result<(), String> {
+    settings::update(&app, |settings| settings.overlay_style = style);
 
-    crate::overlay::update_overlay_enabled_cache(parsed != OverlayStyle::None);
+    crate::overlay::update_overlay_enabled_cache(style != OverlayStyle::None);
 
     crate::utils::update_overlay_position(&app);
 
@@ -785,28 +530,6 @@ pub fn change_debug_mode_setting(app: AppHandle, enabled: bool) -> Result<(), St
 
     crate::LOG_STREAMING.store(enabled, std::sync::atomic::Ordering::Relaxed);
 
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "debug_mode",
-            "value": enabled
-        }),
-    );
-
-    Ok(())
-}
-
-pub fn change_start_hidden_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.start_hidden = enabled);
-
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "start_hidden",
-            "value": enabled
-        }),
-    );
-
     Ok(())
 }
 
@@ -815,141 +538,6 @@ pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), Str
 
     crate::autostart::apply_autostart(&app);
 
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "autostart_enabled",
-            "value": enabled
-        }),
-    );
-
-    Ok(())
-}
-
-pub fn change_show_whats_new_on_update_setting(
-    app: AppHandle,
-    enabled: bool,
-) -> Result<(), String> {
-    settings::update(&app, |settings| settings.show_whats_new_on_update = enabled);
-
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "show_whats_new_on_update",
-            "value": enabled
-        }),
-    );
-
-    Ok(())
-}
-
-pub fn change_whats_new_last_seen_version_setting(
-    app: AppHandle,
-    version: String,
-) -> Result<(), String> {
-    let version = version.trim().to_string();
-    settings::update(&app, |settings| {
-        settings.whats_new_last_seen_version = version.clone()
-    });
-
-    let _ = app.emit(
-        "settings-changed",
-        serde_json::json!({
-            "setting": "whats_new_last_seen_version",
-            "value": version
-        }),
-    );
-
-    Ok(())
-}
-
-pub fn update_custom_words(app: AppHandle, words: Vec<String>) -> Result<(), String> {
-    settings::update(&app, |settings| settings.custom_words = words);
-    Ok(())
-}
-
-pub fn update_snippets(app: AppHandle, snippets: Vec<settings::Snippet>) -> Result<(), String> {
-    settings::update(&app, |settings| settings.snippets = snippets);
-    Ok(())
-}
-
-pub fn update_app_styles(app: AppHandle, rules: Vec<settings::AppStyleRule>) -> Result<(), String> {
-    settings::update(&app, |settings| settings.app_styles = rules);
-    Ok(())
-}
-
-pub fn update_default_style(app: AppHandle, style: settings::WritingStyle) -> Result<(), String> {
-    settings::update(&app, |settings| settings.default_style = style);
-    Ok(())
-}
-
-pub fn change_word_correction_threshold_setting(
-    app: AppHandle,
-    threshold: f64,
-) -> Result<(), String> {
-    settings::update(&app, |settings| {
-        settings.word_correction_threshold = threshold
-    });
-    Ok(())
-}
-
-pub fn change_extra_recording_buffer_setting(app: AppHandle, ms: u64) -> Result<(), String> {
-    settings::update(&app, |settings| settings.extra_recording_buffer_ms = ms);
-    Ok(())
-}
-
-pub fn change_paste_delay_ms_setting(app: AppHandle, ms: u64) -> Result<(), String> {
-    settings::update(&app, |settings| settings.paste_delay_ms = ms);
-    Ok(())
-}
-
-pub fn change_paste_delay_after_ms_setting(app: AppHandle, ms: u64) -> Result<(), String> {
-    settings::update(&app, |settings| settings.paste_delay_after_ms = ms);
-    Ok(())
-}
-
-pub fn change_reliable_paste_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.reliable_paste = enabled);
-    Ok(())
-}
-
-pub fn change_paste_method_setting(app: AppHandle, method: String) -> Result<(), String> {
-    let parsed = match method.as_str() {
-        "ctrl_v" => PasteMethod::CtrlV,
-        "direct" => PasteMethod::Direct,
-        "none" => PasteMethod::None,
-        other => {
-            warn!("Invalid paste method '{}', defaulting to ctrl_v", other);
-            PasteMethod::CtrlV
-        }
-    };
-    settings::update(&app, |settings| settings.paste_method = parsed);
-    Ok(())
-}
-
-pub fn change_clipboard_handling_setting(app: AppHandle, handling: String) -> Result<(), String> {
-    let parsed = match handling.as_str() {
-        "dont_modify" => ClipboardHandling::DontModify,
-        "copy_to_clipboard" => ClipboardHandling::CopyToClipboard,
-        other => {
-            warn!(
-                "Invalid clipboard handling '{}', defaulting to dont_modify",
-                other
-            );
-            ClipboardHandling::DontModify
-        }
-    };
-    settings::update(&app, |settings| settings.clipboard_handling = parsed);
-    Ok(())
-}
-
-pub fn change_auto_submit_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.auto_submit = enabled);
-    Ok(())
-}
-
-pub fn change_voice_submit_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.voice_submit_enabled = enabled);
     Ok(())
 }
 
@@ -960,51 +548,6 @@ pub fn normalize_keyword(raw: &str) -> Option<String> {
             .iter()
             .all(|word| word.chars().any(char::is_alphanumeric));
     valid.then(|| words.join(" "))
-}
-
-pub fn change_voice_submit_keyword_setting(app: AppHandle, keyword: String) -> Result<(), String> {
-    let keyword =
-        normalize_keyword(&keyword).ok_or("Voice submit keyword must contain letters or digits")?;
-    settings::update(&app, |settings| settings.voice_submit_keyword = keyword);
-    Ok(())
-}
-
-pub fn change_scratch_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.scratch_enabled = enabled);
-    Ok(())
-}
-
-pub fn change_scratch_keyword_setting(app: AppHandle, keyword: String) -> Result<(), String> {
-    let keyword =
-        normalize_keyword(&keyword).ok_or("Scratch keyword must contain letters or digits")?;
-    settings::update(&app, |settings| settings.scratch_keyword = keyword);
-    Ok(())
-}
-
-pub fn change_scrub_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.scrub_enabled = enabled);
-    Ok(())
-}
-
-pub fn change_scrub_keyword_setting(app: AppHandle, keyword: String) -> Result<(), String> {
-    let keyword =
-        normalize_keyword(&keyword).ok_or("Scrub keyword must contain letters or digits")?;
-    settings::update(&app, |settings| settings.scrub_keyword = keyword);
-    Ok(())
-}
-
-pub fn change_auto_submit_key_setting(app: AppHandle, key: String) -> Result<(), String> {
-    let parsed = match key.as_str() {
-        "enter" => AutoSubmitKey::Enter,
-        "ctrl_enter" => AutoSubmitKey::CtrlEnter,
-        "cmd_enter" => AutoSubmitKey::CmdEnter,
-        other => {
-            warn!("Invalid auto submit key '{}', defaulting to enter", other);
-            AutoSubmitKey::Enter
-        }
-    };
-    settings::update(&app, |settings| settings.auto_submit_key = parsed);
-    Ok(())
 }
 
 pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
@@ -1028,34 +571,19 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
     Ok(())
 }
 
-pub fn change_experimental_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.experimental_enabled = enabled);
-    Ok(())
-}
-
-pub fn change_post_process_base_url_setting(
+pub fn change_post_process_base_url_and_clear_model(
     app: AppHandle,
     provider_id: String,
     base_url: String,
 ) -> Result<(), String> {
     settings::update(&app, |settings| {
-        let label = settings
-            .post_process_provider(&provider_id)
-            .map(|provider| provider.label.clone())
-            .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
-
-        let provider = settings
+        settings
             .post_process_provider_mut(&provider_id)
-            .expect("Provider looked up above must exist");
-
-        if provider.id != "custom" {
-            return Err(format!(
-                "Provider '{}' does not allow editing the base URL",
-                label
-            ));
-        }
-
-        provider.base_url = base_url;
+            .ok_or_else(|| format!("Provider '{}' not found", provider_id))?
+            .base_url = base_url;
+        settings
+            .post_process_models
+            .insert(provider_id, String::new());
         Ok(())
     })
 }
@@ -1064,11 +592,7 @@ fn validate_provider_exists(
     settings: &settings::AppSettings,
     provider_id: &str,
 ) -> Result<(), String> {
-    if !settings
-        .post_process_providers
-        .iter()
-        .any(|provider| provider.id == provider_id)
-    {
+    if settings.post_process_provider(provider_id).is_none() {
         return Err(format!("Provider '{}' not found", provider_id));
     }
     Ok(())
@@ -1106,15 +630,9 @@ pub fn set_post_process_provider(app: AppHandle, provider_id: String) -> Result<
     })
 }
 
-pub fn add_post_process_prompt(
-    app: AppHandle,
-    name: String,
-    prompt: String,
-) -> Result<LLMPrompt, String> {
-    let id = format!("prompt_{}", chrono::Utc::now().timestamp_millis());
-
+pub fn add_post_process_prompt(app: AppHandle, name: String, prompt: String) -> LLMPrompt {
     let new_prompt = LLMPrompt {
-        id: id.clone(),
+        id: format!("prompt_{}", chrono::Utc::now().timestamp_millis()),
         name,
         prompt,
     };
@@ -1123,7 +641,7 @@ pub fn add_post_process_prompt(
         settings.post_process_prompts.push(new_prompt.clone());
     });
 
-    Ok(new_prompt)
+    new_prompt
 }
 
 pub fn update_post_process_prompt(
@@ -1166,29 +684,20 @@ pub fn delete_post_process_prompt(app: AppHandle, id: String) -> Result<(), Stri
     })
 }
 
+pub struct FetchedModels {
+    pub base_url: String,
+    pub models: Vec<String>,
+}
+
 pub async fn fetch_post_process_models(
     app: AppHandle,
     provider_id: String,
-) -> Result<Vec<String>, String> {
+) -> Result<FetchedModels, String> {
     let settings = settings::get_settings(&app);
 
     let provider = settings
-        .post_process_providers
-        .iter()
-        .find(|p| p.id == provider_id)
+        .post_process_provider(&provider_id)
         .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
-
-    if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            return Ok(vec![APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string()]);
-        }
-
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            return Err("Apple Intelligence is only available on Apple silicon Macs running macOS 15 or later.".to_string());
-        }
-    }
 
     let api_key = settings
         .post_process_api_keys
@@ -1203,7 +712,10 @@ pub async fn fetch_post_process_models(
         ));
     }
 
-    crate::llm_client::fetch_models(provider, api_key).await
+    Ok(FetchedModels {
+        base_url: provider.base_url.clone(),
+        models: crate::llm_client::fetch_models(provider, api_key).await?,
+    })
 }
 
 pub fn set_post_process_selected_prompt(app: AppHandle, id: String) -> Result<(), String> {
@@ -1215,26 +727,6 @@ pub fn set_post_process_selected_prompt(app: AppHandle, id: String) -> Result<()
         settings.post_process_selected_prompt_id = Some(id);
         Ok(())
     })
-}
-
-pub fn change_recording_output_volume_setting(app: AppHandle, volume: f32) -> Result<(), String> {
-    settings::update(&app, |settings| settings.recording_output_volume = volume);
-    Ok(())
-}
-
-pub fn change_append_trailing_space_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.append_trailing_space = enabled);
-    Ok(())
-}
-
-pub fn change_lazy_stream_close_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.lazy_stream_close = enabled);
-    Ok(())
-}
-
-pub fn change_vad_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    settings::update(&app, |settings| settings.vad_enabled = enabled);
-    Ok(())
 }
 
 pub async fn change_vad_backend_setting(app: AppHandle, backend: VadBackend) -> Result<(), String> {
@@ -1255,16 +747,6 @@ pub async fn change_vad_backend_setting(app: AppHandle, backend: VadBackend) -> 
     Ok(())
 }
 
-pub fn change_filler_word_removal_enabled_setting(
-    app: AppHandle,
-    enabled: bool,
-) -> Result<(), String> {
-    settings::update(&app, |settings| {
-        settings.filler_word_removal_enabled = enabled
-    });
-    Ok(())
-}
-
 pub fn change_app_language_setting(app: AppHandle, language: String) -> Result<(), String> {
     settings::update(&app, |settings| settings.app_language = language.clone());
 
@@ -1281,30 +763,10 @@ pub fn change_show_tray_icon_setting(app: AppHandle, enabled: bool) -> Result<()
     Ok(())
 }
 
-pub fn change_transcribe_accelerator_setting(
-    app: AppHandle,
-    accelerator: settings::TranscribeAcceleratorSetting,
-    device: Option<String>,
-) -> Result<(), String> {
-    settings::update(&app, |settings| {
-        settings.transcribe_accelerator = accelerator;
-        settings.transcribe_gpu_device = device;
-    });
-    Ok(())
-}
-
-pub fn change_ort_accelerator_setting(
-    app: AppHandle,
-    accelerator: settings::OrtAcceleratorSetting,
-) -> Result<(), String> {
-    settings::update(&app, |settings| settings.ort_accelerator = accelerator);
-    Ok(())
-}
-
-pub async fn get_available_accelerators() -> crate::managers::transcription::AvailableAccelerators {
-    crate::runtime::spawn_blocking(crate::managers::transcription::get_available_accelerators)
+pub async fn gpu_devices() -> &'static [crate::managers::transcription::GpuDeviceOption] {
+    crate::runtime::spawn_blocking(crate::managers::transcription::gpu_devices)
         .await
-        .expect("get_available_accelerators panicked")
+        .expect("gpu_devices panicked")
 }
 
 #[cfg(test)]

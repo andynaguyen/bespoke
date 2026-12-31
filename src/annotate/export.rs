@@ -13,6 +13,7 @@ use crate::annotate::render::{
     MAX_PIN_SCALE, PIN_BORDER, PIN_RADIUS, draw_click_ripple, draw_ink, draw_laser, mark_scale,
 };
 use crate::annotate::{retention, sketch};
+use crate::ui::audio_player::wav_duration;
 
 pub const FPS: u64 = 30;
 
@@ -24,10 +25,6 @@ const REACH: f32 = (PIN_RADIUS + PIN_BORDER) * MAX_PIN_SCALE + ANTIALIASED_EDGE;
 
 const CLEAR_MARKS: [u32; 4] = [0; 4];
 const SAME_MARKS: [u32; 4] = [0, 0, u32::MAX, 0];
-
-pub fn available(capture: &Capture) -> bool {
-    capture.movie().is_some()
-}
 
 pub fn suggested_name(created_at_ms: u64) -> String {
     i64::try_from(created_at_ms)
@@ -52,8 +49,8 @@ pub fn export_video(dir: &Path, out: &Path, progress: impl FnMut(u8)) -> Result<
     let bundle = capture.bundle();
     let length_ms = narration
         .as_deref()
-        .and_then(wav_ms)
-        .unwrap_or(0)
+        .and_then(wav_duration)
+        .map_or(0, |length| length.as_millis() as u64)
         .max(bundle.duration_ms);
     let frames = (length_ms * FPS).div_ceil(1_000).max(1);
 
@@ -156,12 +153,6 @@ fn movie_path(out: &Path) -> PathBuf {
         copy += 1;
     }
     path
-}
-
-fn wav_ms(path: &Path) -> Option<u64> {
-    let reader = hound::WavReader::open(path).ok()?;
-    let rate = u64::from(reader.spec().sample_rate).max(1);
-    Some(u64::from(reader.duration()) * 1_000 / rate)
 }
 
 /// A click, at a fraction of the captured area.
@@ -406,7 +397,7 @@ fn write_header(pipe: &mut dyn Write, header: [u32; 4]) -> Result<()> {
     Ok(())
 }
 
-fn pixels(stroke: &Stroke, count: usize, w: f32, h: f32) -> Vec<[f32; 2]> {
+pub(super) fn pixels(stroke: &Stroke, count: usize, w: f32, h: f32) -> Vec<[f32; 2]> {
     stroke
         .normalized_points()
         .into_iter()
@@ -445,7 +436,8 @@ impl Bounds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::annotate::model::{CaptureMode, SCALE, TargetFrame, TargetInfo, TranscriptData};
+    use crate::annotate::model::SCALE;
+    use crate::annotate::model::fixtures::{bundle, click};
 
     const W: u32 = 640;
     const H: u32 = 400;
@@ -456,7 +448,6 @@ mod tests {
             t1: t0 + points.last().map_or(0, |p| p.2 as u64),
             fw: W,
             fh: H,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -467,51 +458,11 @@ mod tests {
         }
     }
 
-    fn click(t: u64, x: f32, y: f32) -> InteractionEvent {
-        InteractionEvent::Click {
-            t,
-            x,
-            y,
-            button: None,
-            label: None,
-            role: None,
-        }
-    }
-
     fn capture(strokes: Vec<Stroke>, events: Vec<InteractionEvent>) -> CaptureBundle {
         CaptureBundle {
-            version: 1,
-            id: "bespoke-1".into(),
-            created_at_ms: 1,
-            duration_ms: 3_000,
-            target: TargetInfo {
-                mode: CaptureMode::Display,
-                app: None,
-                bundle_id: None,
-                window_title: None,
-                window_id: None,
-                display_id: 1,
-                frame: TargetFrame {
-                    x: 0.0,
-                    y: 0.0,
-                    width: f64::from(W),
-                    height: f64::from(H),
-                    scale: 1.0,
-                },
-            },
-            transcript: TranscriptData::default(),
-            note: None,
             strokes,
-            marks: Vec::new(),
             events,
-            keyframes: Vec::new(),
-            contact_sheet: "contact-sheet.png".into(),
-            video: None,
-            video_offset_ms: 0,
-            audio: None,
-            windows: Vec::new(),
-            cursor: Vec::new(),
-            autocrop: None,
+            ..bundle()
         }
     }
 
@@ -783,7 +734,7 @@ mod tests {
             serde_json::to_vec(&bundle).unwrap(),
         )
         .unwrap();
-        assert!(!available(&Capture::load(&captured).unwrap()));
+        assert!(Capture::load(&captured).unwrap().movie().is_none());
         let out = dir.path().join("out.mp4");
         std::fs::write(&out, b"mine").unwrap();
         assert!(export_video(&captured, &out, |_| {}).is_err());

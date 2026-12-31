@@ -113,7 +113,7 @@ struct Listener {
 
 impl Listener {
     fn run(&self, source: Source) -> Result<()> {
-        let mut segmenter = Segmenter::new(detector()?);
+        let mut segmenter = Segmenter::new(detector());
         let result = self.listen(&mut segmenter, source);
         if let Some(Cut::Ended(sentence)) = segmenter.cut_off() {
             (self.hear)(Heard::Ended);
@@ -226,15 +226,15 @@ fn dictating() -> bool {
         .is_some_and(|manager| manager.is_recording())
 }
 
-fn detector() -> Result<Box<dyn VoiceActivityDetector>> {
-    let vad = EarshotVad::new(VAD_THRESHOLD)?;
+fn detector() -> Box<dyn VoiceActivityDetector> {
+    let vad = EarshotVad::new(VAD_THRESHOLD);
     let frame = vad.frame_samples();
-    Ok(Box::new(SmoothedVad::new(
+    Box::new(SmoothedVad::new(
         Box::new(vad),
         frames_for_duration_ms(PREFILL_MS, frame),
         frames_for_duration_ms(PAUSE_MS, frame),
         frames_for_duration_ms(ONSET_MS, frame),
-    )))
+    ))
 }
 
 #[derive(Clone, Default)]
@@ -344,16 +344,11 @@ fn transcribe_all(
     let mut waiting = std::collections::VecDeque::new();
     let mut rough: Option<(u64, usize, TranscriptData)> = None;
     loop {
-        if waiting.is_empty() {
-            match jobs.recv() {
-                Ok(job) => waiting.push_back(job),
-                Err(_) => return,
-            }
-        }
-        waiting.extend(jobs.try_iter());
-        let Some(Job { t0, sentence, last }) = waiting.pop_front() else {
-            continue;
+        let next = waiting.pop_front().map_or_else(|| jobs.recv(), Ok);
+        let Ok(Job { t0, sentence, last }) = next else {
+            return;
         };
+        waiting.extend(jobs.try_iter());
         if !last && !waiting.is_empty() {
             continue;
         }

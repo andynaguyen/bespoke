@@ -1,7 +1,7 @@
 use crate::app_handle::AppHandle;
+use crate::audio_toolkit::list_output_devices;
 use crate::settings::SoundTheme;
 use crate::settings::{self, AppSettings};
-use cpal::traits::{DeviceTrait, HostTrait};
 use log::{debug, error, warn};
 use rodio::OutputStreamBuilder;
 use std::fs::File;
@@ -21,12 +21,7 @@ fn resolve_sound_path(
 ) -> Option<PathBuf> {
     let sound_file = get_sound_path(settings, sound_type);
     let base_dir = get_sound_base_dir(settings);
-    match base_dir {
-        crate::app_handle::BaseDirectory::AppData => {
-            crate::portable::resolve_app_data(app, &sound_file).ok()
-        }
-        _ => app.path().resolve(&sound_file, base_dir).ok(),
-    }
+    app.path().resolve(&sound_file, base_dir).ok()
 }
 
 fn get_sound_path(settings: &AppSettings, sound_type: SoundType) -> String {
@@ -47,87 +42,55 @@ fn get_sound_base_dir(settings: &AppSettings) -> crate::app_handle::BaseDirector
 
 pub fn play_feedback_sound(app: &AppHandle, sound_type: SoundType) {
     let settings = settings::get_settings(app);
-    if !settings.audio_feedback {
-        return;
-    }
-    if let Some(path) = resolve_sound_path(app, &settings, sound_type) {
-        play_sound_async(app, path);
+    if settings.audio_feedback {
+        let app = app.clone();
+        thread::spawn(move || play_sound(&app, settings, sound_type));
     }
 }
 
 pub fn play_feedback_sound_blocking(app: &AppHandle, sound_type: SoundType) {
     let settings = settings::get_settings(app);
-    if !settings.audio_feedback {
-        return;
-    }
-    if let Some(path) = resolve_sound_path(app, &settings, sound_type) {
-        play_sound_blocking(app, &path);
+    if settings.audio_feedback {
+        play_sound(app, settings, sound_type);
     }
 }
 
 pub fn play_test_sound(app: &AppHandle, sound_type: SoundType) {
-    let settings = settings::get_settings(app);
-    if let Some(path) = resolve_sound_path(app, &settings, sound_type) {
-        play_sound_blocking(app, &path);
-    }
+    play_sound(app, settings::get_settings(app), sound_type);
 }
 
-fn play_sound_async(app: &AppHandle, path: PathBuf) {
-    let app_handle = app.clone();
-    thread::spawn(move || {
-        if let Err(e) = play_sound_at_path(&app_handle, path.as_path()) {
-            error!("Failed to play sound '{}': {}", path.display(), e);
-        }
-    });
-}
-
-fn play_sound_blocking(app: &AppHandle, path: &Path) {
-    if let Err(e) = play_sound_at_path(app, path) {
+fn play_sound(app: &AppHandle, settings: AppSettings, sound_type: SoundType) {
+    let Some(path) = resolve_sound_path(app, &settings, sound_type) else {
+        return;
+    };
+    let volume = settings.audio_feedback_volume;
+    if let Err(e) = play_audio_file(&path, settings.selected_output_device, volume) {
         error!("Failed to play sound '{}': {}", path.display(), e);
     }
 }
 
-fn play_sound_at_path(app: &AppHandle, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let settings = settings::get_settings(app);
-    let volume = settings.audio_feedback_volume;
-    let selected_device = settings.selected_output_device.clone();
-    play_audio_file(path, selected_device, volume)
-}
-
 fn play_audio_file(
-    path: &std::path::Path,
+    path: &Path,
     selected_device: Option<String>,
     volume: f32,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let stream_builder = if let Some(device_name) = selected_device {
-        if device_name == "Default" {
-            debug!("Using default device");
-            OutputStreamBuilder::from_default_device()?
-        } else {
-            let host = cpal::default_host();
-            let devices = host.output_devices()?;
-
-            let mut found_device = None;
-            for device in devices {
-                if device.name()? == device_name {
-                    found_device = Some(device);
-                    break;
-                }
+    let device = match selected_device.filter(|name| name != "Default") {
+        Some(name) => {
+            let found = list_output_devices()?.into_iter().find(|d| d.name == name);
+            if found.is_none() {
+                warn!("Device '{}' not found, using default device", name);
             }
-
-            match found_device {
-                Some(device) => OutputStreamBuilder::from_device(device)?,
-                None => {
-                    warn!("Device '{}' not found, using default device", device_name);
-                    OutputStreamBuilder::from_default_device()?
-                }
-            }
+            found
         }
-    } else {
-        debug!("Using default device");
-        OutputStreamBuilder::from_default_device()?
+        None => {
+            debug!("Using default device");
+            None
+        }
     };
-
+    let stream_builder = match device {
+        Some(found) => OutputStreamBuilder::from_device(found.device)?,
+        None => OutputStreamBuilder::from_default_device()?,
+    };
     let stream_handle = stream_builder.open_stream()?;
     let mixer = stream_handle.mixer();
 

@@ -29,9 +29,6 @@ pick() {
 }
 
 CERT=$(pick "subject=" "CN=$NAME" "$WORK/certs.pem")
-if [[ -z "$CERT" ]]; then
-  CERT=$(pick "subject=" "CN = $NAME" "$WORK/certs.pem")
-fi
 KEY_ID=$(printf '%s\n' "$CERT" | sed -n 's/^ *localKeyID: *//p' | head -1)
 if [[ -z "$KEY_ID" ]]; then
   echo "No \"$NAME\" identity in $KEYCHAIN. Run scripts/create-signing-identity.sh first." >&2

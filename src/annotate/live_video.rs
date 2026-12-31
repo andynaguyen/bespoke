@@ -27,7 +27,6 @@ pub struct LiveMarks {
     pub clicks: Vec<Click>,
 }
 
-/// The newest frame of the screen recording, and how many came before it.
 #[derive(Default)]
 pub struct LatestFrame(Mutex<(Option<CVPixelBuffer>, u64)>);
 
@@ -294,7 +293,6 @@ mod tests {
             t1: t0,
             fw: W as u32,
             fh: H as u32,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: Some(u64::MAX),

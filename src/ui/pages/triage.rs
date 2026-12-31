@@ -8,7 +8,7 @@ use gpui::{
 use crate::i18n::t;
 use crate::triage::Handoff;
 use crate::ui::components::{
-    Button, ButtonVariant, Dialog, KeyboardFocus, RowDirection, Tooltip, Typography, icon,
+    Button, ButtonVariant, Dialog, KeyboardFocus, RowDirection, Tooltip, Typography, icon, x_button,
 };
 use crate::ui::shell::close_dialog;
 use crate::ui::theme::{Alpha, palette, radius};
@@ -180,7 +180,7 @@ impl TriageDialog {
         close_dialog(window, cx);
     }
 
-    fn show_step(&self, cx: &mut Context<Self>) -> Option<Step> {
+    fn show_step(&self, cx: &mut Context<Self>) -> Step {
         let p = palette(cx);
         let detail = match &self.capture {
             Some(capture) => div()
@@ -216,26 +216,28 @@ impl TriageDialog {
                         .child(t("triage.recordAgain")),
                 )
                 .child(
-                    div()
-                        .id("triage-remove-capture")
-                        .flex_none()
-                        .p_1()
-                        .rounded_lg()
-                        .cursor_pointer()
-                        .keyboard_focus_ring(0.5, cx)
-                        .text_color(p.mid_gray)
-                        .hover(|s| s.bg(p.mid_gray.a(0.1)).text_color(p.text))
+                    x_button("triage-remove-capture", px(14.), cx)
                         .tooltip(|_, cx| Tooltip::text(t("triage.removeCapture"), cx))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.capture = None;
                             cx.notify();
-                        }))
-                        .child(icon("x").size(px(14.))),
+                        })),
                 )
                 .into_any_element(),
-            None => div().mt_1().child(show_hint(cx)).into_any_element(),
+            None => div()
+                .mt_1()
+                .child(
+                    super::annotate::record_shortcut_hint(
+                        t("triage.showHint"),
+                        "{{shortcut}}",
+                        18.,
+                        cx,
+                    )
+                    .sm_text(),
+                )
+                .into_any_element(),
         };
-        Some(Step {
+        Step {
             done: self.capture.is_some(),
             ..Step::new(
                 div()
@@ -244,7 +246,7 @@ impl TriageDialog {
                     .child(step_title("triage.showTitle"))
                     .child(detail),
             )
-        })
+        }
     }
 
     fn agent_step(&self, cx: &mut Context<Self>) -> Step {
@@ -381,10 +383,7 @@ fn step(step: Step, number: usize, last: bool, cx: &App) -> impl IntoElement {
 
 impl Render for TriageDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut steps = Vec::new();
-        steps.extend(self.show_step(cx));
-        steps.push(self.agent_step(cx));
-        steps.push(send_step(cx));
+        let steps = [self.show_step(cx), self.agent_step(cx), send_step(cx)];
         let count = steps.len();
         let steps = steps
             .into_iter()
@@ -423,36 +422,6 @@ fn agent_icon(handoff: Handoff) -> &'static str {
         Handoff::Codex => "code",
         Handoff::Copy => "copy",
     }
-}
-
-fn show_hint(cx: &App) -> impl IntoElement {
-    let p = palette(cx);
-    let hint = t("triage.showHint");
-    let line = div()
-        .flex()
-        .row_dir()
-        .items_center()
-        .gap(px(5.))
-        .sm_text()
-        .text_color(p.mid_gray);
-    let Some((before, after)) = hint.split_once("{{shortcut}}") else {
-        return line.child(hint);
-    };
-    let shortcut = super::annotate::shortcut_label(
-        crate::ui::stores::SettingsStore::get(cx),
-        crate::annotate::RECORD_BINDING,
-        crate::annotate::capture::ShortcutKind::Record,
-    );
-    let (before, after) = (before.trim_end(), after.trim_start());
-    line.when(!before.is_empty(), |el| {
-        el.child(SharedString::from(before.to_owned()))
-    })
-    .child(crate::ui::clay::keycap(
-        shortcut, 18., p.clay, p.text, p.is_dark,
-    ))
-    .when(!after.is_empty(), |el| {
-        el.child(SharedString::from(after.to_owned()))
-    })
 }
 
 fn capture_label(created_at_ms: u64, duration: &str) -> SharedString {

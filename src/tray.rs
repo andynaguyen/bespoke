@@ -4,10 +4,10 @@
 //! concurrent rebuilds could interleave and leave a stale menu behind.
 
 use crate::app_handle::AppHandle;
+use crate::i18n::{t, t_with};
 use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::model::ModelManager;
 use crate::settings;
-use crate::tray_i18n::get_tray_translations;
 use crate::ui::pages::settings::SettingsSection;
 use log::{debug, error, info, trace, warn};
 use std::cell::RefCell;
@@ -21,19 +21,6 @@ use tray_icon::menu::{
     CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator,
 };
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-
-#[derive(Clone)]
-struct TrayImage {
-    rgba: Vec<u8>,
-    width: u32,
-    height: u32,
-}
-
-impl TrayImage {
-    fn to_icon(&self) -> Result<Icon, String> {
-        Icon::from_rgba(self.rgba.clone(), self.width, self.height).map_err(|e| e.to_string())
-    }
-}
 
 thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
@@ -64,7 +51,7 @@ struct MenuInputs {
     warning: bool,
     selected_model: String,
     downloaded_models: Vec<(String, String)>,
-    locale: String,
+    locale: &'static str,
     updates_enabled: bool,
     pending_update: Option<String>,
 }
@@ -81,7 +68,7 @@ struct TrayInner {
     applied_icon: Option<&'static str>,
     applied_menu: Option<MenuInputs>,
     pending: bool,
-    icons: HashMap<&'static str, TrayImage>,
+    icons: HashMap<&'static str, Icon>,
     next_seq: u64,
     desired_seq: u64,
 }
@@ -110,40 +97,12 @@ impl TrayState {
     }
 }
 
-impl Default for TrayState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum AppTheme {
-    Dark,
-    Light,
-}
-
-pub fn get_current_theme() -> AppTheme {
-    if crate::ui::theme::effective_is_dark() {
-        AppTheme::Dark
-    } else {
-        AppTheme::Light
-    }
-}
-
-pub fn get_icon_path(theme: AppTheme, state: TrayIconState, warning: bool) -> &'static str {
-    if warning && state == TrayIconState::Idle {
-        return match theme {
-            AppTheme::Dark => "resources/tray_idle_warning.png",
-            AppTheme::Light => "resources/tray_idle_warning_dark.png",
-        };
-    }
-    match (theme, state) {
-        (AppTheme::Dark, TrayIconState::Idle) => "resources/tray_idle.png",
-        (AppTheme::Dark, TrayIconState::Recording) => "resources/tray_recording.png",
-        (AppTheme::Dark, TrayIconState::Transcribing) => "resources/tray_transcribing.png",
-        (AppTheme::Light, TrayIconState::Idle) => "resources/tray_idle_dark.png",
-        (AppTheme::Light, TrayIconState::Recording) => "resources/tray_recording_dark.png",
-        (AppTheme::Light, TrayIconState::Transcribing) => "resources/tray_transcribing_dark.png",
+fn get_icon_path(state: TrayIconState, warning: bool) -> &'static str {
+    match state {
+        TrayIconState::Idle if warning => "resources/tray_idle_warning.png",
+        TrayIconState::Idle => "resources/tray_idle.png",
+        TrayIconState::Recording => "resources/tray_recording.png",
+        TrayIconState::Transcribing => "resources/tray_transcribing.png",
     }
 }
 
@@ -215,7 +174,6 @@ fn sync_tray_with(app: &AppHandle, update: impl FnOnce(&mut TrayInner)) {
 
 fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
     let settings = settings::get_settings(app);
-    let theme = get_current_theme();
     let warning = crate::secure_input::tray_warning_active(app);
 
     let mut downloaded_models: Vec<(String, String)> = app
@@ -228,13 +186,13 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
     downloaded_models.sort_by(|a, b| a.1.cmp(&b.1));
 
     TrayDesired {
-        icon_path: get_icon_path(theme, icon_state, warning),
+        icon_path: get_icon_path(icon_state, warning),
         menu: MenuInputs {
             busy: icon_state.is_busy(),
             warning,
             selected_model: settings.selected_model,
             downloaded_models,
-            locale: settings.app_language,
+            locale: crate::i18n::language(),
             updates_enabled: crate::updater::is_enabled(),
             pending_update: crate::updater::pending_version(),
         },
@@ -250,9 +208,6 @@ fn apply_on_main(app: &AppHandle) {
     let Some(state) = app.try_state::<TrayState>() else {
         return;
     };
-    if with_tray(|_| ()).is_none() {
-        return;
-    }
 
     let started = Instant::now();
     let (desired, icon, icon_changed, menu_changed) = {
@@ -273,14 +228,13 @@ fn apply_on_main(app: &AppHandle) {
 
     let mut icon_ok = false;
     if icon_changed {
-        match icon.map(|image| image.to_icon()) {
-            Some(Ok(icon)) => match with_tray(|tray| set_tray_icon(tray, icon)).unwrap_or(Ok(())) {
+        match icon {
+            Some(icon) => match with_tray(|tray| set_tray_icon(tray, icon)).unwrap_or(Ok(())) {
                 Ok(()) => icon_ok = true,
                 Err(err) => {
                     error!("Failed to update tray icon '{}': {err}", desired.icon_path)
                 }
             },
-            Some(Err(err)) => error!("Tray icon '{}' is invalid: {err}", desired.icon_path),
             None => error!("Tray icon '{}' is not loaded", desired.icon_path),
         }
     }
@@ -331,21 +285,13 @@ fn set_tray_icon(tray: &TrayIcon, icon: Icon) -> Result<(), String> {
 
 fn load_tray_icon(
     resolved_icon_path: Result<PathBuf, crate::app_handle::Error>,
-) -> Result<TrayImage, String> {
+) -> Result<Icon, String> {
     let resolved_icon_path = resolved_icon_path.map_err(|e| e.to_string())?;
     let image = image::open(&resolved_icon_path)
         .map_err(|e| format!("{}: {e}", resolved_icon_path.display()))?
         .into_rgba8();
     let (width, height) = image.dimensions();
-    Ok(TrayImage {
-        rgba: image.into_raw(),
-        width,
-        height,
-    })
-}
-
-pub fn tray_tooltip() -> String {
-    title_label()
+    Icon::from_rgba(image.into_raw(), width, height).map_err(|e| e.to_string())
 }
 
 fn title_label() -> String {
@@ -357,48 +303,33 @@ fn title_label() -> String {
 }
 
 fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Error> {
-    let strings = get_tray_translations(&inputs.locale);
-
-    let secure_input_warning = if inputs.warning {
-        let label = if strings.secure_input_warning.is_empty() {
-            get_tray_translations("en").secure_input_warning
-        } else {
-            strings.secure_input_warning.clone()
-        };
-        Some(MenuItem::with_id(
+    let secure_input_warning = inputs.warning.then(|| {
+        MenuItem::with_id(
             "secure_input_warning",
-            &label,
+            t("tray.secureInputWarning"),
             true,
             None,
-        ))
-    } else {
-        None
-    };
+        )
+    });
 
-    let (settings_accelerator, quit_accelerator) = ("Cmd+,", "Cmd+Q");
     let accelerator = |s: &str| Accelerator::from_str(s).ok();
 
     let title_label = title_label();
     let title_i = MenuItem::with_id("title", &title_label, false, None);
-    let settings_i = MenuItem::with_id(
-        "settings",
-        &strings.settings,
-        true,
-        accelerator(settings_accelerator),
-    );
+    let settings_i = MenuItem::with_id("settings", t("tray.settings"), true, accelerator("Cmd+,"));
     let copy_last_transcript_i = MenuItem::with_id(
         "copy_last_transcript",
-        &strings.copy_last_transcript,
+        t("tray.copyLastTranscript"),
         true,
         None,
     );
-    let triage_i = MenuItem::with_id("triage", &strings.triage, true, None);
-    let quit_i = MenuItem::with_id("quit", &strings.quit, true, accelerator(quit_accelerator));
+    let triage_i = MenuItem::with_id("triage", t("tray.triage"), true, None);
+    let quit_i = MenuItem::with_id("quit", t("tray.quit"), true, accelerator("Cmd+Q"));
     let separator = PredefinedMenuItem::separator;
 
     let annotate_at = if inputs.busy { 6 } else { 7 };
     let menu = if inputs.busy {
-        let cancel_i = MenuItem::with_id("cancel", &strings.cancel, true, None);
+        let cancel_i = MenuItem::with_id("cancel", t("tray.cancel"), true, None);
         Menu::with_items(&[
             &title_i,
             &separator(),
@@ -417,7 +348,7 @@ fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Er
             .iter()
             .find(|(id, _)| *id == inputs.selected_model)
             .map(|(_, name)| name.clone())
-            .unwrap_or_else(|| strings.model.clone());
+            .unwrap_or_else(|| t("tray.model").to_string());
 
         let model_submenu = Submenu::with_id("model_submenu", &submenu_label, true);
         for (id, name) in &inputs.downloaded_models {
@@ -442,30 +373,27 @@ fn build_menu(inputs: &MenuInputs) -> Result<(Menu, String), tray_icon::menu::Er
     };
 
     if inputs.updates_enabled {
-        let check_i =
-            MenuItem::with_id("check_for_updates", &strings.check_for_updates, true, None);
+        let check_i = MenuItem::with_id("check_for_updates", t("tray.checkForUpdates"), true, None);
         menu.insert(&check_i, annotate_at + 1)?;
     }
 
-    {
-        let annotate = Submenu::with_id("annotate_submenu", &strings.annotate, true);
-        annotate.append_items(&[
-            &MenuItem::with_id("annotate_record", &strings.annotate_record, true, None),
-            &MenuItem::with_id("annotate_choose", &strings.annotate_choose, true, None),
-            &separator(),
-            &MenuItem::with_id(
-                "annotate_open_latest",
-                &strings.annotate_open_latest,
-                true,
-                None,
-            ),
-        ])?;
-        menu.insert(&annotate, annotate_at)?;
-        menu.insert(&separator(), annotate_at + 1)?;
-    }
+    let annotate = Submenu::with_id("annotate_submenu", t("tray.annotate"), true);
+    annotate.append_items(&[
+        &MenuItem::with_id("annotate_record", t("tray.annotateRecord"), true, None),
+        &MenuItem::with_id("annotate_choose", t("tray.annotateChoose"), true, None),
+        &separator(),
+        &MenuItem::with_id(
+            "annotate_open_latest",
+            t("tray.annotateOpenLatest"),
+            true,
+            None,
+        ),
+    ])?;
+    menu.insert(&annotate, annotate_at)?;
+    menu.insert(&separator(), annotate_at + 1)?;
 
     if let Some(version) = &inputs.pending_update {
-        let label = strings.update_to.replace("{{version}}", version);
+        let label = t_with("tray.updateTo", &[("version", version)]);
         menu.insert(&MenuItem::with_id("install_update", &label, true, None), 2)?;
         menu.insert(&separator(), 3)?;
     }
@@ -521,12 +449,11 @@ pub fn recreate_tray_icon(app: &AppHandle) {
 }
 
 pub fn create_tray(app: &AppHandle) {
-    let initial_icon_path = get_icon_path(get_current_theme(), TrayIconState::Idle, false);
+    let initial_icon_path = get_icon_path(TrayIconState::Idle, false);
     let icon = load_tray_icon(app.path().resolve(
         initial_icon_path,
         crate::app_handle::BaseDirectory::Resource,
-    ))
-    .and_then(|image| image.to_icon());
+    ));
     let icon = match icon {
         Ok(icon) => icon,
         Err(err) => {
@@ -537,7 +464,7 @@ pub fn create_tray(app: &AppHandle) {
 
     let builder = TrayIconBuilder::new()
         .with_icon(icon)
-        .with_tooltip(tray_tooltip())
+        .with_tooltip(title_label())
         .with_icon_as_template(true)
         .with_menu_on_left_click(true);
     let tray = match builder.build() {
@@ -634,7 +561,7 @@ pub fn copy_last_transcript(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{MenuInputs, TrayDesired, TrayIconState, last_transcript_text, load_tray_icon};
+    use super::{TrayIconState, last_transcript_text, load_tray_icon};
     use crate::managers::history::HistoryEntry;
 
     fn build_entry(transcription: &str, post_processed: Option<&str>) -> HistoryEntry {
@@ -652,28 +579,11 @@ mod tests {
         }
     }
 
-    fn inputs(busy: bool) -> MenuInputs {
-        MenuInputs {
-            busy,
-            warning: false,
-            selected_model: "small".to_string(),
-            downloaded_models: vec![("small".to_string(), "Small".to_string())],
-            locale: "en".to_string(),
-            updates_enabled: true,
-            pending_update: None,
-        }
-    }
-
     #[test]
     fn the_last_transcript_prefers_post_processed_text() {
         let entry = build_entry("raw", Some("processed"));
         assert_eq!(last_transcript_text(&entry), "processed");
         assert_eq!(last_transcript_text(&build_entry("raw", None)), "raw");
-    }
-
-    #[test]
-    fn tray_icon_resolution_failure_is_returned_instead_of_panicking() {
-        assert!(load_tray_icon(Err(anyhow::anyhow!("unknown path"))).is_err());
     }
 
     #[test]
@@ -684,15 +594,9 @@ mod tests {
     }
 
     #[test]
-    fn recording_and_transcribing_share_a_menu() {
-        let recording = TrayDesired {
-            icon_path: "resources/tray_recording.png",
-            menu: inputs(TrayIconState::Recording.is_busy()),
-        };
-        let transcribing = TrayDesired {
-            icon_path: "resources/tray_transcribing.png",
-            menu: inputs(TrayIconState::Transcribing.is_busy()),
-        };
-        assert_eq!(recording.menu, transcribing.menu);
+    fn recording_and_transcribing_are_busy() {
+        assert!(TrayIconState::Recording.is_busy());
+        assert!(TrayIconState::Transcribing.is_busy());
+        assert!(!TrayIconState::Idle.is_busy());
     }
 }

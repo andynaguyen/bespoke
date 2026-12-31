@@ -22,11 +22,8 @@
     "dictate": "Dictar",
     "dictionary": "Diccionario",
     "annotate": "Anotar",
-    "mcp": "MCP",
     "update": {
-      "available": "Actualización disponible",
-      "version": "Versión {{version}}",
-      "button": "Actualizar"
+      "available": "Actualización disponible"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Rápido y bastante preciso."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Buena precisión, velocidad media"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Equilibrio entre precisión y velocidad."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Buena precisión, pero lento."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Solo inglés. El mejor modelo para hablantes de inglés."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Rápido y preciso"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Muy rápido, solo inglés. Maneja bien los acentos."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultrarrápido, solo inglés"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Rápido, solo inglés. Buen equilibrio entre velocidad y precisión."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Solo inglés. Alta calidad."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Optimizado para mandarín taiwanés. Soporte para cambio de código."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Muy rápido. Chino, inglés, japonés, coreano, cantonés."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Reconocimiento de voz en ruso. Rápido y preciso."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Muy rápido. Inglés, alemán, español, francés. Soporta traducción."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Multilingüe preciso. 25 idiomas europeos. Soporta traducción."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Un modelo grande, más lento, pero muy preciso y multilingüe."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Integrado en macOS. Se ejecuta en este Mac con el modelo de voz de Apple."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Cancelar",
     "legacy": "Heredado",
     "errors": {
-      "rescan": "Error al volver a escanear los modelos",
       "delete": "Error al eliminar el modelo"
     },
     "builtIn": "Integrado en macOS"
@@ -208,10 +187,9 @@
         },
         "errors": {
           "remove": "No se pudo quitar el atajo: {{error}}",
-          "restore": "Error al restaurar el atajo original",
           "set": "Error al configurar el atajo: {{error}}",
-          "reset": "Error al restablecer el atajo al valor original",
-          "updateBinding": "Error al actualizar el atajo"
+          "restore": "Error al restaurar el atajo original",
+          "reset": "Error al restablecer el atajo al valor original"
         },
         "pressKeysOrMouse": "Pulsa teclas o un botón del ratón..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Dispositivo de salida",
         "description": "Selecciona tu dispositivo de salida de audio preferido para los sonidos de retroalimentación.",
-        "placeholder": "Seleccionar dispositivo de salida...",
-        "loading": "Cargando..."
+        "placeholder": "Seleccionar dispositivo de salida..."
       },
       "volume": {
         "title": "Volumen",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Aceleración de transcribe.cpp",
           "description": "Aceleración por hardware para modelos transcribe.cpp (familia Whisper). Auto usa la GPU a través de Metal si hay una disponible."
-        },
-        "ort": {
-          "title": "Aceleración de ONNX",
-          "description": "Aceleración por hardware para modelos ONNX (Parakeet, Canary, Moonshine, etc.). Los modelos pueden fallar al transcribir."
         },
         "gpuDevice": {
           "auto": "Automático"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Backend de detección de voz",
-        "description": "Elige el detector usado para filtrar el silencio. Earshot es experimental; vuelve a Silero si la voz se recorta o se conserva el ruido.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Elige el detector usado para filtrar el silencio. Earshot es experimental; vuelve a Silero si la voz se recorta o se conserva el ruido."
       },
       "fillerWordRemoval": {
         "title": "Eliminar muletillas",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "URL base",
-          "description": "URL base de la API para el proveedor seleccionado. Solo se puede editar el proveedor personalizado.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "El proveedor seleccionado gestiona la URL base."
+          "description": "URL base de la API para el proveedor seleccionado. Solo se puede editar el proveedor personalizado."
         },
         "apiKey": {
           "title": "Clave API",
@@ -463,7 +430,6 @@
           "title": "Prompt seleccionado",
           "description": "Selecciona una plantilla para refinar las transcripciones o crea una nueva. Usa ${output} dentro del texto del prompt para hacer referencia a la transcripción capturada."
         },
-        "noPrompts": "No hay prompts disponibles",
         "selectPrompt": "Seleccionar un prompt",
         "createNew": "Crear nuevo prompt",
         "promptLabel": "Etiqueta del prompt",
@@ -475,8 +441,7 @@
         "deletePrompt": "Eliminar prompt",
         "createPrompt": "Crear prompt",
         "cancel": "Cancelar",
-        "selectToEdit": "Selecciona un prompt arriba para ver y editar sus detalles.",
-        "createFirst": "Haz clic en 'Crear nuevo prompt' arriba para crear tu primer prompt de post procesamiento."
+        "selectToEdit": "Selecciona un prompt arriba para ver y editar sus detalles."
       }
     },
     "stats": {
@@ -492,17 +457,13 @@
       "totalWords": "Palabras dictadas",
       "transcriptions": "Dictados",
       "streak_one": "Racha de {{count}} día",
-      "streak_many": "Racha de {{count}} de días",
       "streak_other": "Racha de {{count}} días",
       "longestStreak_one": "Racha más larga: {{count}} día",
-      "longestStreak_many": "Racha más larga: {{count}} de días",
       "longestStreak_other": "Racha más larga: {{count}} días",
       "dayPopover": {
         "words": "Palabras totales",
         "appsUsed": "Apps usadas",
-        "topApp": "App principal",
-        "captures": "Capturas",
-        "timeRecorded": "Tiempo grabado"
+        "topApp": "App principal"
       },
       "less": "Menos",
       "more": "Más",
@@ -564,8 +525,7 @@
       "transcript": "Transcripción",
       "wordCount": "Palabras",
       "duration": "Duración",
-      "postProcessed": "Post procesado",
-      "copy": "Copiar"
+      "postProcessed": "Post procesado"
     },
     "debug": {
       "logDirectory": {
@@ -620,8 +580,7 @@
         "preserveLimit": "Mantener las últimas {{count}}",
         "days3": "Después de 3 días",
         "weeks2": "Después de 2 semanas",
-        "months3": "Después de 3 meses",
-        "placeholder": "Seleccionar período de retención..."
+        "months3": "Después de 3 meses"
       },
       "alwaysOnMicrophone": {
         "label": "Micrófono siempre activo",
@@ -784,11 +743,6 @@
   },
   "errors": {
     "loadDirectory": "Error al cargar el directorio: {{error}}",
-    "micPermissionDeniedTitle": "Acceso al micrófono denegado",
-    "micPermissionDenied": {
-      "generic": "El sistema operativo denegó el acceso al micrófono. Por favor, conceda el permiso del micrófono en la configuración del sistema.",
-      "macos": "Conceda el acceso al micrófono en Ajustes del Sistema → Privacidad y seguridad → Micrófono."
-    },
     "noInputDeviceTitle": "No se encontró micrófono",
     "noInputDevice": "No se detectó ningún dispositivo de entrada de audio. Conecta un micrófono o auriculares e inténtalo de nuevo.",
     "recordingFailed": "Error al iniciar la grabación: {{error}}",
@@ -796,8 +750,7 @@
     "modelLoadFailedUnknown": "modelo desconocido",
     "pasteFailedTitle": "Error al pegar el texto",
     "pasteFailed": "No se pudo pegar el texto en la aplicación activa.",
-    "transcriptionFailedTitle": "Error de transcripción",
-    "unknown": "Error desconocido"
+    "transcriptionFailedTitle": "Error de transcripción"
   },
   "appLanguage": {
     "title": "Idioma",
@@ -840,13 +793,10 @@
     "sendDescription": "Bespoke escribe sus registros y su configuración en una carpeta y abre el agente con un prompt listo. Tú pulsas enviar y te pregunta qué falló. Te consulta antes de cambiar o publicar nada.",
     "start": "Iniciar análisis",
     "cancel": "Cancelar",
-    "claude": "Claude",
     "claudeDescription": "Claude Code en la app de Claude",
     "claudeMissing": "Instala la app de Claude para usar esto",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code en una ventana de terminal",
     "claudeCodeMissing": "Envía un prompt a claude en un terminal para activar sus enlaces",
-    "codex": "Codex",
     "codexDescription": "ChatGPT en la app de Codex",
     "codexMissing": "Ninguna app de este Mac abre enlaces de Codex",
     "copy": "Copiar prompt",
@@ -882,8 +832,7 @@
       "title": "Capturas",
       "size": "Las capturas ocupan {{size}}.",
       "measuring": "Calculando…",
-      "openLatest": "Abrir la última",
-      "showInFinder": "Mostrar en el Finder"
+      "openLatest": "Abrir la última"
     },
     "permissions": {
       "granted": "Permitido",
@@ -939,7 +888,6 @@
       "keyframes_other": "{{count}} fotogramas clave",
       "timeline": "Línea de tiempo",
       "showInFinder": "Mostrar en el Finder",
-      "copy": "Copiar",
       "copied": "Copiado",
       "copyFailed": "No se pudo copiar la captura",
       "exportVideo": "Exportar vídeo",
@@ -972,16 +920,13 @@
       "failed": "El servidor no se inició: {{error}}",
       "options": {
         "off": "Desactivado",
-        "local": "Este Mac",
-        "tailnet": "Tailnet"
+        "local": "Este Mac"
       }
     },
     "agents": {
       "title": "Añadir a un agente",
       "local": "Copia la configuración con el token, así que mantenla en privado. Para una máquina a la que te conectes por SSH, añade también la línea SSH a su entrada de host en el ~/.ssh/config de este Mac.",
       "tailnet": "Copia la configuración con el token, así que mantenla en privado. Funciona en este Mac y en todas las máquinas de tu tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Línea SSH"
     },
     "token": {

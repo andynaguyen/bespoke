@@ -4,12 +4,11 @@ use std::time::Duration;
 use gpui::{App, Context, SharedString, Task, Window, div, prelude::*, rems};
 
 use super::top_padding;
-use crate::app_handle::AppHandle;
 use crate::i18n::t;
 use crate::ui::WindowCallback;
 use crate::ui::components::{KeyboardFocus, RowDirection, Spinner, Typography, icon};
+use crate::ui::platform::{accessibility_granted, microphone_granted};
 use crate::ui::shell::logo;
-use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette, tw};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -19,32 +18,11 @@ enum Status {
     Granted,
 }
 
-fn accessibility_granted() -> bool {
-    crate::ui::platform::accessibility_granted()
-}
-
-fn microphone_granted() -> bool {
-    crate::ui::platform::microphone_granted()
-}
-
-fn initialize_input() {
-    let app = AppHandle::global().clone();
-    std::thread::spawn(move || {
-        if let Err(e) = crate::commands::initialize_enigo(app.clone()) {
-            log::warn!("Failed to initialize after permission grant: {e}");
-        }
-        if let Err(e) = crate::commands::initialize_shortcuts(app) {
-            log::warn!("Failed to initialize after permission grant: {e}");
-        }
-    });
-}
-
 pub struct AccessibilityOnboarding {
     preview: bool,
     accessibility: Status,
     microphone: Status,
     on_complete: WindowCallback,
-    completing: bool,
     polling: Option<Task<()>>,
 }
 
@@ -60,7 +38,6 @@ impl AccessibilityOnboarding {
             accessibility: Status::Needed,
             microphone: Status::Needed,
             on_complete: Rc::new(on_complete),
-            completing: false,
             polling: None,
         };
         if preview {
@@ -68,7 +45,7 @@ impl AccessibilityOnboarding {
         }
         if accessibility_granted() {
             this.accessibility = Status::Granted;
-            initialize_input();
+            crate::commands::initialize_input();
         }
         if microphone_granted() {
             this.microphone = Status::Granted;
@@ -84,14 +61,6 @@ impl AccessibilityOnboarding {
     }
 
     fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.completing {
-            return;
-        }
-        self.completing = true;
-        SettingsStore::global(cx).update(cx, |store, cx| {
-            store.refresh_audio_devices(cx);
-            store.refresh_output_devices(cx);
-        });
         let on_complete = self.on_complete.clone();
         cx.spawn_in(window, async move |_, cx| {
             cx.background_executor()
@@ -120,7 +89,7 @@ impl AccessibilityOnboarding {
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.accessibility != Status::Granted && accessibility_granted() {
             self.accessibility = Status::Granted;
-            initialize_input();
+            crate::commands::initialize_input();
         }
         if self.microphone != Status::Granted && microphone_granted() {
             self.microphone = Status::Granted;
@@ -153,15 +122,12 @@ impl AccessibilityOnboarding {
         cx.notify();
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_card(
-        &self,
         id: &'static str,
         glyph: &'static str,
         title: SharedString,
         description: SharedString,
         status: Status,
-        button_label: SharedString,
         on_grant: fn(&mut Self, &mut Window, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -202,7 +168,7 @@ impl AccessibilityOnboarding {
                 .cursor_pointer()
                 .keyboard_focus(cx)
                 .on_click(cx.listener(move |this, _, window, cx| on_grant(this, window, cx)))
-                .child(button_label)
+                .child(t("onboarding.permissions.grant"))
                 .into_any_element(),
         };
         div()
@@ -320,23 +286,21 @@ impl Render for AccessibilityOnboarding {
                                             .child(t("onboarding.permissions.description")),
                                     ),
                             )
-                            .child(self.render_card(
+                            .child(Self::render_card(
                                 "grant-microphone",
                                 "mic",
                                 t("onboarding.permissions.microphone.title"),
                                 t("onboarding.permissions.microphone.description"),
                                 self.microphone,
-                                t("onboarding.permissions.grant"),
                                 Self::grant_microphone,
                                 cx,
                             ))
-                            .child(self.render_card(
+                            .child(Self::render_card(
                                 "grant-accessibility",
                                 "keyboard",
                                 t("onboarding.permissions.accessibility.title"),
                                 t("onboarding.permissions.accessibility.description"),
                                 self.accessibility,
-                                t("onboarding.permissions.grant"),
                                 Self::grant_accessibility,
                                 cx,
                             )),

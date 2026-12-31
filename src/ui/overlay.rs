@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, DisplayId, Div, Entity, Global,
     HighlightStyle, Pixels, ScrollHandle, SharedString, Size, StyledText, Subscription, Task,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
-    WindowOptions, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, size,
+    Window, WindowHandle, WindowOptions, div, linear_color_stop, linear_gradient, point,
+    prelude::*, px, size,
 };
 
 use crate::app_handle::{AppEvent, AppHandle};
@@ -15,11 +15,15 @@ use crate::managers::transcription::{
 use crate::overlay::MIC_LEVEL_EVENT;
 use crate::settings::OverlayPosition;
 use crate::settings::get_settings;
-use crate::ui::capsule::{self, ChipKind, Colors, Fold, MORPH, Tween, ease, ease_morph};
+use crate::ui::capsule::{
+    self, ChipKind, Colors, Fold, MORPH, POINTER_POLL, SHADOW_PAD_BOTTOM, SHADOW_PAD_TOP,
+    SHADOW_PAD_X, Tween, ease, ease_morph,
+};
 use crate::ui::clay::keycap;
-use crate::ui::components::{icon, width_tracker};
+use crate::ui::components::{bounds_tracker, icon, measure_tracker, width_tracker};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
+use crate::ui::platform::{open_panel, panel_options};
 use crate::ui::theme::Alpha;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,10 +45,6 @@ impl OverlayState {
 const COMPACT_AREA: (f32, f32) = (320., BASE_H);
 const STREAM_AREA: (f32, f32) = (OPEN_W + 6., 132.);
 
-const PAD_X: f32 = 18.;
-const PAD_TOP: f32 = 10.;
-const PAD_BOTTOM: f32 = 18.;
-
 const TOP_OFFSET: f32 = 46.;
 const BOTTOM_OFFSET: f32 = 15.;
 
@@ -56,7 +56,6 @@ const BASE_H: f32 = capsule::HEIGHT;
 const RADIUS: f32 = capsule::RADIUS;
 const INSET: f32 = capsule::INSET;
 const CHIP: f32 = capsule::CHIP;
-const POLL: Duration = Duration::from_millis(33);
 const LEAD_W: f32 = 2. * capsule::LEAD_PAD + capsule::DOT + capsule::LEAD_GAP + capsule::METER_W;
 const REST_W: f32 = 2. * INSET + LEAD_W;
 const WORK_BASE_W: f32 = 2. * INSET + 2. * capsule::LEAD_PAD + capsule::SPINNER + capsule::LEAD_GAP;
@@ -65,7 +64,7 @@ const DONE_W: f32 = 2. * INSET + 2. * capsule::LEAD_PAD + capsule::DONE;
 const FAILED_BASE_W: f32 =
     2. * INSET + 2. * capsule::LEAD_PAD + capsule::WARN_ICON + capsule::LEAD_GAP + CHIP;
 const OPEN_W: f32 = 440.;
-const CAP_MAX_H: f32 = 64.;
+const CAP_MAX_H: f32 = 76.;
 
 fn window_size(state: OverlayState) -> Size<Pixels> {
     let (w, h) = if state == OverlayState::Streaming {
@@ -73,7 +72,10 @@ fn window_size(state: OverlayState) -> Size<Pixels> {
     } else {
         COMPACT_AREA
     };
-    size(px(w + 2. * PAD_X), px(h + PAD_TOP + PAD_BOTTOM))
+    size(
+        px(w + 2. * SHADOW_PAD_X),
+        px(h + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM),
+    )
 }
 
 struct OverlayWindow {
@@ -115,45 +117,23 @@ fn placement(
     position: OverlayPosition,
     cx: &App,
 ) -> (Option<DisplayId>, gpui::Point<Pixels>) {
-    if let Some(screen) = crate::ui::platform::CursorScreen::current() {
-        let x = (screen.width as f32 - f32::from(size.width)) / 2.;
-        let y = match position {
-            OverlayPosition::Top => TOP_OFFSET - PAD_TOP,
-            OverlayPosition::Bottom => {
-                screen.visible_bottom as f32 - f32::from(size.height) - BOTTOM_OFFSET + PAD_BOTTOM
-            }
-        };
-        let display = cx
-            .displays()
-            .into_iter()
-            .map(|d| d.id())
-            .find(|id| u32::from(*id) == screen.display_id);
-        return (display, point(px(x), px(y)));
-    }
-
-    let cursor = crate::input::get_cursor_position(AppHandle::global());
-    let displays = cx.displays();
-    let display = cursor
-        .and_then(|(x, y)| {
-            let cursor = point(px(x as f32), px(y as f32));
-            displays
-                .iter()
-                .find(|d| d.bounds().contains(&cursor))
-                .cloned()
-        })
-        .or_else(|| cx.primary_display());
-    let Some(display) = display else {
+    let Some(screen) = crate::ui::platform::CursorScreen::current() else {
         return (None, point(px(0.), px(0.)));
     };
-    let bounds = display.bounds();
-    let x = (bounds.size.width - size.width) / 2.;
+    let x = (screen.width as f32 - f32::from(size.width)) / 2.;
     let y = match position {
-        OverlayPosition::Top => px(TOP_OFFSET - PAD_TOP),
+        OverlayPosition::Top => TOP_OFFSET - SHADOW_PAD_TOP,
         OverlayPosition::Bottom => {
-            bounds.size.height - size.height - px(BOTTOM_OFFSET - PAD_BOTTOM)
+            screen.visible_bottom as f32 - f32::from(size.height) - BOTTOM_OFFSET
+                + SHADOW_PAD_BOTTOM
         }
     };
-    (Some(display.id()), point(x, y))
+    let display = cx
+        .displays()
+        .into_iter()
+        .map(|d| d.id())
+        .find(|id| u32::from(*id) == screen.display_id);
+    (display, point(px(x), px(y)))
 }
 
 fn place_window(
@@ -174,30 +154,13 @@ fn place_window(
     }
     close_window(cx);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: None,
-        focus: false,
         show: true,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
         display_id: display,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(crate::app_handle::APP_IDENTIFIER.into()),
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
+        ..panel_options(bounds)
     };
-    let root = view.clone();
-    match cx.open_window(options, move |window, _| {
-        crate::ui::platform::prepare_overlay_window(window);
-        root
-    }) {
+    match open_panel(options, view.clone(), cx) {
         Ok(handle) => {
-            let native = handle
-                .update(cx, |_, window, _| CapsuleWindow::of(window))
-                .ok()
-                .flatten();
+            let native = CapsuleWindow::of_handle(&handle, cx);
             if let Some(native) = &native {
                 native.set_ignores_mouse(true);
             }
@@ -425,10 +388,7 @@ impl RecordingOverlay {
             position: OverlayPosition::Bottom,
             capture_ready: false,
             smoothed: [0.; capsule::METER_BARS],
-            text: StreamTextEvent {
-                committed: String::new(),
-                tentative: String::new(),
-            },
+            text: StreamTextEvent::default(),
             phase: StreamPhase::Listening,
             work_kind: StreamWorkKind::Transcribing,
             elapsed: 0,
@@ -475,13 +435,9 @@ impl RecordingOverlay {
             }
             StreamPhaseEvent::EVENT => {
                 if let Some(event) = event.parse::<StreamPhaseEvent>() {
-                    self.phase = event.phase;
-                    if self.phase == StreamPhase::Working {
-                        self.fold.close(crate::ui::platform::reduce_motion());
-                    }
-                    if let Some(kind) = event.kind {
-                        self.work_kind = kind;
-                    }
+                    self.phase = StreamPhase::Working;
+                    self.fold.close(crate::ui::platform::reduce_motion());
+                    self.work_kind = event.kind;
                     self.sync_tasks(cx);
                     cx.notify();
                 }
@@ -498,10 +454,7 @@ impl RecordingOverlay {
         if matches!(state, OverlayState::Recording | OverlayState::Streaming) {
             self.capture_ready = false;
             self.smoothed = [0.; capsule::METER_BARS];
-            self.text = StreamTextEvent {
-                committed: String::new(),
-                tentative: String::new(),
-            };
+            self.text = StreamTextEvent::default();
             self.fold.start(Instant::now());
         } else {
             self.fold
@@ -568,7 +521,7 @@ impl RecordingOverlay {
         } else if self.pointer_poll.is_none() {
             self.pointer_poll = Some(cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(POLL).await;
+                    cx.background_executor().timer(POINTER_POLL).await;
                     if this.update(cx, |this, cx| this.check_pointer(cx)).is_err() {
                         break;
                     }
@@ -772,7 +725,6 @@ impl RecordingOverlay {
         &self,
         working: bool,
         top: bool,
-        window: &Window,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -801,13 +753,11 @@ impl RecordingOverlay {
             ));
         }
 
-        let area_h = f32::from(window.bounds().size.height) - PAD_TOP - PAD_BOTTOM;
-        let cap_max = (area_h - BASE_H - 20.).min(CAP_MAX_H) + 12.;
         let overflowing = self.cap_scroll.max_offset().height > px(1.);
         let rtl = crate::i18n::is_rtl();
         let cap = div()
             .id(SharedString::from(format!("stext-cap-{}", self.session)))
-            .max_h(px(cap_max))
+            .max_h(px(CAP_MAX_H))
             .overflow_y_scroll()
             .track_scroll(&self.cap_scroll)
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
@@ -831,10 +781,6 @@ impl RecordingOverlay {
                     .child(StyledText::new(content).with_highlights(highlights)),
             );
 
-        // CSS fades the top 18px with a mask: always at the bottom of the
-        // screen, only on overflow at the top. A surface-colored gradient
-        // gives the same look on the flat card.
-        //
         // At the bottom of the screen the fade runs along the card's top
         // edge. GPUI clips children to a rectangle, so the fade takes the
         // card's inner corners, and GPUI caps a radius at half the height, so
@@ -859,7 +805,6 @@ impl RecordingOverlay {
                 ))
         });
 
-        let tracked = cx.entity().downgrade();
         div()
             .relative()
             .flex_shrink_0()
@@ -867,43 +812,20 @@ impl RecordingOverlay {
             .flex_col()
             .child(cap)
             .children(fade)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let changed = tracked
-                            .update(cx, |this, _| {
-                                let changed = this.text_height != bounds.size.height;
-                                this.text_height = bounds.size.height;
-                                changed
-                            })
-                            .unwrap_or(false);
-                        if changed {
-                            cx.defer(move |cx| {
-                                let _ = tracked.update(cx, |_, cx| cx.notify());
-                            });
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(measure_tracker(
+                cx.entity().downgrade(),
+                |this| &mut this.text_height,
+                |bounds| bounds.size.height,
+            ))
     }
 
     fn card(&self, extra: Pixels, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let tracked = cx.entity().downgrade();
         capsule::surface("overlay-capsule", px(RADIUS), c)
             .w(px(self.width.value()) + extra)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = tracked.update(cx, |this, _| this.card = bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(bounds_tracker(
+                cx.entity().downgrade(),
+                |this: &mut Self| &mut this.card,
+            ))
     }
 
     fn render_compact(&mut self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -941,7 +863,7 @@ impl RecordingOverlay {
             .into_any_element()
     }
 
-    fn render_live(&mut self, window: &Window, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_live(&mut self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let has_text = self.has_text();
         let working = self.phase == StreamPhase::Working;
         let open = has_text;
@@ -981,7 +903,7 @@ impl RecordingOverlay {
             .when(self.text_open.running() || target == 0., |el| {
                 el.h(self.text_height * progress)
             })
-            .child(self.live_text(working, top, window, c, cx));
+            .child(self.live_text(working, top, c, cx));
 
         let extra = self.fold.width() * (1. - self.text_open.value());
         self.card(extra, c, cx)
@@ -1004,15 +926,15 @@ impl Render for RecordingOverlay {
             .size_full()
             .flex()
             .justify_center()
-            .px(px(PAD_X))
-            .pt(px(PAD_TOP))
-            .pb(px(PAD_BOTTOM));
+            .px(px(SHADOW_PAD_X))
+            .pt(px(SHADOW_PAD_TOP))
+            .pb(px(SHADOW_PAD_BOTTOM));
         if !self.visible {
             return stage;
         }
         let c = Colors::current(cx);
         let card = if self.state == OverlayState::Streaming {
-            self.render_live(window, &c, cx)
+            self.render_live(&c, cx)
         } else {
             self.render_compact(&c, cx)
         };

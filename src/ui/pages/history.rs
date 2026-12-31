@@ -19,7 +19,7 @@ use crate::managers::transcription::TranscriptionManager;
 use crate::ui::audio_player::{self, PlayerState, audio_player};
 use crate::ui::components::{
     Button, ButtonSize, ButtonVariant, KeyboardFocus, RowDirection, Typography, focus_handle_for,
-    icon,
+    group_title, icon,
 };
 use crate::ui::dates;
 use crate::ui::event_bus::event_bus;
@@ -562,7 +562,7 @@ impl HistoryPage {
             let copied = self.copied.contains(&(id, CopyKind::Pasted));
             Button::new(SharedString::from(format!("copy-{id}")))
                 .child(icon(if copied { "check" } else { "copy" }).size(px(13.)))
-                .child(t("settings.history.copy"))
+                .child(t("common.copy"))
                 .on_click(cx.listener(move |this, _, _, cx| this.copy(id, CopyKind::Pasted, cx)))
         } else {
             Button::new(SharedString::from(format!("retry-{id}")))
@@ -588,14 +588,7 @@ impl HistoryPage {
             self.ticker = None;
         }
         let state = self.player_state(id, &path, cx);
-        let file_name = entry.file_name.clone();
-        audio_player(
-            SharedString::from(format!("player-{id}")),
-            Some(path),
-            state,
-            move |_| Some(manager().get_audio_file_path(&file_name)),
-            cx,
-        )
+        audio_player(SharedString::from(format!("player-{id}")), path, state, cx)
     }
 
     fn render_inspector(
@@ -774,18 +767,12 @@ impl HistoryPage {
                                     .row_dir()
                                     .items_center()
                                     .justify_between()
-                                    .child(
-                                        div()
-                                            .text_px(11.)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.mid_gray)
-                                            .child(t("settings.history.transcript")),
-                                    )
+                                    .child(group_title(t("settings.history.transcript"), cx))
                                     .child(
                                         Button::new(SharedString::from(format!("copy-raw-{id}")))
                                             .variant(ButtonVariant::Ghost)
                                             .size(ButtonSize::Sm)
-                                            .title(t("settings.history.copy"))
+                                            .title(t("common.copy"))
                                             .size_6()
                                             .px(px(0.))
                                             .pb(px(0.))

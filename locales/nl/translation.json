@@ -22,11 +22,8 @@
     "dictate": "Dicteren",
     "dictionary": "Woordenboek",
     "annotate": "Annoteren",
-    "mcp": "MCP",
     "update": {
-      "available": "Update beschikbaar",
-      "version": "Versie {{version}}",
-      "button": "Bijwerken"
+      "available": "Update beschikbaar"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Snel en redelijk nauwkeurig."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Goede nauwkeurigheid, gemiddelde snelheid."
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Balans tussen nauwkeurigheid en snelheid."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Hoge nauwkeurigheid, maar traag."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Alleen Engels. Het beste model voor Engelstaligen."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Snel en nauwkeurig."
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Zeer snel, alleen Engels. Gaat goed om met accenten."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultrasnel, alleen Engels."
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Snel, alleen Engels. Goede balans tussen snelheid en nauwkeurigheid."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Alleen Engels. Hoge kwaliteit."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Geoptimaliseerd voor Taiwanees-Mandarijn. Ondersteunt codewisseling."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Zeer snel. Chinees, Engels, Japans, Koreaans, Kantonees."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Russische spraakherkenning. Snel en nauwkeurig."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Zeer snel. Engels, Duits, Spaans, Frans. Ondersteunt vertaling."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Nauwkeurig meertalig. 25 Europese talen. Ondersteunt vertaling."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Een groot, trager, maar zeer nauwkeurig meertalig model."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Ingebouwd in macOS. Draait op deze Mac met het spraakmodel van Apple."
       }
     },
@@ -152,7 +132,6 @@
       "streaming": "Toont live transcriptie tijdens het spreken"
     },
     "errors": {
-      "rescan": "Opnieuw scannen van modellen mislukt",
       "delete": "Model verwijderen mislukt"
     },
     "builtIn": "Ingebouwd in macOS"
@@ -190,10 +169,9 @@
         },
         "errors": {
           "remove": "Sneltoets verwijderen mislukt: {{error}}",
-          "restore": "Herstellen van originele sneltoets mislukt",
           "set": "Instellen van sneltoets mislukt: {{error}}",
-          "reset": "Sneltoets terugzetten naar standaardwaarde mislukt",
-          "updateBinding": "Bijwerken van sneltoets mislukt"
+          "restore": "Herstellen van originele sneltoets mislukt",
+          "reset": "Sneltoets terugzetten naar standaardwaarde mislukt"
         },
         "pressKeysOrMouse": "Druk op toetsen of een muisknop..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Afspeelapparaat",
         "description": "Selecteer het gewenste audioapparaat voor feedbackgeluiden.",
-        "placeholder": "Afspeelapparaat selecteren...",
-        "loading": "Laden..."
+        "placeholder": "Afspeelapparaat selecteren..."
       },
       "volume": {
         "title": "Volume",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "transcribe.cpp-versnelling",
           "description": "Hardwareversnelling voor transcribe.cpp-modellen (Whisper-familie). 'Automatisch' gebruikt de GPU via Metal als die beschikbaar is."
-        },
-        "ort": {
-          "title": "ONNX-versnelling",
-          "description": "Hardwareversnelling voor ONNX-modellen (Parakeet, Canary, Moonshine, etc.). Modellen kunnen falen bij het transcriberen."
         },
         "gpuDevice": {
           "auto": "Automatisch"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "VAD-backend",
-        "description": "Kies de detector die stilte filtert. Earshot is experimenteel; schakel terug naar Silero als spraak wordt afgekapt of ruis behouden blijft.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Kies de detector die stilte filtert. Earshot is experimenteel; schakel terug naar Silero als spraak wordt afgekapt of ruis behouden blijft."
       },
       "fillerWordRemoval": {
         "title": "Opvulwoorden verwijderen",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "Basis-URL",
-          "description": "API-basis-URL voor de geselecteerde provider. Alleen de aangepaste provider kan worden bewerkt.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "De basis-URL wordt beheerd door de geselecteerde provider."
+          "description": "API-basis-URL voor de geselecteerde provider. Alleen de aangepaste provider kan worden bewerkt."
         },
         "apiKey": {
           "title": "API-sleutel",
@@ -463,7 +430,6 @@
           "title": "Geselecteerde prompt",
           "description": "Selecteer een sjabloon voor het verfijnen van transcripties of maak een nieuwe aan. Gebruik ${output} in de prompttekst om naar de gemaakte transcriptie te verwijzen."
         },
-        "noPrompts": "Geen prompts beschikbaar",
         "selectPrompt": "Selecteer een prompt",
         "createNew": "Nieuwe prompt maken",
         "promptLabel": "Promptnaam",
@@ -475,8 +441,7 @@
         "deletePrompt": "Prompt verwijderen",
         "createPrompt": "Prompt maken",
         "cancel": "Annuleren",
-        "selectToEdit": "Selecteer hierboven een prompt om de details te bekijken en te bewerken.",
-        "createFirst": "Klik hierboven op 'Nieuwe prompt maken' om je eerste naverwerkingsprompt aan te maken."
+        "selectToEdit": "Selecteer hierboven een prompt om de details te bekijken en te bewerken."
       }
     },
     "stats": {
@@ -498,9 +463,7 @@
       "dayPopover": {
         "words": "Totaal aantal woorden",
         "appsUsed": "Gebruikte apps",
-        "topApp": "Meest gebruikte app",
-        "captures": "Opnames",
-        "timeRecorded": "Opnametijd"
+        "topApp": "Meest gebruikte app"
       },
       "less": "Minder",
       "more": "Meer",
@@ -562,8 +525,7 @@
       "transcript": "Transcriptie",
       "wordCount": "Woorden",
       "duration": "Duur",
-      "postProcessed": "Naverwerkt",
-      "copy": "Kopiëren"
+      "postProcessed": "Naverwerkt"
     },
     "debug": {
       "logDirectory": {
@@ -631,8 +593,7 @@
         "preserveLimit": "Bewaar de nieuwste {{count}}",
         "days3": "Na 3 dagen",
         "weeks2": "Na 2 weken",
-        "months3": "Na 3 maanden",
-        "placeholder": "Selecteer bewaarperiode..."
+        "months3": "Na 3 maanden"
       },
       "alwaysOnMicrophone": {
         "label": "Microfoon altijd aan",
@@ -785,11 +746,6 @@
   },
   "errors": {
     "loadDirectory": "Fout bij laden van map: {{error}}",
-    "micPermissionDeniedTitle": "Microfoontoegang geweigerd",
-    "micPermissionDenied": {
-      "generic": "Microfoontoegang is geweigerd door het besturingssysteem. Verleen microfoonmachtiging in je systeeminstellingen.",
-      "macos": "Verleen microfoontoegang via Systeeminstellingen → Privacy & Beveiliging → Microfoon."
-    },
     "noInputDeviceTitle": "Geen microfoon gevonden",
     "noInputDevice": "Er is geen audio-invoerapparaat gedetecteerd. Sluit een microfoon of headset aan en probeer het opnieuw.",
     "recordingFailed": "Opname starten mislukt: {{error}}",
@@ -797,8 +753,7 @@
     "modelLoadFailedUnknown": "onbekend model",
     "pasteFailedTitle": "Tekst plakken mislukt",
     "pasteFailed": "Tekst kon niet worden geplakt in de actieve applicatie.",
-    "transcriptionFailedTitle": "Transcriptie mislukt",
-    "unknown": "Onbekende fout"
+    "transcriptionFailedTitle": "Transcriptie mislukt"
   },
   "appLanguage": {
     "title": "Taal",
@@ -838,13 +793,10 @@
     "sendDescription": "Bespoke schrijft zijn logboeken en instellingen naar een map en opent de agent met een kant-en-klare prompt. Jij drukt op verzenden, en de agent vraagt wat er misging. Hij vraagt het eerst voordat hij iets wijzigt of plaatst.",
     "start": "Onderzoek starten",
     "cancel": "Annuleren",
-    "claude": "Claude",
     "claudeDescription": "Claude Code in de Claude-app",
     "claudeMissing": "Installeer de Claude-app om dit te gebruiken",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code in een terminalvenster",
     "claudeCodeMissing": "Stuur één prompt naar claude in een terminal om de links in te schakelen",
-    "codex": "Codex",
     "codexDescription": "ChatGPT in de Codex-app",
     "codexMissing": "Geen enkele app op deze Mac opent Codex-links",
     "copy": "Prompt kopiëren",
@@ -880,8 +832,7 @@
       "title": "Opnames",
       "size": "Opnames gebruiken {{size}}.",
       "measuring": "Meten…",
-      "openLatest": "Laatste openen",
-      "showInFinder": "Toon in Finder"
+      "openLatest": "Laatste openen"
     },
     "permissions": {
       "granted": "Toegestaan",
@@ -937,7 +888,6 @@
       "keyframes_other": "{{count}} keyframes",
       "timeline": "Tijdlijn",
       "showInFinder": "Toon in Finder",
-      "copy": "Kopiëren",
       "copied": "Gekopieerd",
       "copyFailed": "Kan opname niet kopiëren",
       "exportVideo": "Exporteer video",
@@ -970,16 +920,13 @@
       "failed": "De server is niet gestart: {{error}}",
       "options": {
         "off": "Uit",
-        "local": "Deze Mac",
-        "tailnet": "Tailnet"
+        "local": "Deze Mac"
       }
     },
     "agents": {
       "title": "Toevoegen aan een agent",
       "local": "Kopieert de configuratie met het token, dus houd die privé. Voor een machine waar je via SSH op inlogt, voeg je ook de SSH-regel toe aan de host-vermelding in ~/.ssh/config op deze Mac.",
       "tailnet": "Kopieert de configuratie met het token, dus houd die privé. Dit werkt op deze Mac en op elke machine in je tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH-regel"
     },
     "token": {

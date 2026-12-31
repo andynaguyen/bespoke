@@ -22,11 +22,8 @@
     "dictate": "Dyktowanie",
     "dictionary": "Słownik",
     "annotate": "Adnotacje",
-    "mcp": "MCP",
     "update": {
-      "available": "Dostępna aktualizacja",
-      "version": "Wersja {{version}}",
-      "button": "Aktualizuj"
+      "available": "Dostępna aktualizacja"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Szybki i dość dokładny."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Dobra dokładność, średnia szybkość"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Zrównoważona dokładność i szybkość."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Dobra dokładność, ale wolny."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Tylko angielski. Najlepszy model dla osób mówiących po angielsku."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Szybki i dokładny"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Bardzo szybki, tylko angielski. Dobrze radzi sobie z akcentami."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultraszybki, tylko angielski"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Szybki, tylko angielski. Dobra równowaga między szybkością a dokładnością."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Tylko angielski. Wysoka jakość."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Zoptymalizowany dla tajwańskiego mandaryńskiego. Obsługa przełączania języków."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Bardzo szybki. Chiński, angielski, japoński, koreański, kantoński."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Rozpoznawanie mowy rosyjskiej. Szybkie i dokładne."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Bardzo szybki. Angielski, niemiecki, hiszpański, francuski. Obsługuje tłumaczenie."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Dokładny wielojęzyczny. 25 języków europejskich. Obsługuje tłumaczenie."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Duży, wolniejszy, ale bardzo dokładny model wielojęzyczny."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Wbudowany w macOS. Działa na tym Macu z modelem mowy Apple."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Anuluj",
     "legacy": "Przestarzałe",
     "errors": {
-      "rescan": "Nie udało się ponownie przeskanować modeli",
       "delete": "Nie udało się usunąć modelu"
     },
     "builtIn": "Wbudowany w macOS"
@@ -208,10 +187,9 @@
         },
         "errors": {
           "remove": "Nie udało się usunąć skrótu: {{error}}",
-          "restore": "Nie udało się przywrócić oryginalnego skrótu",
           "set": "Nie udało się ustawić skrótu: {{error}}",
-          "reset": "Nie udało się zresetować skrótu do wartości domyślnej",
-          "updateBinding": "Nie udało się zaktualizować skrótu"
+          "restore": "Nie udało się przywrócić oryginalnego skrótu",
+          "reset": "Nie udało się zresetować skrótu do wartości domyślnej"
         },
         "pressKeysOrMouse": "Naciśnij klawisze lub przycisk myszy..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Urządzenie wyjściowe",
         "description": "Wybierz preferowane urządzenie audio do odtwarzania dźwięków.",
-        "placeholder": "Wybierz urządzenie wyjściowe...",
-        "loading": "Wczytywanie..."
+        "placeholder": "Wybierz urządzenie wyjściowe..."
       },
       "volume": {
         "title": "Głośność",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Akceleracja Whisper",
           "description": "Akceleracja sprzętowa dla modeli transcribe.cpp (z rodziny Whisper). Tryb automatyczny używa GPU przez Metal, jeśli jest dostępny."
-        },
-        "ort": {
-          "title": "Akceleracja ONNX",
-          "description": "Akceleracja sprzętowa dla modeli ONNX (Parakeet, Canary, Moonshine itp.). Modele mogą nie transkrybować poprawnie."
         },
         "gpuDevice": {
           "auto": "Automatycznie"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Backend wykrywania głosu",
-        "description": "Wybierz detektor używany do filtrowania ciszy. Earshot jest eksperymentalny; wróć do Silero, jeśli mowa jest ucinana lub szum jest zachowywany.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Wybierz detektor używany do filtrowania ciszy. Earshot jest eksperymentalny; wróć do Silero, jeśli mowa jest ucinana lub szum jest zachowywany."
       },
       "fillerWordRemoval": {
         "title": "Usuń wyrazy wypełniające",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "Adres bazowy",
-          "description": "Bazowy adres API dla wybranego dostawcy. Tylko dostawca niestandardowy może być edytowany.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Bazowym adresem URL zarządza wybrany dostawca."
+          "description": "Bazowy adres API dla wybranego dostawcy. Tylko dostawca niestandardowy może być edytowany."
         },
         "apiKey": {
           "title": "Klucz API",
@@ -463,7 +430,6 @@
           "title": "Wybrany prompt",
           "description": "Wybierz szablon do ulepszania transkrypcji lub utwórz nowy. Użyj ${output} w treści, aby odwołać się do przechwyconej transkrypcji."
         },
-        "noPrompts": "Brak dostępnych promptów",
         "selectPrompt": "Wybierz prompt",
         "createNew": "Utwórz nowy prompt",
         "promptLabel": "Etykieta promptu",
@@ -475,8 +441,7 @@
         "deletePrompt": "Usuń prompt",
         "createPrompt": "Utwórz prompt",
         "cancel": "Anuluj",
-        "selectToEdit": "Wybierz prompt powyżej, aby zobaczyć i edytować jego szczegóły.",
-        "createFirst": "Kliknij 'Utwórz nowy prompt' powyżej, aby utworzyć pierwszy prompt postprocessingu."
+        "selectToEdit": "Wybierz prompt powyżej, aby zobaczyć i edytować jego szczegóły."
       }
     },
     "stats": {
@@ -494,17 +459,13 @@
       "streak_one": "{{count}} dzień z rzędu",
       "streak_few": "{{count}} dni z rzędu",
       "streak_many": "{{count}} dni z rzędu",
-      "streak_other": "{{count}} dni z rzędu",
       "longestStreak_one": "Najdłuższa seria: {{count}} dzień",
       "longestStreak_few": "Najdłuższa seria: {{count}} dni",
       "longestStreak_many": "Najdłuższa seria: {{count}} dni",
-      "longestStreak_other": "Najdłuższa seria: {{count}} dni",
       "dayPopover": {
         "words": "Łącznie słów",
         "appsUsed": "Użyte aplikacje",
-        "topApp": "Najczęstsza aplikacja",
-        "captures": "Nagrania",
-        "timeRecorded": "Czas nagrań"
+        "topApp": "Najczęstsza aplikacja"
       },
       "less": "Mniej",
       "more": "Więcej",
@@ -567,8 +528,7 @@
       "transcript": "Transkrypcja",
       "wordCount": "Słowa",
       "duration": "Czas trwania",
-      "postProcessed": "Po postprocessingu",
-      "copy": "Kopiuj"
+      "postProcessed": "Po postprocessingu"
     },
     "debug": {
       "logDirectory": {
@@ -623,8 +583,7 @@
         "preserveLimit": "Zachowaj ostatnie {{count}}",
         "days3": "Po 3 dniach",
         "weeks2": "Po 2 tygodniach",
-        "months3": "Po 3 miesiącach",
-        "placeholder": "Wybierz okres retencji..."
+        "months3": "Po 3 miesiącach"
       },
       "alwaysOnMicrophone": {
         "label": "Mikrofon zawsze aktywny",
@@ -787,11 +746,6 @@
   },
   "errors": {
     "loadDirectory": "Błąd wczytywania katalogu: {{error}}",
-    "micPermissionDeniedTitle": "Odmowa dostępu do mikrofonu",
-    "micPermissionDenied": {
-      "generic": "System operacyjny odmówił dostępu do mikrofonu. Przyznaj uprawnienia do mikrofonu w ustawieniach systemowych.",
-      "macos": "Przyznaj dostęp do mikrofonu w Ustawienia systemowe → Prywatność i ochrona → Mikrofon."
-    },
     "noInputDeviceTitle": "Nie znaleziono mikrofonu",
     "noInputDevice": "Nie wykryto żadnego urządzenia wejściowego audio. Podłącz mikrofon lub słuchawki i spróbuj ponownie.",
     "recordingFailed": "Nie udało się rozpocząć nagrywania: {{error}}",
@@ -799,8 +753,7 @@
     "modelLoadFailedUnknown": "nieznany model",
     "pasteFailedTitle": "Nie udało się wkleić tekstu",
     "pasteFailed": "Nie można było wkleić tekstu do aktywnej aplikacji.",
-    "transcriptionFailedTitle": "Transkrypcja nie powiodła się",
-    "unknown": "Nieznany błąd"
+    "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
   },
   "appLanguage": {
     "title": "Język",
@@ -824,9 +777,7 @@
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} może blokować 1 skrót",
-    "blockedWithCulprit_other": "{{name}} może blokować {{count}} skrótów",
     "blockedNoCulprit_one": "macOS tymczasowo blokuje 1 skrót",
-    "blockedNoCulprit_other": "macOS tymczasowo blokuje {{count}} skrótów",
     "recorderBlockedWithCulprit": "{{name}} może blokować zmiany skrótów",
     "recorderBlockedNoCulprit": "macOS tymczasowo blokuje zmiany skrótów",
     "recorderBlocked": "Nie można teraz nagrać skrótu — Secure Input w macOS blokuje zdarzenia klawiszy. Najpierw rozwiąż ostrzeżenie o Secure Input.",
@@ -847,13 +798,10 @@
     "sendDescription": "Bespoke zapisuje logi i ustawienia w folderze i otwiera agenta z gotowym promptem. Naciskasz „Wyślij”, a agent pyta, co poszło nie tak. Zanim coś zmieni lub opublikuje, poprosi o zgodę.",
     "start": "Rozpocznij badanie",
     "cancel": "Anuluj",
-    "claude": "Claude",
     "claudeDescription": "Claude Code w aplikacji Claude",
     "claudeMissing": "Zainstaluj aplikację Claude, aby tego użyć",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code w oknie terminala",
     "claudeCodeMissing": "Wyślij jeden prompt do claude w terminalu, aby włączyć jego linki",
-    "codex": "Codex",
     "codexDescription": "ChatGPT w aplikacji Codex",
     "codexMissing": "Żadna aplikacja na tym Macu nie otwiera linków Codex",
     "copy": "Kopiuj prompt",
@@ -889,8 +837,7 @@
       "title": "Nagrania",
       "size": "Nagrania zajmują {{size}}.",
       "measuring": "Obliczanie…",
-      "openLatest": "Otwórz ostatnie",
-      "showInFinder": "Pokaż w Finderze"
+      "openLatest": "Otwórz ostatnie"
     },
     "permissions": {
       "granted": "Dozwolone",
@@ -948,7 +895,6 @@
       "keyframes_many": "{{count}} klatek kluczowych",
       "timeline": "Oś czasu",
       "showInFinder": "Pokaż w Finderze",
-      "copy": "Kopiuj",
       "copied": "Skopiowano",
       "copyFailed": "Nie udało się skopiować nagrania",
       "exportVideo": "Eksportuj wideo",
@@ -981,16 +927,13 @@
       "failed": "Serwer się nie uruchomił: {{error}}",
       "options": {
         "off": "Wyłączone",
-        "local": "Ten Mac",
-        "tailnet": "Tailnet"
+        "local": "Ten Mac"
       }
     },
     "agents": {
       "title": "Dodaj do agenta",
       "local": "Kopiuje konfigurację z tokenem, więc zachowaj ją dla siebie. Dla maszyny, z którą łączysz się przez SSH, dodaj też linię SSH do jej wpisu hosta w ~/.ssh/config na tym Macu.",
       "tailnet": "Kopiuje konfigurację z tokenem, więc zachowaj ją dla siebie. Działa na tym Macu i na każdej maszynie w Twoim tailnecie.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Linia SSH"
     },
     "token": {

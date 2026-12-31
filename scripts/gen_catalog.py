@@ -2,12 +2,11 @@
 # requires-python = ">=3.10"
 # dependencies = ["huggingface_hub", "fsspec"]
 # ///
-import json, os, re, sys, math, struct, datetime
+import json, os, re, sys, math, struct
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from huggingface_hub import HfApi, HfFileSystem
 
 ORG = "handy-computer"
-CATALOG_VERSION = 2
 
 MIRRORS = ["https://blob.handy.computer"]
 
@@ -45,8 +44,7 @@ ARCH = ["whisper","moonshine-streaming","moonshine","parakeet","canary-qwen","ca
         "granite-speech","granite","qwen3","gigaam","sensevoice","cohere","fun-asr","nemotron","medasr",
         "moss","sortformer"]
 ACR = {"asr":"ASR","ctc":"CTC","rnnt":"RNNT","tdt":"TDT","nar":"NAR","mlt":"MLT"}
-SCALAR = {0:("<B",1),1:("<b",1),2:("<H",2),3:("<h",2),4:("<I",4),5:("<i",4),
-          6:("<f",4),7:("<?",1),10:("<Q",8),11:("<q",8),12:("<d",8)}
+SCALAR = {0:1, 1:1, 2:2, 3:2, 4:4, 5:4, 6:4, 7:1, 10:8, 11:8, 12:8}
 
 def slug(repo): return repo.split("/")[1].replace("-gguf", "")
 def family(s, tags):
@@ -92,7 +90,7 @@ def auto_desc(langs, caps):
 api = HfApi(token=os.environ.get("HF_TOKEN"))
 fs  = HfFileSystem(token=os.environ.get("HF_TOKEN"))
 
-GGUF_WANT = {"general.architecture", "general.name", "general.basename", "general.size_label"}
+GGUF_WANT = {"general.architecture", "general.name", "general.size_label"}
 def probe_header(repo, filename, nbytes=65536):
     out = {}
     try:
@@ -105,11 +103,11 @@ def probe_header(repo, filename, nbytes=65536):
     u64 = lambda o: struct.unpack_from("<Q", buf, o)[0]
     def rstr(o): n = u64(o); return buf[o+8:o+8+n].decode("utf-8","replace"), o+8+n
     def skip(o, vt):
-        if vt in SCALAR: return o + SCALAR[vt][1]
+        if vt in SCALAR: return o + SCALAR[vt]
         if vt == 8: return o + 8 + u64(o)
         if vt == 9:
             et = u32(o); cnt = u64(o+4); o += 12
-            if et in SCALAR: return o + SCALAR[et][1]*cnt
+            if et in SCALAR: return o + SCALAR[et]*cnt
             if et == 8:
                 for _ in range(cnt): o += 8 + u64(o)
                 return o
@@ -122,8 +120,6 @@ def probe_header(repo, filename, nbytes=65536):
             key, off = rstr(off); vt = u32(off); off += 4
             if key in GGUF_WANT and vt == 8:
                 out[key], off = rstr(off)
-            elif key in GGUF_WANT and vt in SCALAR:
-                fmt, sz = SCALAR[vt]; out[key] = struct.unpack_from(fmt, buf, off)[0]; off += sz
             else:
                 off = skip(off, vt)
             if GGUF_WANT.issubset(out): break
@@ -178,8 +174,7 @@ def build(repo):
     params = parse_params(gg.get("general.size_label"))
     policy = "Q5_K_M" if (params is not None and params >= 1.0) else "Q8_0"
     have = lambda q: next((f["quant"] for f in files if f["quant"] == q), None)
-    default_quant = (cur.get("default_quant")
-                     or have(policy)
+    default_quant = (have(policy)
                      or have("Q8_0")
                      or next((f["quant"] for f in files if "Q8" in f["quant"]), None)
                      or have("Q5_K_M")
@@ -192,11 +187,7 @@ def build(repo):
         "name": cur.get("name") or gg.get("general.name") or pretty(s),
         "architecture": gg.get("general.architecture"),
         "family": family(s, info.tags),
-        "parameters": gg.get("general.size_label"),
         "description": cur.get("desc") or auto_desc(langs, caps),
-        "base_model": cd.get("base_model"),
-        "license": cd.get("license"),
-        "language_count": len(langs),
         "languages": langs,
         "capabilities": caps,
         "speed_score": speed_from_rtf(rtf),
@@ -225,9 +216,9 @@ def main():
         raise SystemExit(1)
     models.sort(key=lambda m: (not m["recommended"], m["recommended_rank"] or 1e9,
                                m["family"], -(m["speed_score"] or 0), m["slug"]))
+    for m in models:
+        del m["slug"], m["family"], m["capabilities"]["timestamps"]
     catalog = {
-        "catalog_version": CATALOG_VERSION,
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "mirrors": MIRRORS,
         "models": models,
     }

@@ -1,12 +1,10 @@
 use crate::app_handle::AppHandle;
-use crate::audio_feedback;
 use crate::audio_toolkit::audio::{
     AudioRecorder, CpalDeviceInfo, list_input_devices, list_output_devices,
 };
-use crate::managers::audio::{AudioRecordingManager, MicrophoneMode};
+use crate::managers::audio::AudioRecordingManager;
 use crate::settings;
-use log::warn;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::sync::Arc;
 
 #[derive(Serialize, Clone, Copy, Default)]
@@ -16,8 +14,9 @@ pub struct CustomSounds {
 }
 
 fn custom_sound_exists(app: &AppHandle, sound_type: &str) -> bool {
-    crate::portable::resolve_app_data(app, &format!("custom_{}.wav", sound_type))
-        .is_ok_and(|path| path.exists())
+    app.path()
+        .app_data_dir()
+        .is_ok_and(|dir| dir.join(format!("custom_{sound_type}.wav")).exists())
 }
 
 pub fn check_custom_sounds(app: AppHandle) -> CustomSounds {
@@ -27,53 +26,27 @@ pub fn check_custom_sounds(app: AppHandle) -> CustomSounds {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct AudioDevice {
-    pub index: String,
-    pub name: String,
-    pub is_default: bool,
-}
-
 pub async fn update_microphone_mode(app: AppHandle, always_on: bool) -> Result<(), String> {
     settings::update(&app, |settings| settings.always_on_microphone = always_on);
 
     let rm = app.state::<Arc<AudioRecordingManager>>().inner().clone();
-    let new_mode = if always_on {
-        MicrophoneMode::AlwaysOn
-    } else {
-        MicrophoneMode::OnDemand
-    };
-
-    tokio::task::spawn_blocking(move || rm.update_mode(new_mode))
+    tokio::task::spawn_blocking(move || rm.update_always_on(always_on))
         .await
         .map_err(|e| format!("audio task join failed: {}", e))?
         .map_err(|e| format!("Failed to update microphone mode: {}", e))
 }
 
-pub async fn get_available_microphones() -> Result<Vec<AudioDevice>, String> {
+pub async fn get_available_microphones() -> Result<Vec<String>, String> {
     list_devices(list_input_devices, "Failed to list audio devices").await
 }
 
 async fn list_devices(
     list: fn() -> Result<Vec<CpalDeviceInfo>, Box<dyn std::error::Error>>,
     failure: &'static str,
-) -> Result<Vec<AudioDevice>, String> {
+) -> Result<Vec<String>, String> {
     tokio::task::spawn_blocking(move || {
         let devices = list().map_err(|e| format!("{failure}: {e}"))?;
-
-        let mut result = vec![AudioDevice {
-            index: "default".to_string(),
-            name: "Default".to_string(),
-            is_default: true,
-        }];
-
-        result.extend(devices.into_iter().map(|d| AudioDevice {
-            index: d.index,
-            name: d.name,
-            is_default: false,
-        }));
-
-        Ok::<_, String>(result)
+        Ok(devices.into_iter().map(|d| d.name).collect())
     })
     .await
     .map_err(|e| format!("audio task join failed: {}", e))?
@@ -89,32 +62,8 @@ pub async fn set_microphone_priority(app: AppHandle, priority: Vec<String>) -> R
         .map_err(|e| format!("Failed to update selected device: {}", e))
 }
 
-pub async fn get_available_output_devices() -> Result<Vec<AudioDevice>, String> {
+pub async fn get_available_output_devices() -> Result<Vec<String>, String> {
     list_devices(list_output_devices, "Failed to list output devices").await
-}
-
-pub fn set_selected_output_device(app: AppHandle, device_name: String) -> Result<(), String> {
-    let device = (device_name != "default").then_some(device_name);
-    settings::update(&app, |settings| settings.selected_output_device = device);
-    Ok(())
-}
-
-pub async fn play_test_sound(app: AppHandle, sound_type: String) {
-    let sound = match sound_type.as_str() {
-        "start" => audio_feedback::SoundType::Start,
-        "stop" => audio_feedback::SoundType::Stop,
-        _ => {
-            warn!("Unknown sound type: {}", sound_type);
-            return;
-        }
-    };
-    audio_feedback::play_test_sound(&app, sound);
-}
-
-pub fn set_clamshell_microphone(app: AppHandle, device_name: String) -> Result<(), String> {
-    let device = (device_name != "default").then_some(device_name);
-    settings::update(&app, |settings| settings.clamshell_microphone = device);
-    Ok(())
 }
 
 pub async fn get_microphone_channels(device_name: String) -> Result<u16, String> {

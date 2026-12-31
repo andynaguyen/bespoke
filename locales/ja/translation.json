@@ -22,11 +22,8 @@
     "dictate": "音声入力",
     "dictionary": "辞書",
     "annotate": "注釈",
-    "mcp": "MCP",
     "update": {
-      "available": "アップデートがあります",
-      "version": "バージョン {{version}}",
-      "button": "アップデート"
+      "available": "アップデートがあります"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "高速でそこそこ正確。"
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "良好な精度、中程度の速度"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "精度と速度のバランスが良い。"
       },
       "large": {
-        "name": "Whisper Large",
         "description": "良好な精度、ただし低速。"
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "英語のみ。英語話者に最適なモデル。"
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "高速で正確"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "非常に高速、英語のみ。アクセントにも対応。"
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "超高速、英語のみ"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "高速、英語のみ。速度と精度のバランスが良い。"
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "英語のみ。高品質。"
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "台湾華語に最適化。コードスイッチングに対応。"
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "非常に高速。中国語、英語、日本語、韓国語、広東語。"
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "ロシア語音声認識。高速かつ高精度。"
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "非常に高速。英語、ドイツ語、スペイン語、フランス語。翻訳対応。"
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "高精度な多言語対応。25のヨーロッパ言語。翻訳対応。"
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "大型で低速ですが、非常に高精度な多言語モデル。"
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "macOS に内蔵。Apple の音声モデルでこの Mac 上で動作します。"
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "キャンセル",
     "legacy": "旧式",
     "errors": {
-      "rescan": "モデルの再スキャンに失敗しました",
       "delete": "モデルの削除に失敗しました"
     },
     "builtIn": "macOS に内蔵"
@@ -208,10 +187,9 @@
         },
         "errors": {
           "remove": "ショートカットを削除できませんでした: {{error}}",
-          "restore": "元のショートカットを復元できませんでした",
           "set": "ショートカットを設定できませんでした: {{error}}",
-          "reset": "ショートカットを元の値にリセットできませんでした",
-          "updateBinding": "ショートカットの更新に失敗しました"
+          "restore": "元のショートカットを復元できませんでした",
+          "reset": "ショートカットを元の値にリセットできませんでした"
         },
         "pressKeysOrMouse": "キーまたはマウスボタンを押してください…"
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "出力デバイス",
         "description": "フィードバック用の音声出力デバイスを選択。",
-        "placeholder": "出力デバイスを選択…",
-        "loading": "読み込み中…"
+        "placeholder": "出力デバイスを選択…"
       },
       "volume": {
         "title": "音量",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "transcribe.cpp アクセラレーション",
           "description": "transcribe.cpp (Whisper 系) モデルのハードウェアアクセラレーション。「自動」では利用可能な場合 Metal 経由で GPU を使用します。"
-        },
-        "ort": {
-          "title": "ONNX アクセラレーション",
-          "description": "ONNX モデルのハードウェアアクセラレーション (Parakeet、Canary、Moonshine など)。モデルの文字起こしに失敗する場合があります。"
         },
         "gpuDevice": {
           "auto": "自動"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "音声区間検出バックエンド",
-        "description": "無音のフィルタリングに使用する検出器を選択します。Earshot は実験的機能です。音声が途切れたりノイズが残る場合は Silero に戻してください。",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "無音のフィルタリングに使用する検出器を選択します。Earshot は実験的機能です。音声が途切れたりノイズが残る場合は Silero に戻してください。"
       },
       "fillerWordRemoval": {
         "title": "フィラー語を削除",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "ベース URL",
-          "description": "選択したプロバイダーの API ベース URL。カスタムプロバイダーのみ編集可能。",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "ベース URL は選択したプロバイダーが管理します。"
+          "description": "選択したプロバイダーの API ベース URL。カスタムプロバイダーのみ編集可能。"
         },
         "apiKey": {
           "title": "API キー",
@@ -463,7 +430,6 @@
           "title": "選択したプロンプト",
           "description": "文字起こしを改善するテンプレートを選択するか、新しく作成します。プロンプトテキスト内で ${output} を使用して、キャプチャした文字起こしを参照します。"
         },
-        "noPrompts": "プロンプトがありません",
         "selectPrompt": "プロンプトを選択",
         "createNew": "新しいプロンプトを作成",
         "promptLabel": "プロンプト名",
@@ -475,8 +441,7 @@
         "deletePrompt": "プロンプトを削除",
         "createPrompt": "プロンプトを作成",
         "cancel": "キャンセル",
-        "selectToEdit": "上からプロンプトを選択して、詳細を表示・編集します。",
-        "createFirst": "上の「新しいプロンプトを作成」をクリックして、最初の後処理プロンプトを作成してください。"
+        "selectToEdit": "上からプロンプトを選択して、詳細を表示・編集します。"
       }
     },
     "stats": {
@@ -491,16 +456,12 @@
       "wordsPerMinute": "1分あたりの単語数",
       "totalWords": "音声入力した単語数",
       "transcriptions": "音声入力回数",
-      "streak_one": "{{count}}日連続",
       "streak_other": "{{count}}日連続",
-      "longestStreak_one": "最長連続記録: {{count}}日",
       "longestStreak_other": "最長連続記録: {{count}}日",
       "dayPopover": {
         "words": "合計単語数",
         "appsUsed": "使用したアプリ数",
-        "topApp": "最も使ったアプリ",
-        "captures": "キャプチャ",
-        "timeRecorded": "収録時間"
+        "topApp": "最も使ったアプリ"
       },
       "less": "少ない",
       "more": "多い",
@@ -561,8 +522,7 @@
       "transcript": "文字起こし",
       "wordCount": "単語数",
       "duration": "長さ",
-      "postProcessed": "後処理済み",
-      "copy": "コピー"
+      "postProcessed": "後処理済み"
     },
     "debug": {
       "logDirectory": {
@@ -617,8 +577,7 @@
         "preserveLimit": "最新{{count}}件を保持",
         "days3": "3日後",
         "weeks2": "2週間後",
-        "months3": "3ヶ月後",
-        "placeholder": "保持期間を選択…"
+        "months3": "3ヶ月後"
       },
       "alwaysOnMicrophone": {
         "label": "マイク常時オン",
@@ -781,11 +740,6 @@
   },
   "errors": {
     "loadDirectory": "ディレクトリの読み込みエラー: {{error}}",
-    "micPermissionDeniedTitle": "マイクへのアクセスが拒否されました",
-    "micPermissionDenied": {
-      "generic": "オペレーティングシステムによりマイクへのアクセスが拒否されました。システム設定でマイクの許可を付与してください。",
-      "macos": "システム設定 → プライバシーとセキュリティ → マイクでマイクへのアクセスを許可してください。"
-    },
     "noInputDeviceTitle": "マイクが見つかりません",
     "noInputDevice": "オーディオ入力デバイスが検出されませんでした。マイクまたはヘッドセットを接続してから再試行してください。",
     "recordingFailed": "録音の開始に失敗しました: {{error}}",
@@ -793,8 +747,7 @@
     "modelLoadFailedUnknown": "不明なモデル",
     "pasteFailedTitle": "テキストの貼り付けに失敗しました",
     "pasteFailed": "アクティブなアプリにテキストを貼り付けられませんでした。",
-    "transcriptionFailedTitle": "文字起こしに失敗しました",
-    "unknown": "不明なエラー"
+    "transcriptionFailedTitle": "文字起こしに失敗しました"
   },
   "appLanguage": {
     "title": "言語",
@@ -817,9 +770,7 @@
     "title": "Bespoke v{{version}} の新機能"
   },
   "secureInput": {
-    "blockedWithCulprit_one": "{{name}} が1個のショートカットをブロックしている可能性があります",
     "blockedWithCulprit_other": "{{name}} が{{count}}個のショートカットをブロックしている可能性があります",
-    "blockedNoCulprit_one": "macOS が一時的に1個のショートカットをブロックしています",
     "blockedNoCulprit_other": "macOS が一時的に{{count}}個のショートカットをブロックしています",
     "recorderBlockedWithCulprit": "{{name}} がショートカットの変更をブロックしている可能性があります",
     "recorderBlockedNoCulprit": "macOS が一時的にショートカットの変更をブロックしています",
@@ -837,13 +788,10 @@
     "sendDescription": "Bespoke がログと設定をフォルダに書き出し、プロンプトを用意した状態でエージェントを開きます。送信を押すと、エージェントが何が起きたかを尋ねます。何かを変更したり投稿したりする前には確認があります。",
     "start": "診断を開始",
     "cancel": "キャンセル",
-    "claude": "Claude",
     "claudeDescription": "Claude アプリの Claude Code",
     "claudeMissing": "利用するには Claude アプリをインストールしてください",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "ターミナルウインドウの Claude Code",
     "claudeCodeMissing": "リンクを有効にするには、ターミナルで claude にプロンプトを一度送信してください",
-    "codex": "Codex",
     "codexDescription": "Codex アプリの ChatGPT",
     "codexMissing": "この Mac には Codex のリンクを開けるアプリがありません",
     "copy": "プロンプトをコピー",
@@ -879,8 +827,7 @@
       "title": "キャプチャ",
       "size": "キャプチャの使用容量: {{size}}。",
       "measuring": "計測中…",
-      "openLatest": "最新を開く",
-      "showInFinder": "Finder に表示"
+      "openLatest": "最新を開く"
     },
     "permissions": {
       "granted": "許可済み",
@@ -934,7 +881,6 @@
       "keyframes_other": "キーフレーム {{count}} 枚",
       "timeline": "タイムライン",
       "showInFinder": "Finder に表示",
-      "copy": "コピー",
       "copied": "コピーしました",
       "copyFailed": "キャプチャをコピーできませんでした",
       "exportVideo": "ビデオを書き出す",
@@ -967,16 +913,13 @@
       "failed": "サーバを起動できませんでした: {{error}}",
       "options": {
         "off": "オフ",
-        "local": "この Mac",
-        "tailnet": "Tailnet"
+        "local": "この Mac"
       }
     },
     "agents": {
       "title": "エージェントに追加",
       "local": "トークンを含む設定をコピーします。他人に見せないでください。SSH で接続するマシンの場合は、この Mac の ~/.ssh/config のホストエントリにも SSH 行を追加してください。",
       "tailnet": "トークンを含む設定をコピーします。他人に見せないでください。この Mac と tailnet 内のすべてのマシンで使えます。",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH 行"
     },
     "token": {

@@ -1,4 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 
 use crate::app_handle::APP_IDENTIFIER;
 
@@ -8,10 +10,10 @@ pub enum Instance {
 }
 
 pub fn acquire(args: &[String]) -> Instance {
-    if imp::forward(args).is_ok() {
+    if forward(args).is_ok() {
         return Instance::Forwarded;
     }
-    match imp::listen() {
+    match listen() {
         Ok(listener) => Instance::Primary(Listener(Some(listener))),
         Err(e) => {
             log::warn!("Single-instance listener unavailable: {e}");
@@ -20,7 +22,7 @@ pub fn acquire(args: &[String]) -> Instance {
     }
 }
 
-pub struct Listener(Option<imp::RawListener>);
+pub struct Listener(Option<UnixListener>);
 
 impl Listener {
     pub fn serve(self, on_args: impl Fn(Vec<String>) + Send + 'static) {
@@ -42,34 +44,23 @@ impl Listener {
     }
 }
 
-fn write_args(mut stream: impl Write, args: &[String]) -> std::io::Result<()> {
+fn socket_path() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    dir.join(format!("{APP_IDENTIFIER}.sock"))
+}
+
+fn forward(args: &[String]) -> std::io::Result<()> {
+    let mut stream = UnixStream::connect(socket_path())?;
     for arg in args {
         writeln!(stream, "{}", arg.replace('\n', " "))?;
     }
     stream.flush()
 }
 
-mod imp {
-    use std::os::unix::net::{UnixListener, UnixStream};
-    use std::path::PathBuf;
-
-    pub type RawListener = UnixListener;
-
-    fn socket_path() -> PathBuf {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        dir.join(format!("{}.sock", super::APP_IDENTIFIER))
-    }
-
-    pub fn forward(args: &[String]) -> std::io::Result<()> {
-        let stream = UnixStream::connect(socket_path())?;
-        super::write_args(stream, args)
-    }
-
-    pub fn listen() -> std::io::Result<UnixListener> {
-        let path = socket_path();
-        let _ = std::fs::remove_file(&path);
-        UnixListener::bind(path)
-    }
+fn listen() -> std::io::Result<UnixListener> {
+    let path = socket_path();
+    let _ = std::fs::remove_file(&path);
+    UnixListener::bind(path)
 }

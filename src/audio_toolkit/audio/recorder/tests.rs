@@ -1,6 +1,6 @@
 use super::{
     AudioRecorder, CaptureProcessor, CaptureTransportState, ChunkDisposition, Cmd, VadConfig,
-    VadPolicy, is_microphone_access_denied, is_no_input_device_error, run_consumer,
+    VadPolicy, is_no_input_device_error, run_consumer,
 };
 use crate::audio_toolkit::vad::{VadFrame, VoiceActivityDetector};
 use rtrb::RingBuffer;
@@ -273,13 +273,6 @@ fn repeated_start_stop_cycles_resume_capture_without_leaking_samples() {
 
     cmd_tx.send(Cmd::Shutdown).expect("shutdown");
     worker.join().expect("consumer worker");
-}
-
-#[test]
-fn classifies_microphone_access_errors() {
-    assert!(is_microphone_access_denied("Access is denied"));
-    assert!(is_microphone_access_denied("permission denied"));
-    assert!(!is_microphone_access_denied("device not found"));
 }
 
 #[test]

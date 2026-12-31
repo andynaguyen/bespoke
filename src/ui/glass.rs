@@ -3,18 +3,13 @@
 //! element's bounds instead: the view sits in the window's content view just
 //! below GPUI's own view, so the system draws the glass and its refraction
 //! and GPUI draws the element's content on top. Older macOS gets an
-//! `NSVisualEffectView`, and other platforms a translucent fill.
+//! `NSVisualEffectView`.
 //!
 //! The window must not paint an opaque background over the glass, so windows
 //! that use it open with `WindowBackgroundAppearance::Transparent` or
 //! `Blurred`.
 
-use gpui::{
-    App, Bounds, Hsla, IntoElement, ParentElement, Pixels, SharedString, Styled, Window, canvas,
-    div, fill,
-};
-
-use super::theme::palette;
+use gpui::{Hsla, IntoElement, ParentElement, Pixels, SharedString, Styled, canvas, div};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlassStyle {
@@ -46,32 +41,14 @@ pub fn glass_with(id: impl Into<SharedString>, spec: GlassSpec) -> impl IntoElem
     div().absolute().inset_0().child(
         canvas(
             |_, _, _| {},
-            move |bounds, _, window, cx| paint_glass(&id, bounds, spec, window, cx),
+            move |bounds, _, window, cx| imp::place(&id, bounds, spec, window, cx),
         )
         .size_full(),
     )
 }
 
 pub fn native_available() -> bool {
-    imp::available()
-}
-
-fn paint_glass(
-    id: &SharedString,
-    bounds: Bounds<Pixels>,
-    spec: GlassSpec,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if imp::place(id, bounds, spec, window, cx) {
-        return;
-    }
-    let p = palette(cx);
-    let color = spec.tint.unwrap_or(match spec.style {
-        GlassStyle::Window | GlassStyle::Regular => p.glass,
-        GlassStyle::Clear => p.glass_clear,
-    });
-    window.paint_quad(fill(bounds, color).corner_radii(spec.radius));
+    imp::glass_class().is_some()
 }
 
 mod imp {
@@ -86,9 +63,9 @@ mod imp {
         NSVisualEffectMaterial, NSVisualEffectState, NSWindowOrderingMode,
     };
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     use super::{GlassSpec, GlassStyle};
+    use crate::ui::platform::ns_view;
 
     struct Entry {
         view: Retained<NSView>,
@@ -113,22 +90,8 @@ mod imp {
 
     impl Global for Registry {}
 
-    fn glass_class() -> Option<&'static AnyClass> {
+    pub(super) fn glass_class() -> Option<&'static AnyClass> {
         AnyClass::get(c"NSGlassEffectView")
-    }
-
-    pub fn available() -> bool {
-        glass_class().is_some()
-    }
-
-    fn gpui_view(window: &Window) -> Option<&'static NSView> {
-        let handle = HasWindowHandle::window_handle(window).ok()?;
-        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-            return None;
-        };
-        // SAFETY: GPUI's view lives as long as its window, and entries for a
-        // closed window are dropped on the next sweep.
-        Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
     }
 
     fn ns_color(color: Hsla) -> Retained<NSColor> {
@@ -241,12 +204,12 @@ mod imp {
         spec: GlassSpec,
         window: &mut Window,
         cx: &mut App,
-    ) -> bool {
-        let Some(gpui_view) = gpui_view(window) else {
-            return false;
+    ) {
+        let Some(gpui_view) = ns_view(window) else {
+            return;
         };
         let Some(content) = (unsafe { gpui_view.superview() }) else {
-            return false;
+            return;
         };
         // AppKit's content view counts y up from the bottom.
         let height = content.bounds().size.height;
@@ -316,7 +279,6 @@ mod imp {
             entry.view.setFrame(frame);
             entry.frame = Some((frame, spec));
         }
-        true
     }
 
     #[cfg(debug_assertions)]

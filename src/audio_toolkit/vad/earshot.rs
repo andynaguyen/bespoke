@@ -11,16 +11,12 @@ pub struct EarshotVad {
 }
 
 impl EarshotVad {
-    pub fn new(threshold: f32) -> Result<Self> {
-        if !(0.0..=1.0).contains(&threshold) {
-            anyhow::bail!("threshold must be between 0.0 and 1.0");
-        }
-
-        Ok(Self {
+    pub fn new(threshold: f32) -> Self {
+        Self {
             engine: earshot::Detector::default_boxed(),
             threshold,
             clamped_frame: [0.0; EARSHOT_FRAME_SAMPLES],
-        })
+        }
     }
 }
 
@@ -70,15 +66,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_a_wrong_frame_size_or_threshold() {
-        let mut vad = EarshotVad::new(0.5).unwrap();
+    fn rejects_a_wrong_frame_size() {
+        let mut vad = EarshotVad::new(0.5);
         assert!(vad.push_frame(&[0.0; EARSHOT_FRAME_SAMPLES - 1]).is_err());
-        assert!(EarshotVad::new(1.1).is_err());
     }
 
     #[test]
     fn silence_is_not_voice() {
-        let mut vad = EarshotVad::new(0.5).unwrap();
+        let mut vad = EarshotVad::new(0.5);
         assert!(
             !vad.push_frame(&[0.0; EARSHOT_FRAME_SAMPLES])
                 .unwrap()
@@ -88,7 +83,7 @@ mod tests {
 
     #[test]
     fn clamps_resampler_overshoot_without_changing_output() {
-        let mut vad = EarshotVad::new(0.0).unwrap();
+        let mut vad = EarshotVad::new(0.0);
         let frame = [1.01; EARSHOT_FRAME_SAMPLES];
         match vad.push_frame(&frame).unwrap() {
             VadFrame::Speech(output) => assert_eq!(output, frame),
@@ -98,7 +93,7 @@ mod tests {
 
     #[test]
     fn rejects_non_finite_audio() {
-        let mut vad = EarshotVad::new(0.5).unwrap();
+        let mut vad = EarshotVad::new(0.5);
         let mut frame = [0.0; EARSHOT_FRAME_SAMPLES];
         frame[0] = f32::NAN;
         assert!(vad.push_frame(&frame).is_err());

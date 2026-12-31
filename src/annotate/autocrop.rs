@@ -55,130 +55,56 @@ fn union_opt(a: Option<Rect>, b: Rect) -> Rect {
     a.map_or(b, |a| union(a, b))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Scope {
-    Whole,
-    Keyframe,
-    Grouped,
-}
+const SNAP_THRESHOLD: f32 = 0.8;
+const MAX_WINDOWS: usize = 2;
+const MIN_SHARE: f32 = 0.1;
+const BIG_WINDOW: f32 = 0.6;
+const CONTEXT: f32 = 0.15;
+const MIN_W: f32 = 320.0;
+const MIN_H: f32 = 200.0;
+const MAX_ZOOM: f32 = 4.0;
+const W_STROKE: f32 = 1.0;
+const W_CLICK: f32 = 0.6;
+const W_LASER: f32 = 0.4;
+const W_SCROLL: f32 = 0.3;
+const W_CURSOR: f32 = 0.15;
+const W_CHANGE: f32 = 0.1;
+const PASSIVE_CAP: f32 = 0.5;
+const MIN_DWELL: f32 = 0.15;
+const HIT_SLOP: f32 = 24.0;
+const OUTLIER: f32 = 0.12;
+const MERGE_IOU: f32 = 0.6;
+const FULL_ABOVE: f32 = 0.85;
+const SNAP_OUT: f32 = 120.0;
+const SNAP_OUT_FRAC: f32 = 0.6;
+const SNAP_IN: f32 = 60.0;
+const TRIM: f32 = 24.0;
+const CAUSE_REACH: f32 = 40.0;
+const CONTENT_REACH: f32 = 360.0;
+const CONTENT_EXTRA: f32 = 160.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Fallback {
-    Previous,
-    Frontmost,
-    Screen,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Settings {
-    pub scope: Scope,
-    pub reach_ms: u64,
-    pub snap: bool,
-    pub snap_threshold: f32,
-    pub max_windows: usize,
-    pub min_share: f32,
-    pub big_window: f32,
-    pub context: f32,
-    #[serde(alias = "keepInk")]
-    pub keep_input: bool,
-    pub chrome: bool,
-    pub ignore_overlays: bool,
-    pub padding: f32,
-    pub min_w: f32,
-    pub min_h: f32,
-    pub max_zoom: f32,
-    pub aspect: String,
-    pub w_stroke: f32,
-    pub w_click: f32,
-    pub w_laser: f32,
-    pub w_scroll: f32,
-    pub w_cursor: f32,
-    pub w_change: f32,
-    pub passive_cap: f32,
-    pub min_dwell: f32,
-    pub hit_slop: f32,
-    pub outlier: f32,
-    pub merge_iou: f32,
-    pub zoom_step: f32,
-    pub fallback: Fallback,
-    pub full_above: f32,
-    pub snap_out: f32,
-    pub snap_out_frac: f32,
-    pub snap_in: f32,
-    pub trim: f32,
-    pub cause_reach: f32,
-    pub content_reach: f32,
-    pub content_extra: f32,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            scope: Scope::Grouped,
-            reach_ms: 0,
-            snap: true,
-            snap_threshold: 0.8,
-            max_windows: 2,
-            min_share: 0.1,
-            big_window: 0.6,
-            context: 0.15,
-            keep_input: true,
-            chrome: true,
-            ignore_overlays: true,
-            padding: 0.0,
-            min_w: 320.0,
-            min_h: 200.0,
-            max_zoom: 4.0,
-            aspect: "free".into(),
-            w_stroke: 1.0,
-            w_click: 0.6,
-            w_laser: 0.4,
-            w_scroll: 0.3,
-            w_cursor: 0.15,
-            w_change: 0.1,
-            passive_cap: 0.5,
-            min_dwell: 0.15,
-            hit_slop: 24.0,
-            outlier: 0.12,
-            merge_iou: 0.6,
-            zoom_step: 6.0,
-            fallback: Fallback::Previous,
-            full_above: 0.85,
-            snap_out: 120.0,
-            snap_out_frac: 0.6,
-            snap_in: 60.0,
-            trim: 24.0,
-            cause_reach: 40.0,
-            content_reach: 360.0,
-            content_extra: 160.0,
-        }
+pub fn enabled() -> bool {
+    let config = crate::annotate::handoff::default_config_path()
+        .map(|path| crate::annotate::handoff::load_config_from(&path))
+        .unwrap_or_default();
+    if config
+        .autocrop
+        .as_ref()
+        .is_some_and(|value| value.is_object())
+    {
+        crate::annotate::handoff::log_config_once(
+            "config.json: \"autocrop\" takes only true or false now, so its overrides do nothing"
+                .to_string(),
+        );
     }
+    enabled_in(config.autocrop.as_ref())
 }
 
-impl Settings {
-    pub fn from_config(value: Option<&serde_json::Value>) -> Option<Self> {
-        match value {
-            None | Some(serde_json::Value::Bool(true)) | Some(serde_json::Value::Null) => {
-                Some(Self::default())
-            }
-            Some(serde_json::Value::Bool(false)) => None,
-            Some(other) => Some(serde_json::from_value(other.clone()).unwrap_or_default()),
-        }
-    }
-
-    pub fn configured() -> Option<Self> {
-        let config = crate::annotate::handoff::default_config_path()
-            .map(|path| crate::annotate::handoff::load_config_from(&path))
-            .unwrap_or_default();
-        Self::from_config(config.autocrop.as_ref())
-    }
+fn enabled_in(config: Option<&serde_json::Value>) -> bool {
+    config != Some(&serde_json::Value::Bool(false))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Stroke,
     Click,
@@ -195,7 +121,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub kind: Kind,
     pub t0: u64,
@@ -205,8 +131,7 @@ pub struct Item {
     pub keyframe: Option<usize>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Win {
     pub id: u32,
     pub app: String,
@@ -231,15 +156,13 @@ impl Win {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default)]
 pub struct Input {
     pub screen: [f32; 2],
     pub duration: u64,
     pub keyframes: Vec<u64>,
     pub items: Vec<Item>,
     pub snapshots: Vec<(u64, Vec<Win>)>,
-    #[serde(skip)]
     pub content: Vec<Option<Content>>,
 }
 
@@ -348,15 +271,7 @@ impl Input {
                     y0,
                     x1,
                     y1,
-                    path,
-                    ..
-                } => {
-                    let mid = (t + t1) / 2;
-                    let mut pts = vec![(*x0, *y0, *t)];
-                    pts.extend(path.iter().map(|p| (p[0], p[1], mid)));
-                    pts.push((*x1, *y1, *t1));
-                    (Kind::Drag, *t, *t1, subsample(&pts, 16))
-                }
+                } => (Kind::Drag, *t, *t1, vec![(*x0, *y0, *t), (*x1, *y1, *t1)]),
                 InteractionEvent::Scroll { t, x, y, .. } => {
                     (Kind::Scroll, *t, *t, vec![(*x, *y, *t)])
                 }
@@ -469,7 +384,7 @@ impl Input {
         }
     }
 
-    fn windows_at(&self, t: u64, s: &Settings) -> Vec<&Win> {
+    fn windows_at(&self, t: u64) -> Vec<&Win> {
         let Some(first) = self.snapshots.first() else {
             return Vec::new();
         };
@@ -481,9 +396,7 @@ impl Input {
             .unwrap_or(first);
         snap.1
             .iter()
-            .filter(|w| {
-                !(s.ignore_overlays && !w.regular && w.layer == 0 && area(clip01(w.rect)) > 0.85)
-            })
+            .filter(|w| w.regular || w.layer != 0 || area(clip01(w.rect)) <= 0.85)
             .collect()
     }
 }
@@ -499,48 +412,24 @@ pub enum CropKind {
     Full,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Share {
-    pub id: u32,
-    pub app: String,
-    pub share: f32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Crop {
     pub rect: Rect,
     pub kind: CropKind,
     pub reason: String,
     pub apps: Vec<String>,
-    pub core: Option<Rect>,
     pub need: Option<Rect>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub within: Option<Rect>,
-    pub slice: [u64; 2],
-    pub shares: Vec<Share>,
-    pub snapped: Vec<u32>,
-    pub outliers: Vec<[f32; 2]>,
-    pub used: Vec<usize>,
-    #[serde(skip_serializing_if = "is_zero")]
-    pub merged: usize,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub grown: bool,
 }
 
-fn is_zero(v: &usize) -> bool {
-    *v == 0
-}
-
-fn weight(item: &Item, s: &Settings) -> f32 {
+fn weight(item: &Item) -> f32 {
     match item.kind {
-        Kind::Stroke => s.w_stroke,
-        Kind::Click | Kind::Drag => s.w_click,
-        Kind::Laser => s.w_laser,
-        Kind::Scroll => s.w_scroll,
-        Kind::Cursor => s.w_cursor * item.dwell,
-        Kind::Change => s.w_change * (item.dwell * 3.0).clamp(0.2, 1.0),
+        Kind::Stroke => W_STROKE,
+        Kind::Click | Kind::Drag => W_CLICK,
+        Kind::Laser => W_LASER,
+        Kind::Scroll => W_SCROLL,
+        Kind::Cursor => W_CURSOR * item.dwell,
+        Kind::Change => W_CHANGE * (item.dwell * 3.0).clamp(0.2, 1.0),
     }
 }
 
@@ -552,7 +441,6 @@ struct Pt {
     w: f32,
     dwell: f32,
     kind: Kind,
-    item: usize,
     outlier: bool,
 }
 
@@ -578,17 +466,13 @@ fn wmedian(pts: &[&Pt], key: impl Fn(&Pt) -> f32) -> f32 {
 
 struct Ctx<'a> {
     input: &'a Input,
-    s: &'a Settings,
     sw: f32,
     sh: f32,
 }
 
 impl Ctx<'_> {
-    fn slice(&self, k: Option<usize>) -> [u64; 2] {
+    fn slice(&self, k: usize) -> [u64; 2] {
         let kfs = &self.input.keyframes;
-        let Some(k) = k else {
-            return [0, self.input.duration];
-        };
         let t = kfs[k];
         let a = if k == 0 { 0 } else { (kfs[k - 1] + t) / 2 };
         let b = if k + 1 == kfs.len() {
@@ -596,7 +480,7 @@ impl Ctx<'_> {
         } else {
             (t + kfs[k + 1]) / 2
         };
-        [a.saturating_sub(self.s.reach_ms), b + self.s.reach_ms]
+        [a, b]
     }
 
     fn pad(&self, r: Rect, pt: f32) -> Rect {
@@ -605,56 +489,22 @@ impl Ctx<'_> {
     }
 
     fn margin(&self, core: Rect, within: Rect) -> Rect {
-        let pt = self.s.context
+        let pt = CONTEXT
             * (((within[2] - within[0]) * self.sw) * ((within[3] - within[1]) * self.sh)).sqrt();
         self.pad(core, pt)
     }
 
-    fn aspect(&self, w: f32, h: f32) -> Option<f32> {
-        match self.s.aspect.as_str() {
-            "free" | "" => None,
-            "screen" => Some(self.sw / self.sh),
-            "auto" => {
-                let cur = w / h;
-                [
-                    16.0 / 9.0,
-                    1.6,
-                    1.5,
-                    4.0 / 3.0,
-                    1.0,
-                    0.75,
-                    2.0 / 3.0,
-                    9.0 / 16.0,
-                ]
-                .into_iter()
-                .min_by(|a, b| (a / cur).ln().abs().total_cmp(&(b / cur).ln().abs()))
-            }
-            ratio => {
-                let (a, b) = ratio.split_once(':')?;
-                Some(a.trim().parse::<f32>().ok()? / b.trim().parse::<f32>().ok()?)
-            }
-        }
-    }
-
     fn shape_in(&self, r: Rect, within: Rect) -> Rect {
-        let s = self.s;
         let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
         let mut w = (r[2] - r[0]).max(1e-4) * self.sw;
         let mut h = (r[3] - r[1]).max(1e-4) * self.sh;
-        w = w.max(s.min_w.min(self.sw));
-        h = h.max(s.min_h.min(self.sh));
-        let need = 1.0 / s.max_zoom.max(1.0);
+        w = w.max(MIN_W.min(self.sw));
+        h = h.max(MIN_H.min(self.sh));
+        let need = 1.0 / MAX_ZOOM;
         let cover = (w / self.sw).max(h / self.sh);
         if cover < need {
             w *= need / cover;
             h *= need / cover;
-        }
-        if let Some(ratio) = self.aspect(w, h) {
-            if w / h < ratio {
-                w = h * ratio;
-            } else {
-                h = w / ratio;
-            }
         }
         let (w, h) = ((w / self.sw).min(1.0), (h / self.sh).min(1.0));
         let keep = |c: f32, half: f32, lo: f32, hi: f32| {
@@ -670,17 +520,9 @@ impl Ctx<'_> {
         [cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0]
     }
 
-    fn shape(&self, r: Rect) -> Rect {
-        self.shape_in(r, FULL)
-    }
-
     fn finish_in(&self, r: Rect, within: Rect) -> Rect {
-        let r = self.shape_in(self.pad(r, self.s.padding), within);
-        if area(r) >= self.s.full_above {
-            FULL
-        } else {
-            r
-        }
+        let r = self.shape_in(r, within);
+        if area(r) >= FULL_ABOVE { FULL } else { r }
     }
 
     fn finish(&self, r: Rect) -> Rect {
@@ -688,9 +530,6 @@ impl Ctx<'_> {
     }
 
     fn reach_content(&self, r: Rect, content: &Content, keep: Rect) -> Option<Rect> {
-        if self.s.content_reach <= 0.0 {
-            return None;
-        }
         let (cols, rows) = (content.cols as f32, content.rows as f32);
         let c0 = (r[0] * cols).floor().max(0.0) as usize;
         let c1 = (r[2] * cols).ceil() as usize;
@@ -708,8 +547,8 @@ impl Ctx<'_> {
         if (best.1 - best.0) * 2 < r1.saturating_sub(r0) {
             return None;
         }
-        let reach = (self.s.content_reach / Content::CELL_PT) as usize;
-        let extra = self.s.content_extra / Content::CELL_PT;
+        let reach = (CONTENT_REACH / Content::CELL_PT) as usize;
+        let extra = CONTENT_EXTRA / Content::CELL_PT;
         let (k0, k1) = ((keep[1] * rows) as usize, (keep[3] * rows).ceil() as usize);
         if best.1 <= k0 + 1 {
             let found = (r0.saturating_sub(reach)..r0)
@@ -729,16 +568,8 @@ impl Ctx<'_> {
     fn finish_lines(&self, r: Rect, content: &Content, within: Rect) -> Rect {
         let cell = Content::CELL_PT;
         let (cols, rows) = (content.cols as i64, content.rows as i64);
-        let reach = (self
-            .s
-            .snap_out
-            .max(self.s.snap_out_frac * (r[2] - r[0]) * self.sw)
-            / cell)
-            .round() as i64;
+        let reach = (SNAP_OUT.max(SNAP_OUT_FRAC * (r[2] - r[0]) * self.sw) / cell).round() as i64;
         let gap = (12.0 / cell).round() as i64;
-        if reach <= 0 {
-            return r;
-        }
         let busy = |c: i64, row: i64| {
             (0..cols).contains(&c)
                 && content.count(c as usize, row as usize, c as usize + 1, row as usize + 1) > 0
@@ -794,16 +625,12 @@ impl Ctx<'_> {
     fn snap(&self, r: Rect, content: &Content, keep: Rect) -> Rect {
         let (cols, rows) = (content.cols as f32, content.rows as f32);
         let cell = Content::CELL_PT;
-        let reach =
-            |size: f32| (self.s.snap_out.max(self.s.snap_out_frac * size) / cell).round() as i64;
+        let reach = |size: f32| (SNAP_OUT.max(SNAP_OUT_FRAC * size) / cell).round() as i64;
         let (out_x, out_y) = (
             reach((r[2] - r[0]) * self.sw),
             reach((r[3] - r[1]) * self.sh),
         );
-        let inn = (self.s.snap_in / cell).round() as i64;
-        if out_x <= 0 && inn <= 0 {
-            return r;
-        }
+        let inn = (SNAP_IN / cell).round() as i64;
         let snap_edge = |pos: i64,
                          limit: i64,
                          n: i64,
@@ -858,42 +685,39 @@ impl Ctx<'_> {
         let n = content.rows as i64;
         r0 = snap_edge(r0, k[1], n, 1, -1, out_y, &row_empty);
         r1 = snap_edge(r1, k[3], n, 1, 1, out_y, &row_empty);
-        let margin = (self.s.trim / cell).round() as i64;
-        if self.s.trim > 0.0 {
-            let min_c =
-                (self.s.min_w.max(self.sw / self.s.max_zoom.max(1.0)) / cell).round() as i64;
-            let min_r = (self.s.min_h / cell).round() as i64;
-            let (rr0, rr1) = (r0.max(0) as usize, r1.max(0) as usize);
-            let few = |span: i64| ((span / 30).max(0)) as u32;
-            let col_empty = |c: i64| {
-                content.count(c.max(0) as usize, rr0, c.max(0) as usize + 1, rr1) <= few(r1 - r0)
-            };
-            let blank = |from: i64, step: i64, limit: i64, empty: &dyn Fn(i64) -> bool| {
-                let mut n = 0;
-                while (from + step * n - limit) * step < 0 && empty(from + step * n) {
-                    n += 1;
-                }
-                n
-            };
-            let left = blank(c0, 1, k[0], &col_empty);
-            let right = blank(c1 - 1, -1, k[2] - 1, &col_empty);
-            let spare = (c1 - c0 - min_c).max(0);
-            let cut_l = (left - margin).clamp(0, spare);
-            let cut_r = (right - margin).clamp(0, spare - cut_l);
-            c0 += cut_l;
-            c1 -= cut_r;
-            let (cc0, cc1) = (c0.max(0) as usize, c1.max(0) as usize);
-            let row_empty = |r: i64| {
-                content.count(cc0, r.max(0) as usize, cc1, r.max(0) as usize + 1) <= few(c1 - c0)
-            };
-            let top = blank(r0, 1, k[1], &row_empty);
-            let bottom = blank(r1 - 1, -1, k[3] - 1, &row_empty);
-            let spare = (r1 - r0 - min_r).max(0);
-            let cut_t = (top - margin).clamp(0, spare);
-            let cut_b = (bottom - margin).clamp(0, spare - cut_t);
-            r0 += cut_t;
-            r1 -= cut_b;
-        }
+        let margin = (TRIM / cell).round() as i64;
+        let min_c = (MIN_W.max(self.sw / MAX_ZOOM) / cell).round() as i64;
+        let min_r = (MIN_H / cell).round() as i64;
+        let (rr0, rr1) = (r0.max(0) as usize, r1.max(0) as usize);
+        let few = |span: i64| ((span / 30).max(0)) as u32;
+        let col_empty = |c: i64| {
+            content.count(c.max(0) as usize, rr0, c.max(0) as usize + 1, rr1) <= few(r1 - r0)
+        };
+        let blank = |from: i64, step: i64, limit: i64, empty: &dyn Fn(i64) -> bool| {
+            let mut n = 0;
+            while (from + step * n - limit) * step < 0 && empty(from + step * n) {
+                n += 1;
+            }
+            n
+        };
+        let left = blank(c0, 1, k[0], &col_empty);
+        let right = blank(c1 - 1, -1, k[2] - 1, &col_empty);
+        let spare = (c1 - c0 - min_c).max(0);
+        let cut_l = (left - margin).clamp(0, spare);
+        let cut_r = (right - margin).clamp(0, spare - cut_l);
+        c0 += cut_l;
+        c1 -= cut_r;
+        let (cc0, cc1) = (c0.max(0) as usize, c1.max(0) as usize);
+        let row_empty = |r: i64| {
+            content.count(cc0, r.max(0) as usize, cc1, r.max(0) as usize + 1) <= few(c1 - c0)
+        };
+        let top = blank(r0, 1, k[1], &row_empty);
+        let bottom = blank(r1 - 1, -1, k[3] - 1, &row_empty);
+        let spare = (r1 - r0 - min_r).max(0);
+        let cut_t = (top - margin).clamp(0, spare);
+        let cut_b = (bottom - margin).clamp(0, spare - cut_t);
+        r0 += cut_t;
+        r1 -= cut_b;
         clip01([
             c0 as f32 / cols,
             r0 as f32 / rows,
@@ -903,7 +727,7 @@ impl Ctx<'_> {
     }
 
     fn frontmost(&self, t: u64) -> Option<&Win> {
-        let wins = self.input.windows_at(t, self.s);
+        let wins = self.input.windows_at(t);
         let normal: Vec<&Win> = wins.into_iter().filter(|w| !w.chrome()).collect();
         normal
             .iter()
@@ -912,21 +736,19 @@ impl Ctx<'_> {
             .copied()
     }
 
-    fn crop(&self, k: Option<usize>) -> Option<Crop> {
-        let s = self.s;
+    fn crop(&self, k: usize) -> Option<Crop> {
         let slice = self.slice(k);
-        let t_kf = k.map_or(self.input.duration / 2, |k| self.input.keyframes[k]);
+        let t_kf = self.input.keyframes[k];
         let mut pts: Vec<Pt> = Vec::new();
-        for (i, item) in self.input.items.iter().enumerate() {
+        for item in &self.input.items {
             let in_slice = item.t1 >= slice[0] && item.t0 <= slice[1];
             match (item.kind, item.keyframe) {
-                (Kind::Stroke, Some(_)) if k.is_some() && item.keyframe != k => continue,
+                (Kind::Stroke | Kind::Change, Some(pinned)) if pinned != k => continue,
                 (Kind::Stroke, Some(_)) => {}
-                (Kind::Change, Some(_)) if k.is_some() && item.keyframe != k => continue,
                 _ if !in_slice => continue,
                 _ => {}
             }
-            let w = weight(item, s);
+            let w = weight(item);
             if w <= 0.0 || item.pts.is_empty() {
                 continue;
             }
@@ -938,7 +760,6 @@ impl Ctx<'_> {
                 w: each,
                 dwell: item.dwell,
                 kind: item.kind,
-                item: i,
                 outlier: false,
             }));
         }
@@ -966,13 +787,8 @@ impl Ctx<'_> {
                     .map(|a| dist(p, a.x, a.y))
                     .fold(f32::MAX, f32::min)
             };
-            p.outlier = d > s.outlier;
+            p.outlier = d > OUTLIER;
         }
-        let outliers = pts
-            .iter()
-            .filter(|p| p.outlier)
-            .map(|p| [p.x, p.y])
-            .collect();
         let deliberate: f32 = pts
             .iter()
             .filter(|p| p.kind.deliberate())
@@ -983,22 +799,22 @@ impl Ctx<'_> {
             .filter(|p| !p.kind.deliberate() && !p.outlier)
             .map(|p| p.w)
             .sum();
-        if deliberate > 0.0 && passive > s.passive_cap * deliberate {
-            let f = s.passive_cap * deliberate / passive;
+        if deliberate > 0.0 && passive > PASSIVE_CAP * deliberate {
+            let f = PASSIVE_CAP * deliberate / passive;
             for p in pts.iter_mut().filter(|p| !p.kind.deliberate()) {
                 p.w *= f;
             }
         }
-        let (slop_x, slop_y) = (s.hit_slop / self.sw, s.hit_slop / self.sh);
+        let (slop_x, slop_y) = (HIT_SLOP / self.sw, HIT_SLOP / self.sh);
 
-        let at_kf = self.input.windows_at(t_kf, s);
+        let at_kf = self.input.windows_at(t_kf);
         let mut shares: HashMap<u32, (f32, Win)> = HashMap::new();
         let mut chrome_hits: HashMap<u32, (Win, Vec<(f32, f32)>)> = HashMap::new();
         let mut kept: Vec<Pt> = Vec::new();
         let mut panels: Option<Rect> = None;
         let mut total = 0.0;
         for p in pts.iter().filter(|p| !p.outlier) {
-            let wins = self.input.windows_at(p.t, s);
+            let wins = self.input.windows_at(p.t);
             let inside = |w: &&&Win, mx: f32, my: f32| {
                 p.x >= w.rect[0] - mx
                     && p.x <= w.rect[2] + mx
@@ -1011,7 +827,7 @@ impl Ctx<'_> {
             });
             match hit {
                 Some(w) if w.chrome() => {
-                    if s.chrome && p.kind.deliberate() {
+                    if p.kind.deliberate() {
                         chrome_hits
                             .entry(w.id)
                             .or_insert_with(|| ((*w).clone(), Vec::new()))
@@ -1041,7 +857,7 @@ impl Ctx<'_> {
                         .flatten();
                     let w = match owner {
                         Some(owner) => {
-                            if p.kind.deliberate() || p.dwell >= s.min_dwell {
+                            if p.kind.deliberate() || p.dwell >= MIN_DWELL {
                                 panels = Some(union_opt(panels, clip01(hit.rect)));
                             }
                             owner
@@ -1065,27 +881,6 @@ impl Ctx<'_> {
         }
         let mut ranked: Vec<(f32, Win)> = shares.into_values().collect();
         ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.id.cmp(&b.1.id)));
-        let share_list = ranked
-            .iter()
-            .map(|(w, win)| Share {
-                id: win.id,
-                app: win.app.clone(),
-                share: w / total,
-            })
-            .collect();
-        let used = {
-            let mut v: Vec<usize> = kept.iter().map(|p| p.item).collect();
-            v.extend(
-                pts.iter()
-                    .filter(|p| {
-                        !p.outlier && chrome_hits.values().any(|(_, c)| c.contains(&(p.x, p.y)))
-                    })
-                    .map(|p| p.item),
-            );
-            v.sort_unstable();
-            v.dedup();
-            v
-        };
         let ink = bbox(
             kept.iter()
                 .filter(|p| p.kind.deliberate())
@@ -1093,9 +888,7 @@ impl Ctx<'_> {
         );
         let rested = bbox(
             kept.iter()
-                .filter(|p| {
-                    p.kind.deliberate() || (p.kind == Kind::Cursor && p.dwell >= s.min_dwell)
-                })
+                .filter(|p| p.kind.deliberate() || (p.kind == Kind::Cursor && p.dwell >= MIN_DWELL))
                 .map(|p| (p.x, p.y)),
         );
         let pokes: Vec<(f32, f32)> = pts
@@ -1103,19 +896,18 @@ impl Ctx<'_> {
             .filter(|p| matches!(p.kind, Kind::Click | Kind::Drag | Kind::Scroll))
             .map(|p| (p.x, p.y))
             .collect();
-        let (rx, ry) = (s.cause_reach / self.sw, s.cause_reach / self.sh);
+        let (rx, ry) = (CAUSE_REACH / self.sw, CAUSE_REACH / self.sh);
         let caused = self
             .input
             .items
             .iter()
-            .filter(|it| it.kind == Kind::Change && (k.is_none() || it.keyframe == k))
+            .filter(|it| it.kind == Kind::Change && it.keyframe == Some(k))
             .filter(|it| it.t0 >= slice[0] && it.t0 <= slice[1])
             .filter_map(|it| bbox(it.pts.iter().map(|&(x, y, _)| (x, y))))
             .filter(|b| {
-                s.cause_reach > 0.0
-                    && pokes.iter().any(|&(x, y)| {
-                        x >= b[0] - rx && x <= b[2] + rx && y >= b[1] - ry && y <= b[3] + ry
-                    })
+                pokes.iter().any(|&(x, y)| {
+                    x >= b[0] - rx && x <= b[2] + rx && y >= b[1] - ry && y <= b[3] + ry
+                })
             })
             .fold(None, |r: Option<Rect>, b| Some(union_opt(r, b)));
         let rested = match (rested, caused) {
@@ -1126,16 +918,14 @@ impl Ctx<'_> {
 
         let mut snapped: Vec<&Win> = Vec::new();
         let mut cum = 0.0;
-        if s.snap {
-            for (n, (w, _)) in ranked.iter().enumerate().take(s.max_windows.max(1)) {
-                if n > 0 && w / total < s.min_share {
-                    break;
-                }
-                cum += w / total;
-                if cum >= s.snap_threshold {
-                    snapped = ranked[..=n].iter().map(|(_, win)| win).collect();
-                    break;
-                }
+        for (n, (w, _)) in ranked.iter().enumerate().take(MAX_WINDOWS) {
+            if n > 0 && w / total < MIN_SHARE {
+                break;
+            }
+            cum += w / total;
+            if cum >= SNAP_THRESHOLD {
+                snapped = ranked[..=n].iter().map(|(_, win)| win).collect();
+                break;
             }
         }
         let apps = |wins: &[&Win]| {
@@ -1149,12 +939,12 @@ impl Ctx<'_> {
         };
         let pct = (cum * 100.0).round();
         let mut within = FULL;
-        let (mut rect, mut kind, mut reason, crop_apps) = if !snapped.is_empty() {
+        let (mut rect, kind, mut reason, crop_apps) = if !snapped.is_empty() {
             let u = snapped
                 .iter()
                 .fold(None, |r, w| Some(union_opt(r, clip01(w.rect))))
                 .unwrap();
-            if area(u) <= s.big_window {
+            if area(u) <= BIG_WINDOW {
                 let kind = if snapped.len() == 1 {
                     CropKind::Window
                 } else {
@@ -1188,8 +978,7 @@ impl Ctx<'_> {
                 apps(&names),
             )
         };
-        if s.keep_input
-            && let Some(ink) = ink
+        if let Some(ink) = ink
             && !contains(rect, ink)
         {
             rect = union(rect, ink);
@@ -1213,46 +1002,25 @@ impl Ctx<'_> {
             rect = union(rect, cr);
             reason.push_str(&format!(" + {}", win.label().to_lowercase()));
         }
-        let core = rect;
         rect = self.finish_in(rect, within);
-        if rect == FULL {
-            kind = CropKind::Full;
-        }
         Some(Crop {
             rect,
             kind,
             reason,
             apps: crop_apps,
-            core: Some(core),
             need: activity,
             within: (kind == CropKind::Focus).then_some(within),
-            slice,
-            shares: share_list,
-            snapped: snapped.iter().map(|w| w.id).collect(),
-            outliers,
-            used,
-            merged: 0,
-            grown: false,
         })
     }
 
-    fn fallback(&self, t: u64, slice: [u64; 2], previous: Option<&Crop>) -> Crop {
-        let s = self.s;
+    fn fallback(&self, t: u64, previous: Option<&Crop>) -> Crop {
         let empty = |rect, kind, reason: String, apps| Crop {
             rect,
             kind,
             reason,
             apps,
-            core: None,
             need: None,
             within: None,
-            slice,
-            shares: Vec::new(),
-            snapped: Vec::new(),
-            outliers: Vec::new(),
-            used: Vec::new(),
-            merged: 0,
-            grown: false,
         };
         let prev = previous.map(|p| {
             empty(
@@ -1264,15 +1032,13 @@ impl Ctx<'_> {
         });
         let front = self.frontmost(t).and_then(|w| {
             let r = self.finish(clip01(w.rect));
-            (r != FULL && area(clip01(w.rect)) <= s.big_window).then(|| {
-                let mut c = empty(
+            (r != FULL && area(clip01(w.rect)) <= BIG_WINDOW).then(|| {
+                empty(
                     r,
                     CropKind::Fallback,
                     format!("talk only: the frontmost window ({})", w.app),
                     vec![w.app.clone()],
-                );
-                c.snapped = vec![w.id];
-                c
+                )
             })
         });
         let screen = || {
@@ -1283,32 +1049,18 @@ impl Ctx<'_> {
                 Vec::new(),
             )
         };
-        match s.fallback {
-            Fallback::Previous => prev.or(front).unwrap_or_else(screen),
-            Fallback::Frontmost => front.or(prev).unwrap_or_else(screen),
-            Fallback::Screen => screen(),
-        }
+        prev.or(front).unwrap_or_else(screen)
     }
 }
 
-pub fn compute(input: &Input, settings: &Settings) -> Vec<Crop> {
+pub fn compute(input: &Input) -> Vec<Crop> {
     let n = input.keyframes.len();
-    if n == 0 {
-        return Vec::new();
-    }
     let ctx = Ctx {
         input,
-        s: settings,
         sw: input.screen[0].max(1.0),
         sh: input.screen[1].max(1.0),
     };
-    if settings.scope == Scope::Whole {
-        let crop = ctx
-            .crop(None)
-            .unwrap_or_else(|| ctx.fallback(input.duration / 2, [0, input.duration], None));
-        return vec![crop; n];
-    }
-    let raw: Vec<Option<Crop>> = (0..n).map(|k| ctx.crop(Some(k))).collect();
+    let raw: Vec<Option<Crop>> = (0..n).map(|k| ctx.crop(k)).collect();
     let mut out: Vec<Crop> = Vec::with_capacity(n);
     for (k, crop) in raw.iter().enumerate() {
         let crop = match crop {
@@ -1318,58 +1070,27 @@ pub fn compute(input: &Input, settings: &Settings) -> Vec<Crop> {
                     .rev()
                     .find_map(|j| raw[j].as_ref())
                     .or_else(|| raw[k + 1..].iter().flatten().next());
-                ctx.fallback(input.keyframes[k], ctx.slice(Some(k)), previous)
+                ctx.fallback(input.keyframes[k], previous)
             }
         };
         out.push(crop);
     }
-    if settings.scope == Scope::Grouped {
-        let mut start = 0;
-        for k in 1..=n {
-            let u = out[start..k]
-                .iter()
-                .fold(None, |r, c| Some(union_opt(r, c.rect)))
-                .unwrap();
-            if k < n && iou(u, out[k].rect) >= settings.merge_iou {
-                continue;
-            }
-            if k - start > 1 {
-                let merged = ctx.shape(u);
-                let merged = if area(merged) >= settings.full_above {
-                    FULL
-                } else {
-                    merged
-                };
-                for c in &mut out[start..k] {
-                    c.rect = merged;
-                    c.merged = k - start;
-                }
-            }
-            start = k;
+    let mut start = 0;
+    for k in 1..=n {
+        let u = out[start..k]
+            .iter()
+            .fold(None, |r, c| Some(union_opt(r, c.rect)))
+            .unwrap();
+        if k < n && iou(u, out[k].rect) >= MERGE_IOU {
+            continue;
         }
-        if settings.zoom_step < 6.0 {
-            for _ in 0..2 {
-                for k in 1..n {
-                    let (a, b) = (area(out[k - 1].rect), area(out[k].rect));
-                    let small = if a < b { k - 1 } else { k };
-                    let ratio = a.max(b) / a.min(b).max(1e-6);
-                    if ratio <= settings.zoom_step + 1e-4 {
-                        continue;
-                    }
-                    let f = (ratio / settings.zoom_step).sqrt();
-                    let r = out[small].rect;
-                    let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
-                    let (hw, hh) = ((r[2] - r[0]) * f / 2.0, (r[3] - r[1]) * f / 2.0);
-                    let grown = ctx.shape([cx - hw, cy - hh, cx + hw, cy + hh]);
-                    out[small].rect = if area(grown) >= settings.full_above {
-                        FULL
-                    } else {
-                        grown
-                    };
-                    out[small].grown = true;
-                }
+        if k - start > 1 {
+            let merged = ctx.finish(u);
+            for c in &mut out[start..k] {
+                c.rect = merged;
             }
         }
+        start = k;
     }
     for (k, c) in out.iter_mut().enumerate() {
         let loose = matches!(c.kind, CropKind::Focus | CropKind::Activity);
@@ -1387,7 +1108,7 @@ pub fn compute(input: &Input, settings: &Settings) -> Vec<Crop> {
                 snapped = ctx.snap(grown, content, keep);
             }
             let snapped = ctx.finish_lines(snapped, content, c.within.unwrap_or(FULL));
-            c.rect = if area(snapped) >= settings.full_above {
+            c.rect = if area(snapped) >= FULL_ABOVE {
                 FULL
             } else {
                 snapped
@@ -1400,11 +1121,8 @@ pub fn compute(input: &Input, settings: &Settings) -> Vec<Crop> {
     out
 }
 
-pub fn label(crops: &[Crop]) -> Option<String> {
+pub fn label(crops: &[Crop]) -> String {
     let cropped: Vec<&Crop> = crops.iter().filter(|c| c.kind != CropKind::Full).collect();
-    if cropped.is_empty() {
-        return None;
-    }
     let mut apps: Vec<&str> = Vec::new();
     for c in &cropped {
         for a in &c.apps {
@@ -1416,11 +1134,11 @@ pub fn label(crops: &[Crop]) -> Option<String> {
     let focus = cropped
         .iter()
         .all(|c| matches!(c.kind, CropKind::Focus | CropKind::Activity));
-    Some(match (apps.is_empty(), focus) {
+    match (apps.is_empty(), focus) {
         (true, _) => "the activity".to_owned(),
         (false, true) => format!("the activity in {}", apps.join(" + ")),
         (false, false) => apps.join(" + "),
-    })
+    }
 }
 
 pub fn pixel_rect(r: Rect, width: u32, height: u32) -> [u32; 4] {
@@ -1434,7 +1152,10 @@ pub fn pixel_rect(r: Rect, width: u32, height: u32) -> [u32; 4] {
 }
 
 pub fn crop_frame(frame: &RgbaFrame, r: Rect) -> RgbaFrame {
-    let [x, y, w, h] = pixel_rect(r, frame.width, frame.height);
+    cut(frame, pixel_rect(r, frame.width, frame.height))
+}
+
+pub fn cut(frame: &RgbaFrame, [x, y, w, h]: [u32; 4]) -> RgbaFrame {
     let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
     for row in y..y + h {
         let start = (row as usize * frame.width as usize + x as usize) * 4;
@@ -1495,21 +1216,11 @@ pub fn crop_view(
                     *x = fx(*x);
                     *y = fy(*y);
                 }
-                InteractionEvent::Drag {
-                    x0,
-                    y0,
-                    x1,
-                    y1,
-                    path,
-                    ..
-                } => {
+                InteractionEvent::Drag { x0, y0, x1, y1, .. } => {
                     *x0 = fx(*x0);
                     *y0 = fy(*y0);
                     *x1 = fx(*x1);
                     *y1 = fy(*y1);
-                    for p in path.iter_mut() {
-                        *p = [fx(p[0]), fy(p[1])];
-                    }
                 }
                 _ => {}
             }
@@ -1606,7 +1317,7 @@ pub fn change_regions(prev: &RgbaFrame, cur: &RgbaFrame) -> Vec<Rect> {
 pub fn annotate_and_crop(
     selected: Vec<(Keyframe, RgbaFrame)>,
     baseline: Option<&RgbaFrame>,
-    settings: Option<&Settings>,
+    crop: bool,
     target: &crate::annotate::model::TargetInfo,
     duration_ms: u64,
     strokes: &[Stroke],
@@ -1622,49 +1333,47 @@ pub fn annotate_and_crop(
     )>,
 ) {
     use crate::annotate::render::annotate_keyframe_marks_in_place;
-    let plan = settings
-        .filter(|_| {
-            target.mode == crate::annotate::model::CaptureMode::Display && !selected.is_empty()
-        })
-        .and_then(|settings| {
-            let changes: Vec<Vec<Rect>> = (0..selected.len())
-                .map(|i| match (i, baseline) {
-                    (0, Some(first)) if selected[0].0.t > first.t_ms => {
-                        change_regions(first, &selected[0].1)
-                    }
-                    (0, _) => Vec::new(),
-                    _ => change_regions(&selected[i - 1].1, &selected[i].1),
-                })
-                .collect();
-            let times: Vec<u64> = selected.iter().map(|(k, _)| k.t).collect();
-            let mut input = Input::new(
-                target.frame,
-                duration_ms,
-                &times,
-                strokes,
-                events,
-                windows,
-                cursor,
-                &changes,
-            );
-            input.pin_ink(selected.iter().map(|(k, _)| k), strokes, marks);
-            let screen = input.screen;
-            input.content = std::thread::scope(|scope| {
-                let workers: Vec<_> = selected
-                    .iter()
-                    .map(|(_, frame)| scope.spawn(move || Content::from_frame(frame, screen)))
-                    .collect();
-                workers.into_iter().map(|w| w.join().ok()).collect()
-            });
-            let crops = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                compute(&input, settings)
-            }))
-            .ok()?;
-            crops
+    let plan = (crop
+        && target.mode == crate::annotate::model::CaptureMode::Display
+        && !selected.is_empty())
+    .then(|| {
+        let changes: Vec<Vec<Rect>> = (0..selected.len())
+            .map(|i| match (i, baseline) {
+                (0, Some(first)) if selected[0].0.t > first.t_ms => {
+                    change_regions(first, &selected[0].1)
+                }
+                (0, _) => Vec::new(),
+                _ => change_regions(&selected[i - 1].1, &selected[i].1),
+            })
+            .collect();
+        let times: Vec<u64> = selected.iter().map(|(k, _)| k.t).collect();
+        let mut input = Input::new(
+            target.frame,
+            duration_ms,
+            &times,
+            strokes,
+            events,
+            windows,
+            cursor,
+            &changes,
+        );
+        input.pin_ink(selected.iter().map(|(k, _)| k), strokes, marks);
+        let screen = input.screen;
+        input.content = std::thread::scope(|scope| {
+            let workers: Vec<_> = selected
                 .iter()
-                .any(|c| c.kind != CropKind::Full)
-                .then_some((crops, changes))
+                .map(|(_, frame)| scope.spawn(move || Content::from_frame(frame, screen)))
+                .collect();
+            workers.into_iter().map(|w| w.join().ok()).collect()
         });
+        let crops =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compute(&input))).ok()?;
+        crops
+            .iter()
+            .any(|c| c.kind != CropKind::Full)
+            .then_some((crops, changes))
+    })
+    .flatten();
     let Some((crops, changes)) = plan else {
         let frames = std::thread::scope(|scope| {
             let workers: Vec<_> = selected
@@ -1729,7 +1438,7 @@ pub fn annotate_and_crop(
         full.push(full_pair);
     }
     let info = crate::annotate::model::AutocropInfo {
-        label: label(&crops).unwrap_or_else(|| "the activity".into()),
+        label: label(&crops),
         full_frames: "frames-full".into(),
         full_contact_sheet: "contact-sheet-full.png".into(),
         crops: infos,
@@ -1772,6 +1481,7 @@ pub fn write_full_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotate::model::fixtures::click;
     use crate::annotate::model::{CaptureMode, KeyframeReason, TargetInfo};
     use crate::annotate::windows::WindowEntry;
 
@@ -1807,7 +1517,6 @@ mod tests {
             t1: t0 + 100,
             fw: 1000,
             fh: 800,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -1824,7 +1533,6 @@ mod tests {
             from: None,
             to: None,
             pin: None,
-            on: None,
             description: String::new(),
             frame: Some("frames/frame-02.png".into()),
         };
@@ -1855,17 +1563,6 @@ mod tests {
         }
     }
 
-    fn click(t: u64, x: f32, y: f32) -> InteractionEvent {
-        InteractionEvent::Click {
-            t,
-            x,
-            y,
-            button: None,
-            label: None,
-            role: None,
-        }
-    }
-
     #[test]
     fn crop_view_moves_ink_and_clicks_into_the_crop() {
         let r = [0.25, 0.5, 0.75, 1.0];
@@ -1874,7 +1571,6 @@ mod tests {
             t1: 10,
             fw: 1000,
             fh: 800,
-            on: None,
             pin: None,
             laser: false,
             shift_released_at: None,
@@ -1945,10 +1641,8 @@ mod tests {
             screen: [1728.0, 1117.0],
             ..Default::default()
         };
-        let s = Settings::default();
         let ctx = Ctx {
             input: &input,
-            s: &s,
             sw: 1728.0,
             sh: 1117.0,
         };
@@ -1982,10 +1676,8 @@ mod tests {
             screen: [1728.0, 1117.0],
             ..Default::default()
         };
-        let s = Settings::default();
         let ctx = Ctx {
             input: &input,
-            s: &s,
             sw: 1728.0,
             sh: 1117.0,
         };
@@ -2007,19 +1699,10 @@ mod tests {
     }
 
     #[test]
-    fn config_turns_it_off_or_overrides_settings() {
-        assert_eq!(Settings::from_config(None), Some(Settings::default()));
-        assert_eq!(
-            Settings::from_config(Some(&serde_json::json!(true))),
-            Some(Settings::default())
-        );
-        assert_eq!(Settings::from_config(Some(&serde_json::json!(false))), None);
-        let s = Settings::from_config(Some(
-            &serde_json::json!({ "padding": 32, "scope": "whole" }),
-        ))
-        .unwrap();
-        assert_eq!((s.padding, s.scope), (32.0, Scope::Whole));
-        assert_eq!(s.min_w, Settings::default().min_w);
+    fn only_false_in_the_config_turns_it_off() {
+        assert!(enabled_in(None));
+        assert!(enabled_in(Some(&serde_json::json!(true))));
+        assert!(!enabled_in(Some(&serde_json::json!(false))));
     }
 
     #[test]
@@ -2045,7 +1728,7 @@ mod tests {
         let (frames, cropped) = annotate_and_crop(
             selected.clone(),
             None,
-            Some(&Settings::default()),
+            true,
             &target,
             2_000,
             &[],
@@ -2062,10 +1745,7 @@ mod tests {
         assert_eq!((c.kind, info.label.as_str()), (CropKind::Window, "Finder"));
         assert!(!serde_json::to_string(&info).unwrap().contains("Secret"));
 
-        for (mode, settings) in [
-            (CaptureMode::Window, Some(Settings::default())),
-            (CaptureMode::Display, None),
-        ] {
+        for (mode, crop) in [(CaptureMode::Window, true), (CaptureMode::Display, false)] {
             let target = TargetInfo {
                 mode,
                 ..target.clone()
@@ -2073,7 +1753,7 @@ mod tests {
             let (frames, cropped) = annotate_and_crop(
                 selected.clone(),
                 None,
-                settings.as_ref(),
+                crop,
                 &target,
                 2_000,
                 &[],

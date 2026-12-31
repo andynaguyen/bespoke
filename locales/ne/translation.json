@@ -22,11 +22,8 @@
     "dictate": "डिक्टेसन",
     "dictionary": "शब्दकोश",
     "annotate": "एनोटेसन",
-    "mcp": "MCP",
     "update": {
-      "available": "अपडेट उपलब्ध छ",
-      "version": "संस्करण {{version}}",
-      "button": "अपडेट गर्नुहोस्"
+      "available": "अपडेट उपलब्ध छ"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "छिटो र राम्रै सटीक।"
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "राम्रो शुद्धता, मध्यम गति"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "शुद्धता र गतिको सन्तुलन।"
       },
       "large": {
-        "name": "Whisper Large",
         "description": "राम्रो शुद्धता, तर ढिलो।"
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "अङ्ग्रेजी मात्र। अङ्ग्रेजी वक्ताहरूका लागि उत्कृष्ट मोडेल।"
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "छिटो र सटीक"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "धेरै छिटो, अङ्ग्रेजी मात्र। उच्चारण शैलीहरू राम्रोसँग सम्हाल्छ।"
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "अति छिटो, अङ्ग्रेजी मात्र"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "छिटो, अङ्ग्रेजी मात्र। गति र शुद्धताको राम्रो सन्तुलन।"
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "अङ्ग्रेजी मात्र। उच्च गुणस्तर।"
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "ताइवानी मन्डारिनका लागि अनुकूलित। कोड-स्विचिङ समर्थन।"
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "धेरै छिटो। चिनियाँ, अङ्ग्रेजी, जापानी, कोरियाली, क्यान्टोनिज।"
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "रुसी वाक् पहिचान। छिटो र सटीक।"
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "धेरै छिटो। अङ्ग्रेजी, जर्मन, स्पेनी, फ्रान्सेली। अनुवाद समर्थन गर्छ।"
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "सटीक बहुभाषिक। 25 युरोपेली भाषाहरू। अनुवाद समर्थन गर्छ।"
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "ठूलो, अलि ढिलो, तर धेरै सटीक बहुभाषिक मोडेल।"
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "macOS मा समावेश। Apple को स्पिच मोडेलसँग यही Mac मा चल्छ।"
       }
     },
@@ -152,7 +132,6 @@
       "streaming": "बोल्दै गर्दा लाइभ ट्रान्सक्रिप्सन देखाउँछ"
     },
     "errors": {
-      "rescan": "मोडेलहरू पुनः स्क्यान गर्न सकिएन",
       "delete": "मोडेल मेटाउन सकिएन"
     },
     "builtIn": "macOS मा समावेश"
@@ -190,10 +169,9 @@
         },
         "errors": {
           "remove": "सर्टकट हटाउन सकिएन: {{error}}",
-          "restore": "मूल सर्टकट पुनर्स्थापना गर्न सकिएन",
           "set": "सर्टकट सेट गर्न सकिएन: {{error}}",
-          "reset": "सर्टकटलाई मूल मानमा रिसेट गर्न सकिएन",
-          "updateBinding": "सर्टकट अपडेट गर्न सकिएन"
+          "restore": "मूल सर्टकट पुनर्स्थापना गर्न सकिएन",
+          "reset": "सर्टकटलाई मूल मानमा रिसेट गर्न सकिएन"
         },
         "pressKeysOrMouse": "कि वा माउस बटन थिच्नुहोस्..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "आउटपुट डिभाइस",
         "description": "फिडब्याक आवाजका लागि आफ्नो मनपर्ने अडियो आउटपुट डिभाइस चयन गर्नुहोस्।",
-        "placeholder": "आउटपुट डिभाइस चयन गर्नुहोस्...",
-        "loading": "लोड गरिँदैछ..."
+        "placeholder": "आउटपुट डिभाइस चयन गर्नुहोस्..."
       },
       "volume": {
         "title": "भोल्युम",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "transcribe.cpp एक्सेलेरेसन",
           "description": "transcribe.cpp (Whisper परिवार) मोडेलहरूका लागि हार्डवेयर एक्सेलेरेसन। Auto ले उपलब्ध भए Metal मार्फत GPU प्रयोग गर्छ।"
-        },
-        "ort": {
-          "title": "ONNX एक्सेलेरेसन",
-          "description": "ONNX मोडेलहरू (Parakeet, Canary, Moonshine, आदि) का लागि हार्डवेयर एक्सेलेरेसन। मोडेलहरूले ट्रान्सक्राइब गर्न नसक्न सक्छन्।"
         },
         "gpuDevice": {
           "auto": "स्वतः"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "भ्वाइस एक्टिभिटी ब्याकएन्ड",
-        "description": "मौनता फिल्टर गर्न प्रयोग हुने डिटेक्टर छान्नुहोस्। Earshot प्रयोगात्मक हो; बोली काटिएमा वा आवाज रहिरहेमा Silero मा फर्कनुहोस्।",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "मौनता फिल्टर गर्न प्रयोग हुने डिटेक्टर छान्नुहोस्। Earshot प्रयोगात्मक हो; बोली काटिएमा वा आवाज रहिरहेमा Silero मा फर्कनुहोस्।"
       },
       "fillerWordRemoval": {
         "title": "फिलर शब्दहरू हटाउनुहोस्",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "आधार URL",
-          "description": "चयन गरिएको प्रदायकका लागि API आधार URL। कस्टम प्रदायक मात्र सम्पादन गर्न सकिन्छ।",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "आधार URL चयन गरिएको प्रदायकले व्यवस्थापन गर्छ।"
+          "description": "चयन गरिएको प्रदायकका लागि API आधार URL। कस्टम प्रदायक मात्र सम्पादन गर्न सकिन्छ।"
         },
         "apiKey": {
           "title": "API कुञ्जी",
@@ -463,7 +430,6 @@
           "title": "चयन गरिएको प्रम्प्ट",
           "description": "ट्रान्सक्रिप्सन परिष्कृत गर्न टेम्प्लेट चयन गर्नुहोस् वा नयाँ बनाउनुहोस्। क्याप्चर गरिएको ट्रान्सक्रिप्ट उल्लेख गर्न प्रम्प्ट टेक्स्टभित्र ${output} प्रयोग गर्नुहोस्।"
         },
-        "noPrompts": "कुनै प्रम्प्ट उपलब्ध छैन",
         "selectPrompt": "प्रम्प्ट चयन गर्नुहोस्",
         "createNew": "नयाँ प्रम्प्ट बनाउनुहोस्",
         "promptLabel": "प्रम्प्ट लेबल",
@@ -475,8 +441,7 @@
         "deletePrompt": "प्रम्प्ट मेटाउनुहोस्",
         "createPrompt": "प्रम्प्ट बनाउनुहोस्",
         "cancel": "रद्द गर्नुहोस्",
-        "selectToEdit": "विवरण हेर्न र सम्पादन गर्न माथिबाट प्रम्प्ट चयन गर्नुहोस्।",
-        "createFirst": "आफ्नो पहिलो पोस्ट-प्रोसेसिङ प्रम्प्ट बनाउन माथिको 'नयाँ प्रम्प्ट बनाउनुहोस्' क्लिक गर्नुहोस्।"
+        "selectToEdit": "विवरण हेर्न र सम्पादन गर्न माथिबाट प्रम्प्ट चयन गर्नुहोस्।"
       }
     },
     "stats": {
@@ -491,16 +456,12 @@
       "wordsPerMinute": "प्रति मिनेट शब्द",
       "totalWords": "बोलेर लेखिएका शब्द",
       "transcriptions": "डिक्टेसन",
-      "streak_one": "लगातार {{count}} दिन",
       "streak_other": "लगातार {{count}} दिन",
-      "longestStreak_one": "सबैभन्दा लामो क्रम: {{count}} दिन",
       "longestStreak_other": "सबैभन्दा लामो क्रम: {{count}} दिन",
       "dayPopover": {
         "words": "कुल शब्दहरू",
         "appsUsed": "प्रयोग गरिएका एपहरू",
-        "topApp": "शीर्ष एप",
-        "captures": "क्याप्चरहरू",
-        "timeRecorded": "रेकर्ड गरिएको समय"
+        "topApp": "शीर्ष एप"
       },
       "less": "कम",
       "more": "बढी",
@@ -562,8 +523,7 @@
       "transcript": "ट्रान्सक्रिप्ट",
       "wordCount": "शब्दहरू",
       "duration": "अवधि",
-      "postProcessed": "पोस्ट प्रोसेस गरिएको",
-      "copy": "कपी गर्नुहोस्"
+      "postProcessed": "पोस्ट प्रोसेस गरिएको"
     },
     "debug": {
       "logDirectory": {
@@ -631,8 +591,7 @@
         "preserveLimit": "पछिल्ला {{count}} राख्नुहोस्",
         "days3": "3 दिनपछि",
         "weeks2": "2 हप्तापछि",
-        "months3": "3 महिनापछि",
-        "placeholder": "राख्ने अवधि चयन गर्नुहोस्..."
+        "months3": "3 महिनापछि"
       },
       "alwaysOnMicrophone": {
         "label": "सधैँ-सक्रिय माइक्रोफोन",
@@ -785,11 +744,6 @@
   },
   "errors": {
     "loadDirectory": "डाइरेक्टरी लोड गर्दा त्रुटि: {{error}}",
-    "micPermissionDeniedTitle": "माइक्रोफोन पहुँच अस्वीकृत गरियो",
-    "micPermissionDenied": {
-      "generic": "अपरेटिङ सिस्टमले माइक्रोफोन पहुँच अस्वीकार गर्‍यो। कृपया सिस्टम सेटिङहरूमा माइक्रोफोन अनुमति दिनुहोस्।",
-      "macos": "System Settings → Privacy & Security → Microphone मा माइक्रोफोन पहुँच दिनुहोस्।"
-    },
     "noInputDeviceTitle": "कुनै माइक्रोफोन भेटिएन",
     "noInputDevice": "कुनै अडियो इनपुट डिभाइस भेटिएन। कृपया माइक्रोफोन वा हेडसेट जोडेर फेरि प्रयास गर्नुहोस्।",
     "recordingFailed": "रेकर्डिङ सुरु गर्न सकिएन: {{error}}",
@@ -797,8 +751,7 @@
     "modelLoadFailedUnknown": "अज्ञात मोडेल",
     "pasteFailedTitle": "टेक्स्ट पेस्ट गर्न सकिएन",
     "pasteFailed": "सक्रिय एपमा टेक्स्ट पेस्ट गर्न सकिएन।",
-    "transcriptionFailedTitle": "ट्रान्सक्रिप्सन गर्न सकिएन",
-    "unknown": "अज्ञात त्रुटि"
+    "transcriptionFailedTitle": "ट्रान्सक्रिप्सन गर्न सकिएन"
   },
   "appLanguage": {
     "title": "भाषा",
@@ -838,13 +791,10 @@
     "sendDescription": "Bespoke ले आफ्ना लग र सेटिङहरू एउटा फोल्डरमा लेख्छ र प्रम्प्ट तयार राखेर एजेन्ट खोल्छ। तपाईंले पठाउनुहोस् थिच्नुहुन्छ, र यसले के बिग्रियो भनेर सोध्छ। केही परिवर्तन वा पोस्ट गर्नुअघि यसले सोध्छ।",
     "start": "जाँच सुरु गर्नुहोस्",
     "cancel": "रद्द गर्नुहोस्",
-    "claude": "Claude",
     "claudeDescription": "Claude एपमा Claude Code",
     "claudeMissing": "यो प्रयोग गर्न Claude एप इन्स्टल गर्नुहोस्",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "टर्मिनल विन्डोमा Claude Code",
     "claudeCodeMissing": "यसका लिङ्कहरू अन गर्न टर्मिनलमा claude लाई एउटा प्रम्प्ट पठाउनुहोस्",
-    "codex": "Codex",
     "codexDescription": "Codex एपमा ChatGPT",
     "codexMissing": "यो Mac मा Codex लिङ्क खोल्ने कुनै एप छैन",
     "copy": "प्रम्प्ट कपी गर्नुहोस्",
@@ -880,8 +830,7 @@
       "title": "क्याप्चरहरू",
       "size": "क्याप्चरहरूले {{size}} प्रयोग गर्छन्।",
       "measuring": "नापिँदैछ…",
-      "openLatest": "पछिल्लो खोल्नुहोस्",
-      "showInFinder": "Finder मा देखाउनुहोस्"
+      "openLatest": "पछिल्लो खोल्नुहोस्"
     },
     "permissions": {
       "granted": "अनुमति दिइयो",
@@ -937,7 +886,6 @@
       "keyframes_other": "{{count}} कीफ्रेमहरू",
       "timeline": "टाइमलाइन",
       "showInFinder": "Finder मा देखाउनुहोस्",
-      "copy": "कपी गर्नुहोस्",
       "copied": "कपी भयो",
       "copyFailed": "क्याप्चर कपी गर्न सकिएन",
       "exportVideo": "भिडियो निर्यात",
@@ -970,16 +918,13 @@
       "failed": "सर्भर सुरु भएन: {{error}}",
       "options": {
         "off": "अफ",
-        "local": "यो Mac",
-        "tailnet": "Tailnet"
+        "local": "यो Mac"
       }
     },
     "agents": {
       "title": "एजेन्टमा थप्नुहोस्",
       "local": "टोकनसहित सेटअप कपी गर्छ, त्यसैले गोप्य राख्नुहोस्। तपाईंले SSH गर्ने मेसिनका लागि, यो Mac को ~/.ssh/config मा त्यसको होस्ट प्रविष्टिमा SSH लाइन पनि थप्नुहोस्।",
       "tailnet": "टोकनसहित सेटअप कपी गर्छ, त्यसैले गोप्य राख्नुहोस्। यो यस Mac र तपाईंको tailnet का सबै मेसिनहरूमा काम गर्छ।",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "SSH लाइन"
     },
     "token": {

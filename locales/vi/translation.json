@@ -22,11 +22,8 @@
     "dictate": "Đọc chính tả",
     "dictionary": "Từ điển",
     "annotate": "Chú thích",
-    "mcp": "MCP",
     "update": {
-      "available": "Có bản cập nhật",
-      "version": "Phiên bản {{version}}",
-      "button": "Cập nhật"
+      "available": "Có bản cập nhật"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Nhanh và khá chính xác."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Độ chính xác tốt, tốc độ trung bình"
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Cân bằng giữa độ chính xác và tốc độ."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Độ chính xác tốt, nhưng chậm."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Chỉ tiếng Anh. Mô hình tốt nhất cho người nói tiếng Anh."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Nhanh và chính xác"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Rất nhanh, chỉ tiếng Anh. Xử lý tốt các giọng nói."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Cực nhanh, chỉ tiếng Anh"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Nhanh, chỉ tiếng Anh. Cân bằng tốt giữa tốc độ và độ chính xác."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Chỉ tiếng Anh. Chất lượng cao."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Tối ưu hóa cho tiếng Quan Thoại Đài Loan. Hỗ trợ chuyển đổi ngôn ngữ."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Rất nhanh. Tiếng Trung, tiếng Anh, tiếng Nhật, tiếng Hàn, tiếng Quảng Đông."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Nhận dạng giọng nói tiếng Nga. Nhanh và chính xác."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Rất nhanh. Tiếng Anh, tiếng Đức, tiếng Tây Ban Nha, tiếng Pháp. Hỗ trợ dịch thuật."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Đa ngôn ngữ chính xác. 25 ngôn ngữ châu Âu. Hỗ trợ dịch thuật."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Mô hình lớn, chậm hơn, nhưng rất chính xác và đa ngôn ngữ."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Tích hợp trong macOS. Chạy trên Mac này bằng mô hình giọng nói của Apple."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Hủy",
     "legacy": "Cũ",
     "errors": {
-      "rescan": "Không thể quét lại mô hình",
       "delete": "Không thể xóa mô hình"
     },
     "builtIn": "Tích hợp trong macOS"
@@ -208,10 +187,9 @@
         },
         "errors": {
           "remove": "Không thể xóa phím tắt: {{error}}",
-          "restore": "Không thể khôi phục phím tắt gốc",
           "set": "Không thể đặt phím tắt: {{error}}",
-          "reset": "Không thể đặt lại phím tắt về giá trị gốc",
-          "updateBinding": "Không thể cập nhật phím tắt"
+          "restore": "Không thể khôi phục phím tắt gốc",
+          "reset": "Không thể đặt lại phím tắt về giá trị gốc"
         },
         "pressKeysOrMouse": "Nhấn phím hoặc nút chuột..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Thiết bị đầu ra",
         "description": "Chọn thiết bị đầu ra âm thanh ưa thích của bạn cho âm thanh phản hồi.",
-        "placeholder": "Chọn thiết bị đầu ra...",
-        "loading": "Đang tải..."
+        "placeholder": "Chọn thiết bị đầu ra..."
       },
       "volume": {
         "title": "Âm lượng",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Tăng tốc Whisper",
           "description": "Tăng tốc phần cứng cho các mô hình transcribe.cpp (họ Whisper). Chế độ tự động dùng GPU qua Metal nếu có."
-        },
-        "ort": {
-          "title": "Tăng tốc ONNX",
-          "description": "Tăng tốc phần cứng cho các mô hình ONNX (Parakeet, Canary, Moonshine, v.v.). Các mô hình có thể không chuyển đổi giọng nói được."
         },
         "gpuDevice": {
           "auto": "Tự động"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Bộ phát hiện giọng nói",
-        "description": "Chọn bộ phát hiện dùng để lọc khoảng lặng. Earshot đang thử nghiệm; hãy chuyển về Silero nếu giọng nói bị cắt hoặc tiếng ồn vẫn còn.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Chọn bộ phát hiện dùng để lọc khoảng lặng. Earshot đang thử nghiệm; hãy chuyển về Silero nếu giọng nói bị cắt hoặc tiếng ồn vẫn còn."
       },
       "fillerWordRemoval": {
         "title": "Loại bỏ từ đệm",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "URL cơ sở",
-          "description": "URL cơ sở API cho nhà cung cấp đã chọn. Chỉ có thể chỉnh sửa nhà cung cấp tùy chỉnh.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "URL cơ sở do nhà cung cấp đã chọn quản lý."
+          "description": "URL cơ sở API cho nhà cung cấp đã chọn. Chỉ có thể chỉnh sửa nhà cung cấp tùy chỉnh."
         },
         "apiKey": {
           "title": "Khóa API",
@@ -463,7 +430,6 @@
           "title": "Prompt đã chọn",
           "description": "Chọn một mẫu để tinh chỉnh bản ghi hoặc tạo mới. Sử dụng ${output} trong văn bản prompt để tham chiếu bản ghi đã chụp."
         },
-        "noPrompts": "Không có prompt nào",
         "selectPrompt": "Chọn một prompt",
         "createNew": "Tạo Prompt mới",
         "promptLabel": "Nhãn Prompt",
@@ -475,8 +441,7 @@
         "deletePrompt": "Xóa Prompt",
         "createPrompt": "Tạo Prompt",
         "cancel": "Hủy",
-        "selectToEdit": "Chọn một prompt ở trên để xem và chỉnh sửa chi tiết.",
-        "createFirst": "Nhấn 'Tạo Prompt mới' ở trên để tạo prompt xử lý sau đầu tiên của bạn."
+        "selectToEdit": "Chọn một prompt ở trên để xem và chỉnh sửa chi tiết."
       }
     },
     "stats": {
@@ -491,16 +456,12 @@
       "wordsPerMinute": "Từ mỗi phút",
       "totalWords": "Số từ đã đọc",
       "transcriptions": "Số lần đọc",
-      "streak_one": "Chuỗi {{count}} ngày",
       "streak_other": "Chuỗi {{count}} ngày",
-      "longestStreak_one": "Chuỗi dài nhất: {{count}} ngày",
       "longestStreak_other": "Chuỗi dài nhất: {{count}} ngày",
       "dayPopover": {
         "words": "Tổng số từ",
         "appsUsed": "Số ứng dụng đã dùng",
-        "topApp": "Ứng dụng dùng nhiều nhất",
-        "captures": "Bản ghi hình",
-        "timeRecorded": "Thời gian ghi"
+        "topApp": "Ứng dụng dùng nhiều nhất"
       },
       "less": "Ít",
       "more": "Nhiều",
@@ -561,8 +522,7 @@
       "transcript": "Bản chép lời",
       "wordCount": "Số từ",
       "duration": "Thời lượng",
-      "postProcessed": "Đã xử lý sau",
-      "copy": "Sao chép"
+      "postProcessed": "Đã xử lý sau"
     },
     "debug": {
       "logDirectory": {
@@ -617,8 +577,7 @@
         "preserveLimit": "Giữ {{count}} bản mới nhất",
         "days3": "Sau 3 ngày",
         "weeks2": "Sau 2 tuần",
-        "months3": "Sau 3 tháng",
-        "placeholder": "Chọn thời gian lưu giữ..."
+        "months3": "Sau 3 tháng"
       },
       "alwaysOnMicrophone": {
         "label": "Micrô luôn bật",
@@ -781,11 +740,6 @@
   },
   "errors": {
     "loadDirectory": "Lỗi khi tải thư mục: {{error}}",
-    "micPermissionDeniedTitle": "Quyền truy cập micrô bị từ chối",
-    "micPermissionDenied": {
-      "generic": "Quyền truy cập micrô đã bị hệ điều hành từ chối. Vui lòng cấp quyền micrô trong cài đặt hệ thống.",
-      "macos": "Cấp quyền truy cập micrô trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Micrô."
-    },
     "noInputDeviceTitle": "Không tìm thấy micrô",
     "noInputDevice": "Không phát hiện thiết bị đầu vào âm thanh nào. Vui lòng kết nối micrô hoặc tai nghe và thử lại.",
     "recordingFailed": "Không thể bắt đầu ghi âm: {{error}}",
@@ -793,8 +747,7 @@
     "modelLoadFailedUnknown": "mô hình không xác định",
     "pasteFailedTitle": "Không thể dán văn bản",
     "pasteFailed": "Không thể dán văn bản vào ứng dụng đang hoạt động.",
-    "transcriptionFailedTitle": "Phiên âm thất bại",
-    "unknown": "Lỗi không xác định"
+    "transcriptionFailedTitle": "Phiên âm thất bại"
   },
   "appLanguage": {
     "title": "Ngôn ngữ",
@@ -817,9 +770,7 @@
     "title": "Điểm mới trong Bespoke v{{version}}"
   },
   "secureInput": {
-    "blockedWithCulprit_one": "{{name}} có thể đang chặn 1 phím tắt",
     "blockedWithCulprit_other": "{{name}} có thể đang chặn {{count}} phím tắt",
-    "blockedNoCulprit_one": "macOS đang tạm thời chặn 1 phím tắt",
     "blockedNoCulprit_other": "macOS đang tạm thời chặn {{count}} phím tắt",
     "recorderBlockedWithCulprit": "{{name}} có thể đang chặn việc thay đổi phím tắt",
     "recorderBlockedNoCulprit": "macOS đang tạm thời chặn việc thay đổi phím tắt",
@@ -837,13 +788,10 @@
     "sendDescription": "Bespoke ghi nhật ký và cài đặt của nó vào một thư mục rồi mở agent với prompt đã sẵn sàng. Bạn nhấn gửi, và agent sẽ hỏi có gì không ổn. Agent sẽ hỏi trước khi thay đổi hoặc đăng bất cứ thứ gì.",
     "start": "Bắt đầu phân tích",
     "cancel": "Hủy",
-    "claude": "Claude",
     "claudeDescription": "Claude Code trong ứng dụng Claude",
     "claudeMissing": "Cài đặt ứng dụng Claude để dùng tính năng này",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code trong cửa sổ terminal",
     "claudeCodeMissing": "Gửi một prompt cho claude trong terminal để bật liên kết của nó",
-    "codex": "Codex",
     "codexDescription": "ChatGPT trong ứng dụng Codex",
     "codexMissing": "Không có ứng dụng nào trên Mac này mở được liên kết Codex",
     "copy": "Sao chép prompt",
@@ -879,8 +827,7 @@
       "title": "Bản ghi hình",
       "size": "Các bản ghi hình dùng {{size}}.",
       "measuring": "Đang đo…",
-      "openLatest": "Mở mới nhất",
-      "showInFinder": "Hiển thị trong Finder"
+      "openLatest": "Mở mới nhất"
     },
     "permissions": {
       "granted": "Đã cho phép",
@@ -934,7 +881,6 @@
       "keyframes_other": "{{count}} khung hình chính",
       "timeline": "Dòng thời gian",
       "showInFinder": "Hiển thị trong Finder",
-      "copy": "Sao chép",
       "copied": "Đã sao chép",
       "copyFailed": "Không thể sao chép bản ghi hình",
       "exportVideo": "Xuất video",
@@ -967,16 +913,13 @@
       "failed": "Máy chủ không khởi động được: {{error}}",
       "options": {
         "off": "Tắt",
-        "local": "Mac này",
-        "tailnet": "Tailnet"
+        "local": "Mac này"
       }
     },
     "agents": {
       "title": "Thêm vào agent",
       "local": "Sao chép cấu hình kèm token, vì vậy hãy giữ kín. Với máy bạn kết nối qua SSH, hãy thêm cả dòng SSH vào mục host của máy đó trong ~/.ssh/config trên Mac này.",
       "tailnet": "Sao chép cấu hình kèm token, vì vậy hãy giữ kín. Cấu hình dùng được trên Mac này và mọi máy trong tailnet của bạn.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Dòng SSH"
     },
     "token": {

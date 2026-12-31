@@ -1,6 +1,5 @@
 use super::{DownloadProgress, ModelManager};
 use anyhow::Result;
-use futures_util::StreamExt;
 use hf_hub::api::tokio::CancellationToken;
 use log::{info, warn};
 use sha2::{Digest, Sha256};
@@ -32,10 +31,7 @@ enum HttpDownloadEvent<'a> {
 }
 
 impl ModelManager {
-    fn verify_sha256(path: &Path, expected_sha256: Option<&str>, model_id: &str) -> Result<()> {
-        let Some(expected) = expected_sha256 else {
-            return Ok(());
-        };
+    fn verify_sha256(path: &Path, expected: &str, model_id: &str) -> Result<()> {
         match Self::compute_sha256(path) {
             Ok(actual) if actual == expected => {
                 info!("SHA256 verified for model {}", model_id);
@@ -80,14 +76,14 @@ impl ModelManager {
     async fn verify_file_with_events(
         model_id: &str,
         path: &Path,
-        expected_sha256: Option<&str>,
+        expected_sha256: &str,
         emit: &(dyn Fn(HttpDownloadEvent<'_>) + Send + Sync),
     ) -> Result<()> {
         emit(HttpDownloadEvent::VerificationStarted);
         let path = path.to_path_buf();
-        let expected = expected_sha256.map(str::to_string);
+        let expected = expected_sha256.to_string();
         let id = model_id.to_string();
-        tokio::task::spawn_blocking(move || Self::verify_sha256(&path, expected.as_deref(), &id))
+        tokio::task::spawn_blocking(move || Self::verify_sha256(&path, &expected, &id))
             .await
             .map_err(|e| anyhow::anyhow!("SHA256 task panicked: {}", e))??;
         emit(HttpDownloadEvent::VerificationCompleted);
@@ -99,8 +95,8 @@ impl ModelManager {
         model_id: &str,
         url: &str,
         partial_path: &Path,
-        expected_size: Option<u64>,
-        expected_sha256: Option<&str>,
+        expected_size: u64,
+        expected_sha256: &str,
         cancel_token: &CancellationToken,
     ) -> Result<HttpDownloadOutcome> {
         let app_handle = self.app_handle.clone();
@@ -133,26 +129,23 @@ impl ModelManager {
         model_id: &str,
         url: &str,
         partial_path: &Path,
-        expected_size: Option<u64>,
-        expected_sha256: Option<&str>,
+        expected_size: u64,
+        expected_sha256: &str,
         cancel_token: &CancellationToken,
         emit: &(dyn Fn(HttpDownloadEvent<'_>) + Send + Sync),
     ) -> Result<HttpDownloadOutcome> {
         let mut resume_from = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
 
-        if let Some(expected) = expected_size {
-            if resume_from > expected {
-                let _ = fs::remove_file(partial_path);
-                resume_from = 0;
-            } else if resume_from == expected && expected > 0 {
-                info!(
-                    "Partial download of {} is already full-size; verifying",
-                    model_id
-                );
-                Self::verify_file_with_events(model_id, partial_path, expected_sha256, emit)
-                    .await?;
-                return Ok(HttpDownloadOutcome::Completed);
-            }
+        if resume_from > expected_size {
+            let _ = fs::remove_file(partial_path);
+            resume_from = 0;
+        } else if resume_from == expected_size && expected_size > 0 {
+            info!(
+                "Partial download of {} is already full-size; verifying",
+                model_id
+            );
+            Self::verify_file_with_events(model_id, partial_path, expected_sha256, emit).await?;
+            return Ok(HttpDownloadOutcome::Completed);
         }
 
         if resume_from > 0 {
@@ -171,7 +164,7 @@ impl ModelManager {
         if resume_from > 0 {
             request = request.header("Range", format!("bytes={}-", resume_from));
         }
-        let response = tokio::select! {
+        let mut response = tokio::select! {
             r = tokio::time::timeout(DOWNLOAD_STALL_TIMEOUT, request.send()) => r
                 .map_err(|_| anyhow::anyhow!(
                     "no response within {}s from {}",
@@ -181,14 +174,10 @@ impl ModelManager {
         };
 
         if resume_from > 0 && response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
-            if expected_size.is_some() || expected_sha256.is_none() {
-                let _ = fs::remove_file(partial_path);
-                return Err(anyhow::anyhow!(
-                    "server object ends before the expected size (HTTP 416)"
-                ));
-            }
-            Self::verify_file_with_events(model_id, partial_path, expected_sha256, emit).await?;
-            return Ok(HttpDownloadOutcome::Completed);
+            let _ = fs::remove_file(partial_path);
+            return Err(anyhow::anyhow!(
+                "server object ends before the expected size (HTTP 416)"
+            ));
         }
         if resume_from > 0 && response.status() == reqwest::StatusCode::OK {
             let _ = fs::remove_file(partial_path);
@@ -215,19 +204,16 @@ impl ModelManager {
                 ));
             }
         }
-        if let (Some(expected), Some(len)) = (expected_size, response.content_length())
-            && resume_from + len != expected
+        if let Some(len) = response.content_length()
+            && resume_from + len != expected_size
         {
             return Err(anyhow::anyhow!(
                 "server advertises {} bytes, expected {}",
                 resume_from + len,
-                expected
+                expected_size
             ));
         }
 
-        let known_total =
-            expected_size.or_else(|| response.content_length().map(|l| resume_from + l));
-        let total_size = known_total.unwrap_or(0);
         let mut downloaded = resume_from;
         let mut file = if resume_from > 0 {
             std::fs::OpenOptions::new()
@@ -241,9 +227,9 @@ impl ModelManager {
             emit(HttpDownloadEvent::Progress(&DownloadProgress {
                 model_id: model_id.to_string(),
                 downloaded,
-                total: total_size,
-                percentage: if total_size > 0 {
-                    (downloaded as f64 / total_size as f64) * 100.0
+                total: expected_size,
+                percentage: if expected_size > 0 {
+                    (downloaded as f64 / expected_size as f64) * 100.0
                 } else {
                     0.0
                 },
@@ -253,29 +239,27 @@ impl ModelManager {
 
         let mut last_emit = Instant::now();
         let throttle = Duration::from_millis(100);
-        let mut stream = response.bytes_stream();
         loop {
             let chunk = tokio::select! {
-                c = tokio::time::timeout(DOWNLOAD_STALL_TIMEOUT, stream.next()) => match c {
+                c = tokio::time::timeout(DOWNLOAD_STALL_TIMEOUT, response.chunk()) => match c {
                     Err(_) => return Err(anyhow::anyhow!(
                         "transfer stalled: no data for {}s",
                         DOWNLOAD_STALL_TIMEOUT.as_secs()
                     )),
-                    Ok(None) => break,
-                    Ok(Some(chunk)) => chunk?,
+                    Ok(Err(e)) => return Err(e.into()),
+                    Ok(Ok(None)) => break,
+                    Ok(Ok(Some(chunk))) => chunk,
                 },
                 _ = cancel_token.cancelled() => {
                     return Ok(HttpDownloadOutcome::Cancelled);
                 }
             };
-            if let Some(cap) = known_total
-                && downloaded + chunk.len() as u64 > cap
-            {
+            if downloaded + chunk.len() as u64 > expected_size {
                 drop(file);
                 let _ = fs::remove_file(partial_path);
                 return Err(anyhow::anyhow!(
                     "server sent more than the expected {} bytes",
-                    cap
+                    expected_size
                 ));
             }
             file.write_all(&chunk)?;
@@ -289,16 +273,14 @@ impl ModelManager {
         drop(file);
         emit_progress(downloaded);
 
-        if let Some(expected) = known_total {
-            let actual = partial_path.metadata()?.len();
-            if actual != expected {
-                let _ = fs::remove_file(partial_path);
-                return Err(anyhow::anyhow!(
-                    "download incomplete: expected {} bytes, got {}",
-                    expected,
-                    actual
-                ));
-            }
+        let actual = partial_path.metadata()?.len();
+        if actual != expected_size {
+            let _ = fs::remove_file(partial_path);
+            return Err(anyhow::anyhow!(
+                "download incomplete: expected {} bytes, got {}",
+                expected_size,
+                actual
+            ));
         }
 
         Self::verify_file_with_events(model_id, partial_path, expected_sha256, emit).await?;

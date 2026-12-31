@@ -1,11 +1,12 @@
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, rems};
 
 use crate::app_handle::AppHandle;
-use crate::commands::audio::AudioDevice;
+use crate::audio_feedback::{SoundType, play_test_sound};
 use crate::i18n::{t, t_with};
 use crate::settings::{
-    AppSettings, AutoSubmitKey, ClipboardHandling, LogLevel, OverlayPosition, OverlayStyle,
-    PasteMethod, RecordingRetentionPeriod, ShortcutActivation, SoundTheme, Theme,
+    AppSettings, AutoSubmitKey, ClipboardHandling, KeyboardImplementation, LogLevel,
+    OverlayPosition, OverlayStyle, PasteMethod, RecordingRetentionPeriod, ShortcutActivation,
+    SoundTheme, Theme, VadBackend,
 };
 use crate::shortcut;
 use crate::ui::components::{
@@ -22,6 +23,18 @@ pub fn set(
     command: impl FnOnce(AppHandle) -> Result<(), String> + Send + 'static,
 ) {
     SettingsStore::global(cx).update(cx, |store, cx| store.update(key, apply, command, cx));
+}
+
+pub fn save(
+    cx: &mut App,
+    key: &'static str,
+    change: impl FnOnce(&mut AppSettings) + Clone + Send + 'static,
+) {
+    let stored = change.clone();
+    set(cx, key, change, move |app| {
+        crate::settings::update(&app, stored);
+        Ok(())
+    });
 }
 
 fn store(cx: &App) -> &SettingsStore {
@@ -62,6 +75,38 @@ pub fn dropdown(
         .into_any_element()
 }
 
+fn choice<T: Copy + PartialEq + 'static>(
+    key: &'static str,
+    title: &str,
+    description: &str,
+    choices: impl IntoIterator<Item = (T, SharedString)>,
+    current: T,
+    cx: &App,
+    on_select: impl Fn(T, &mut App) + 'static,
+) -> AnyElement {
+    let (values, labels): (Vec<T>, Vec<SharedString>) = choices.into_iter().unzip();
+    let selected = values.iter().position(|value| *value == current);
+    let options = labels
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| DropdownOption::new(index.to_string(), label))
+        .collect();
+    dropdown(
+        key,
+        title,
+        description,
+        options,
+        selected.map(|index| index.to_string()).unwrap_or_default(),
+        cx,
+        move |index, cx| {
+            let index = index.parse::<usize>().ok();
+            if let Some(value) = index.and_then(|index| values.get(index)) {
+                on_select(*value, cx);
+            }
+        },
+    )
+}
+
 pub fn shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
     activation_row(
         "shortcut_activation",
@@ -69,12 +114,9 @@ pub fn shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
         s.shortcut_activation,
         cx,
         |activation, cx| {
-            set(
-                cx,
-                "shortcut_activation",
-                move |s| s.shortcut_activation = activation,
-                move |app| shortcut::change_shortcut_activation_setting(app, activation),
-            );
+            save(cx, "shortcut_activation", move |s| {
+                s.shortcut_activation = activation
+            });
         },
     )
 }
@@ -86,12 +128,9 @@ pub fn annotate_shortcut_activation(s: &AppSettings, cx: &App) -> AnyElement {
         s.annotate_shortcut_activation,
         cx,
         |activation, cx| {
-            set(
-                cx,
-                "annotate_shortcut_activation",
-                move |s| s.annotate_shortcut_activation = activation,
-                move |app| shortcut::change_annotate_shortcut_activation_setting(app, activation),
-            );
+            save(cx, "annotate_shortcut_activation", move |s| {
+                s.annotate_shortcut_activation = activation
+            });
         },
     )
 }
@@ -104,12 +143,9 @@ pub fn annotate_prepare_videos(s: &AppSettings, cx: &App) -> AnyElement {
         s.annotate_prepare_videos,
         cx,
         |enabled, cx| {
-            set(
-                cx,
-                "annotate_prepare_videos",
-                move |s| s.annotate_prepare_videos = enabled,
-                move |app| shortcut::change_annotate_prepare_videos_setting(app, enabled),
-            );
+            save(cx, "annotate_prepare_videos", move |s| {
+                s.annotate_prepare_videos = enabled
+            });
         },
     )
 }
@@ -161,16 +197,16 @@ fn activation_row(
         .into_any_element()
 }
 
-fn device_options(devices: &[AudioDevice]) -> Vec<DropdownOption> {
+fn device_options(devices: &[String]) -> Vec<DropdownOption> {
     devices
         .iter()
-        .map(|d| {
-            let label = if d.name == "Default" {
+        .map(|name| {
+            let label = if name == "Default" {
                 t("settings.sound.defaultDevice")
             } else {
-                d.name.clone().into()
+                name.clone().into()
             };
-            DropdownOption::new(d.name.clone(), label)
+            DropdownOption::new(name.clone(), label)
         })
         .collect()
 }
@@ -182,14 +218,6 @@ fn device_selected(value: &Option<String>) -> SharedString {
     }
 }
 
-fn device_value(name: &str) -> String {
-    if name == "Default" {
-        "default".into()
-    } else {
-        name.into()
-    }
-}
-
 pub fn output_device(s: &AppSettings, disabled: bool, cx: &App) -> AnyElement {
     let store = store(cx);
     device_row(
@@ -198,7 +226,6 @@ pub fn output_device(s: &AppSettings, disabled: bool, cx: &App) -> AnyElement {
             reset_id: "reset-output",
             title: "settings.sound.outputDevice.title",
             description: "settings.sound.outputDevice.description",
-            loading: "settings.sound.outputDevice.loading",
             placeholder: "settings.sound.outputDevice.placeholder",
             devices: &store.output_devices,
             selected: &s.selected_output_device,
@@ -206,14 +233,10 @@ pub fn output_device(s: &AppSettings, disabled: bool, cx: &App) -> AnyElement {
             refresh: SettingsStore::refresh_output_devices,
         },
         |name, cx| {
-            let value = device_value(&name);
-            let stored = (value != "default").then(|| value.clone());
-            set(
-                cx,
-                "selected_output_device",
-                move |s| s.selected_output_device = stored,
-                move |app| crate::commands::audio::set_selected_output_device(app, value),
-            );
+            let stored = (name != "Default").then_some(name);
+            save(cx, "selected_output_device", move |s| {
+                s.selected_output_device = stored
+            });
         },
         cx,
     )
@@ -227,7 +250,6 @@ pub fn clamshell_microphone(s: &AppSettings, cx: &App) -> AnyElement {
             reset_id: "reset-clamshell",
             title: "settings.debug.clamshellMicrophone.title",
             description: "settings.debug.clamshellMicrophone.description",
-            loading: "common.loading",
             placeholder: "settings.sound.microphone.placeholder",
             devices: &store.audio_devices,
             selected: &s.clamshell_microphone,
@@ -235,14 +257,10 @@ pub fn clamshell_microphone(s: &AppSettings, cx: &App) -> AnyElement {
             refresh: SettingsStore::refresh_audio_devices,
         },
         |name, cx| {
-            let value = device_value(&name);
-            let stored = (value != "default").then(|| value.clone());
-            set(
-                cx,
-                "clamshell_microphone",
-                move |s| s.clamshell_microphone = stored,
-                move |app| crate::commands::audio::set_clamshell_microphone(app, value),
-            );
+            let stored = (name != "Default").then_some(name);
+            save(cx, "clamshell_microphone", move |s| {
+                s.clamshell_microphone = stored
+            });
         },
         cx,
     )
@@ -253,9 +271,8 @@ struct DeviceRow<'a> {
     reset_id: &'static str,
     title: &'static str,
     description: &'static str,
-    loading: &'static str,
     placeholder: &'static str,
-    devices: &'a [AudioDevice],
+    devices: &'a [String],
     selected: &'a Option<String>,
     disabled: bool,
     refresh: fn(&mut SettingsStore, &mut gpui::Context<SettingsStore>),
@@ -283,7 +300,7 @@ fn device_row(
                     Dropdown::new(row.id, device_options(row.devices))
                         .selected(Some(device_selected(row.selected)))
                         .placeholder(t(if loading {
-                            row.loading
+                            "common.loading"
                         } else {
                             row.placeholder
                         }))
@@ -311,12 +328,9 @@ pub fn recording_output_volume(s: &AppSettings) -> AnyElement {
     )
     .format(|v| format!("{}%", (v * 100.).round() as i64))
     .on_change(|v, _, cx| {
-        set(
-            cx,
-            "recording_output_volume",
-            move |s| s.recording_output_volume = v,
-            move |app| shortcut::change_recording_output_volume_setting(app, v),
-        )
+        save(cx, "recording_output_volume", move |s| {
+            s.recording_output_volume = v
+        })
     })
     .into_any_element()
 }
@@ -329,12 +343,9 @@ pub fn translate_to_english(s: &AppSettings, cx: &App) -> AnyElement {
         s.translate_to_english,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "translate_to_english",
-                move |s| s.translate_to_english = v,
-                move |app| shortcut::change_translate_to_english_setting(app, v),
-            )
+            save(cx, "translate_to_english", move |s| {
+                s.translate_to_english = v
+            })
         },
     )
 }
@@ -346,14 +357,7 @@ pub fn vad_enabled(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.advanced.voiceActivityDetection.description",
         s.vad_enabled,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "vad_enabled",
-                move |s| s.vad_enabled = v,
-                move |app| shortcut::change_vad_enabled_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "vad_enabled", move |s| s.vad_enabled = v),
     )
 }
 
@@ -364,14 +368,7 @@ pub fn audio_feedback(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.sound.audioFeedback.description",
         s.audio_feedback,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "audio_feedback",
-                move |s| s.audio_feedback = v,
-                move |app| shortcut::change_audio_feedback_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "audio_feedback", move |s| s.audio_feedback = v),
     )
 }
 
@@ -386,12 +383,9 @@ pub fn volume(s: &AppSettings, disabled: bool) -> AnyElement {
     .disabled(disabled)
     .format(|v| format!("{}%", (v * 100.).round() as i64))
     .on_change(|v, _, cx| {
-        set(
-            cx,
-            "audio_feedback_volume",
-            move |s| s.audio_feedback_volume = v,
-            move |app| shortcut::change_audio_feedback_volume_setting(app, v),
-        )
+        save(cx, "audio_feedback_volume", move |s| {
+            s.audio_feedback_volume = v
+        })
     })
     .into_any_element()
 }
@@ -404,12 +398,9 @@ pub fn filler_word_removal(s: &AppSettings, cx: &App) -> AnyElement {
         s.filler_word_removal_enabled,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "filler_word_removal_enabled",
-                move |s| s.filler_word_removal_enabled = v,
-                move |app| shortcut::change_filler_word_removal_enabled_setting(app, v),
-            )
+            save(cx, "filler_word_removal_enabled", move |s| {
+                s.filler_word_removal_enabled = v
+            })
         },
     )
 }
@@ -422,17 +413,14 @@ pub fn append_trailing_space(s: &AppSettings, cx: &App) -> AnyElement {
         s.append_trailing_space,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "append_trailing_space",
-                move |s| s.append_trailing_space = v,
-                move |app| shortcut::change_append_trailing_space_setting(app, v),
-            )
+            save(cx, "append_trailing_space", move |s| {
+                s.append_trailing_space = v
+            })
         },
     )
 }
 
-pub fn paste_method_value(method: PasteMethod) -> &'static str {
+fn paste_method_value(method: PasteMethod) -> &'static str {
     match method {
         PasteMethod::CtrlV => "ctrl_v",
         PasteMethod::Direct => "direct",
@@ -440,7 +428,7 @@ pub fn paste_method_value(method: PasteMethod) -> &'static str {
     }
 }
 
-pub fn paste_method_options(current: PasteMethod) -> Vec<DropdownOption> {
+fn paste_method_options(current: PasteMethod) -> Vec<DropdownOption> {
     let mut options = vec![DropdownOption::new(
         "ctrl_v",
         t_with(
@@ -461,40 +449,46 @@ pub fn paste_method_options(current: PasteMethod) -> Vec<DropdownOption> {
     options
 }
 
-pub fn clipboard_handling(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.clipboard_handling {
-        ClipboardHandling::DontModify => "dont_modify",
-        ClipboardHandling::CopyToClipboard => "copy_to_clipboard",
-    };
+pub fn paste_method(s: &AppSettings, cx: &App) -> AnyElement {
     dropdown(
+        "paste_method",
+        "settings.advanced.pasteMethod.title",
+        "settings.advanced.pasteMethod.description",
+        paste_method_options(s.paste_method),
+        paste_method_value(s.paste_method),
+        cx,
+        |value, cx| {
+            let method = match value.as_ref() {
+                "direct" => PasteMethod::Direct,
+                "none" => PasteMethod::None,
+                _ => PasteMethod::CtrlV,
+            };
+            save(cx, "paste_method", move |s| s.paste_method = method);
+        },
+    )
+}
+
+pub fn clipboard_handling(s: &AppSettings, cx: &App) -> AnyElement {
+    choice(
         "clipboard_handling",
         "settings.advanced.clipboardHandling.title",
         "settings.advanced.clipboardHandling.description",
-        vec![
-            DropdownOption::new(
-                "dont_modify",
+        [
+            (
+                ClipboardHandling::DontModify,
                 t("settings.advanced.clipboardHandling.options.dontModify"),
             ),
-            DropdownOption::new(
-                "copy_to_clipboard",
+            (
+                ClipboardHandling::CopyToClipboard,
                 t("settings.advanced.clipboardHandling.options.copyToClipboard"),
             ),
         ],
-        selected,
+        s.clipboard_handling,
         cx,
-        |value, cx| {
-            let handling = if value.as_ref() == "copy_to_clipboard" {
-                ClipboardHandling::CopyToClipboard
-            } else {
-                ClipboardHandling::DontModify
-            };
-            let value = value.to_string();
-            set(
-                cx,
-                "clipboard_handling",
-                move |s| s.clipboard_handling = handling,
-                move |app| shortcut::change_clipboard_handling_setting(app, value),
-            )
+        |handling, cx| {
+            save(cx, "clipboard_handling", move |s| {
+                s.clipboard_handling = handling
+            })
         },
     )
 }
@@ -531,13 +525,7 @@ fn submit_key_options() -> Vec<DropdownOption> {
 
 fn set_submit_key(value: &str, cx: &mut App) {
     let key = parse_submit_key(value);
-    let value = value.to_string();
-    set(
-        cx,
-        "auto_submit_key",
-        move |s| s.auto_submit_key = key,
-        move |app| shortcut::change_auto_submit_key_setting(app, value),
-    );
+    save(cx, "auto_submit_key", move |s| s.auto_submit_key = key);
 }
 
 pub fn auto_submit(s: &AppSettings, cx: &App) -> AnyElement {
@@ -561,22 +549,12 @@ pub fn auto_submit(s: &AppSettings, cx: &App) -> AnyElement {
                 .disabled(store.is_updating("auto_submit") || store.is_updating("auto_submit_key"))
                 .on_select(move |value, _, cx| {
                     if value.as_ref() == "off" {
-                        set(
-                            cx,
-                            "auto_submit",
-                            |s| s.auto_submit = false,
-                            |app| shortcut::change_auto_submit_setting(app, false),
-                        );
+                        save(cx, "auto_submit", |s| s.auto_submit = false);
                         return;
                     }
                     set_submit_key(value, cx);
                     if !was_enabled {
-                        set(
-                            cx,
-                            "auto_submit",
-                            |s| s.auto_submit = true,
-                            |app| shortcut::change_auto_submit_setting(app, true),
-                        );
+                        save(cx, "auto_submit", |s| s.auto_submit = true);
                     }
                 }),
         )
@@ -624,106 +602,77 @@ pub fn app_language(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn theme(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.theme {
-        Theme::System => "system",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
-    };
-    dropdown(
+    choice(
         "theme",
         "theme.title",
         "theme.description",
-        vec![
-            DropdownOption::new("system", t("theme.options.system")),
-            DropdownOption::new("light", t("theme.options.light")),
-            DropdownOption::new("dark", t("theme.options.dark")),
+        [
+            (Theme::System, t("theme.options.system")),
+            (Theme::Light, t("theme.options.light")),
+            (Theme::Dark, t("theme.options.dark")),
         ],
-        selected,
+        s.theme,
         cx,
-        |value, cx| {
-            let theme = match value.as_ref() {
-                "light" => Theme::Light,
-                "dark" => Theme::Dark,
-                _ => Theme::System,
-            };
+        |theme, cx| {
             crate::ui::theme::apply_theme_setting(theme, cx);
-            let value = value.to_string();
-            set(
-                cx,
-                "theme",
-                move |s| s.theme = theme,
-                move |app| shortcut::change_theme_setting(app, value),
-            )
+            save(cx, "theme", move |s| s.theme = theme)
         },
     )
 }
 
 pub fn overlay(s: &AppSettings, cx: &App) -> Vec<AnyElement> {
-    let style = match s.overlay_style {
-        OverlayStyle::None => "none",
-        OverlayStyle::Minimal => "minimal",
-        OverlayStyle::Live => "live",
-    };
-    let mut rows = vec![dropdown(
+    let mut rows = vec![choice(
         "overlay_style",
         "settings.advanced.overlay.style.title",
         "settings.advanced.overlay.style.description",
-        vec![
-            DropdownOption::new("none", t("settings.advanced.overlay.style.options.none")),
-            DropdownOption::new(
-                "minimal",
+        [
+            (
+                OverlayStyle::None,
+                t("settings.advanced.overlay.style.options.none"),
+            ),
+            (
+                OverlayStyle::Minimal,
                 t("settings.advanced.overlay.style.options.minimal"),
             ),
-            DropdownOption::new("live", t("settings.advanced.overlay.style.options.live")),
+            (
+                OverlayStyle::Live,
+                t("settings.advanced.overlay.style.options.live"),
+            ),
         ],
-        style,
+        s.overlay_style,
         cx,
-        |value, cx| {
-            let style = match value.as_ref() {
-                "none" => OverlayStyle::None,
-                "minimal" => OverlayStyle::Minimal,
-                _ => OverlayStyle::Live,
-            };
-            let value = value.to_string();
+        |style, cx| {
             set(
                 cx,
                 "overlay_style",
                 move |s| s.overlay_style = style,
-                move |app| shortcut::change_overlay_style_setting(app, value),
+                move |app| shortcut::change_overlay_style_setting(app, style),
             )
         },
     )];
     if s.overlay_style != OverlayStyle::None {
-        let position = if s.overlay_position == OverlayPosition::Top {
-            "top"
-        } else {
-            "bottom"
-        };
-        rows.push(dropdown(
+        rows.push(choice(
             "overlay_position",
             "settings.advanced.overlay.position.title",
             "settings.advanced.overlay.position.description",
-            vec![
-                DropdownOption::new(
-                    "bottom",
+            [
+                (
+                    OverlayPosition::Bottom,
                     t("settings.advanced.overlay.position.options.bottom"),
                 ),
-                DropdownOption::new("top", t("settings.advanced.overlay.position.options.top")),
+                (
+                    OverlayPosition::Top,
+                    t("settings.advanced.overlay.position.options.top"),
+                ),
             ],
-            position,
+            s.overlay_position,
             cx,
-            |value, cx| {
-                let position = if value.as_ref() == "top" {
-                    OverlayPosition::Top
-                } else {
-                    OverlayPosition::Bottom
-                };
-                let value = value.to_string();
+            |position, cx| {
                 set(
                     cx,
                     "overlay_position",
                     move |s| s.overlay_position = position,
-                    move |app| shortcut::change_overlay_position_setting(app, value),
+                    move |app| shortcut::change_overlay_position_setting(app, position),
                 )
             },
         ));
@@ -738,14 +687,7 @@ pub fn start_hidden(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.advanced.startHidden.description",
         s.start_hidden,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "start_hidden",
-                move |s| s.start_hidden = v,
-                move |app| shortcut::change_start_hidden_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "start_hidden", move |s| s.start_hidden = v),
     )
 }
 
@@ -793,12 +735,9 @@ pub fn show_whats_new(s: &AppSettings, cx: &App) -> AnyElement {
         s.show_whats_new_on_update,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "show_whats_new_on_update",
-                move |s| s.show_whats_new_on_update = v,
-                move |app| shortcut::change_show_whats_new_on_update_setting(app, v),
-            )
+            save(cx, "show_whats_new_on_update", move |s| {
+                s.show_whats_new_on_update = v
+            })
         },
     )
 }
@@ -860,12 +799,9 @@ pub fn experimental(s: &AppSettings, cx: &App) -> AnyElement {
         s.experimental_enabled,
         cx,
         |v, cx| {
-            set(
-                cx,
-                "experimental_enabled",
-                move |s| s.experimental_enabled = v,
-                move |app| shortcut::change_experimental_enabled_setting(app, v),
-            )
+            save(cx, "experimental_enabled", move |s| {
+                s.experimental_enabled = v
+            })
         },
     )
 }
@@ -895,52 +831,38 @@ pub fn lazy_stream_close(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.advanced.lazyStreamClose.description",
         s.lazy_stream_close,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "lazy_stream_close",
-                move |s| s.lazy_stream_close = v,
-                move |app| shortcut::change_lazy_stream_close_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "lazy_stream_close", move |s| s.lazy_stream_close = v),
     )
 }
 
 pub fn vad_backend(s: &AppSettings, cx: &App) -> AnyElement {
-    use crate::settings::VadBackend;
-    let selected = match s.vad_backend {
-        VadBackend::Silero => "silero",
-        VadBackend::Earshot => "earshot",
-    };
-    dropdown(
+    choice(
         "vad_backend",
         "settings.advanced.vadBackend.title",
         "settings.advanced.vadBackend.description",
-        vec![
-            DropdownOption::new("silero", t("settings.advanced.vadBackend.options.silero")),
-            DropdownOption::new("earshot", t("settings.advanced.vadBackend.options.earshot")),
+        [
+            (
+                VadBackend::Silero,
+                t("settings.advanced.vadBackend.options.silero"),
+            ),
+            (
+                VadBackend::Earshot,
+                t("settings.advanced.vadBackend.options.earshot"),
+            ),
         ],
-        selected,
+        s.vad_backend,
         cx,
-        |value, cx| {
-            let backend = if value.as_ref() == "earshot" {
-                VadBackend::Earshot
-            } else {
-                VadBackend::Silero
-            };
+        |backend, cx| {
             SettingsStore::global(cx).update(cx, |store, cx| {
                 let app = store.app().clone();
-                store.update_async(
+                store.update_async_then(
                     "vad_backend",
                     move |s| s.vad_backend = backend,
-                    async move {
-                        let result =
-                            shortcut::change_vad_backend_setting(app.clone(), backend).await;
-                        if let Err(error) = &result {
-                            let error = error.clone();
-                            app.with_ui(move |cx| crate::ui::toast::error(error, cx));
+                    shortcut::change_vad_backend_setting(app, backend),
+                    |result, cx| {
+                        if let Err(error) = result {
+                            crate::ui::toast::error(error, cx);
                         }
-                        result
                     },
                     cx,
                 )
@@ -950,29 +872,23 @@ pub fn vad_backend(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn keyboard_implementation(s: &AppSettings, cx: &App) -> AnyElement {
-    use crate::settings::KeyboardImplementation;
-    let selected = match s.keyboard_implementation {
-        KeyboardImplementation::Tauri => "tauri",
-        KeyboardImplementation::HandyKeys => "handy_keys",
-    };
-    dropdown(
+    choice(
         "keyboard_implementation",
         "settings.debug.keyboardImplementation.title",
         "settings.debug.keyboardImplementation.description",
-        vec![
-            DropdownOption::new(
-                "tauri",
+        [
+            (
+                KeyboardImplementation::Tauri,
                 t("settings.debug.keyboardImplementation.options.globalHotkey"),
             ),
-            DropdownOption::new(
-                "handy_keys",
+            (
+                KeyboardImplementation::HandyKeys,
                 t("settings.debug.keyboardImplementation.options.keyboardListener"),
             ),
         ],
-        selected,
+        s.keyboard_implementation,
         cx,
-        |value, cx| {
-            let implementation = value.to_string();
+        |implementation, cx| {
             let app = AppHandle::global().clone();
             cx.spawn(async move |cx| {
                 let result = crate::runtime::spawn_blocking(move || {
@@ -984,8 +900,8 @@ pub fn keyboard_implementation(s: &AppSettings, cx: &App) -> AnyElement {
                 let _ = cx.update(|cx| {
                     match result {
                         Err(error) => crate::ui::toast::error(error, cx),
-                        Ok(result) => {
-                            if !result.reset_bindings.is_empty() {
+                        Ok(reset_bindings) => {
+                            if !reset_bindings.is_empty() {
                                 crate::ui::toast::warning(
                                     t("settings.debug.keyboardImplementation.bindingsReset"),
                                     cx,
@@ -1005,7 +921,6 @@ pub fn directory_row(
     title: &str,
     description: &str,
     path: Result<String, String>,
-    open: fn(AppHandle) -> Result<(), String>,
     error_replaces_row: bool,
     cx: &App,
 ) -> AnyElement {
@@ -1024,10 +939,10 @@ pub fn directory_row(
     let body = match path {
         Ok(path) => crate::ui::components::path_display(
             SharedString::from(format!("open-{title}")),
-            path.into(),
+            path.clone().into(),
             move |_, _, _| {
-                if let Err(e) = open(AppHandle::global().clone()) {
-                    log::error!("{e}");
+                if let Err(e) = open::that_detached(&path) {
+                    log::error!("Failed to open {path}: {e}");
                 }
             },
             cx,
@@ -1052,34 +967,20 @@ pub fn directory_row(
 }
 
 pub fn log_level(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.log_level {
-        LogLevel::Error => "error",
-        LogLevel::Warn => "warn",
-        LogLevel::Info => "info",
-        LogLevel::Debug => "debug",
-        LogLevel::Trace => "trace",
-    };
-    dropdown(
+    choice(
         "log_level",
         "settings.debug.logLevel.title",
         "settings.debug.logLevel.description",
-        vec![
-            DropdownOption::new("error", t("settings.debug.logLevel.options.error")),
-            DropdownOption::new("warn", t("settings.debug.logLevel.options.warn")),
-            DropdownOption::new("info", t("settings.debug.logLevel.options.info")),
-            DropdownOption::new("debug", t("settings.debug.logLevel.options.debug")),
-            DropdownOption::new("trace", t("settings.debug.logLevel.options.trace")),
+        [
+            (LogLevel::Error, t("settings.debug.logLevel.options.error")),
+            (LogLevel::Warn, t("settings.debug.logLevel.options.warn")),
+            (LogLevel::Info, t("settings.debug.logLevel.options.info")),
+            (LogLevel::Debug, t("settings.debug.logLevel.options.debug")),
+            (LogLevel::Trace, t("settings.debug.logLevel.options.trace")),
         ],
-        selected,
+        s.log_level,
         cx,
-        |value, cx| {
-            let level = match value.as_ref() {
-                "error" => LogLevel::Error,
-                "warn" => LogLevel::Warn,
-                "info" => LogLevel::Info,
-                "trace" => LogLevel::Trace,
-                _ => LogLevel::Debug,
-            };
+        |level, cx| {
             set(
                 cx,
                 "log_level",
@@ -1126,13 +1027,7 @@ pub fn sound_theme(s: &AppSettings, cx: &App) -> AnyElement {
                                 "custom" => SoundTheme::Custom,
                                 _ => SoundTheme::Marimba,
                             };
-                            let value = value.to_string();
-                            set(
-                                cx,
-                                "sound_theme",
-                                move |s| s.sound_theme = theme,
-                                move |app| shortcut::change_sound_theme_setting(app, value),
-                            )
+                            save(cx, "sound_theme", move |s| s.sound_theme = theme)
                         }),
                 )
                 .child(
@@ -1144,12 +1039,8 @@ pub fn sound_theme(s: &AppSettings, cx: &App) -> AnyElement {
                         .on_click(|_, _, _| {
                             let app = AppHandle::global().clone();
                             crate::runtime::spawn(async move {
-                                crate::commands::audio::play_test_sound(
-                                    app.clone(),
-                                    "start".into(),
-                                )
-                                .await;
-                                crate::commands::audio::play_test_sound(app, "stop".into()).await;
+                                play_test_sound(&app, SoundType::Start);
+                                play_test_sound(&app, SoundType::Stop);
                             });
                         }),
                 ),
@@ -1167,24 +1058,18 @@ pub fn word_correction_threshold(s: &AppSettings) -> AnyElement {
     )
     .on_change(|v, _, cx| {
         let v = v as f64;
-        set(
-            cx,
-            "word_correction_threshold",
-            move |s| s.word_correction_threshold = v,
-            move |app| shortcut::change_word_correction_threshold_setting(app, v),
-        )
+        save(cx, "word_correction_threshold", move |s| {
+            s.word_correction_threshold = v
+        })
     })
     .on_reset(|_, cx| {
         let v = SettingsStore::global(cx)
             .read(cx)
             .defaults
             .word_correction_threshold;
-        set(
-            cx,
-            "word_correction_threshold",
-            move |s| s.word_correction_threshold = v,
-            move |app| shortcut::change_word_correction_threshold_setting(app, v),
-        )
+        save(cx, "word_correction_threshold", move |s| {
+            s.word_correction_threshold = v
+        })
     })
     .into_any_element()
 }
@@ -1199,18 +1084,17 @@ fn ms_slider(
     step: f32,
     apply: fn(&mut AppSettings, u64),
     default: fn(&AppSettings) -> u64,
-    command: fn(AppHandle, u64) -> Result<(), String>,
 ) -> AnyElement {
     Slider::new(key, t(title), t(description), value as f32, range)
         .step(step)
         .format(|v| format!("{}ms", v.round() as i64))
         .on_change(move |v, _, cx| {
             let v = v.round() as u64;
-            set(cx, key, move |s| apply(s, v), move |app| command(app, v))
+            save(cx, key, move |s| apply(s, v));
         })
         .on_reset(move |_, cx| {
             let v = default(&SettingsStore::global(cx).read(cx).defaults);
-            set(cx, key, move |s| apply(s, v), move |app| command(app, v))
+            save(cx, key, move |s| apply(s, v));
         })
         .into_any_element()
 }
@@ -1225,7 +1109,6 @@ pub fn paste_delay(s: &AppSettings) -> AnyElement {
         10.,
         |s, v| s.paste_delay_ms = v,
         |d| d.paste_delay_ms,
-        shortcut::change_paste_delay_ms_setting,
     )
 }
 
@@ -1239,7 +1122,6 @@ pub fn paste_delay_after(s: &AppSettings) -> AnyElement {
         10.,
         |s, v| s.paste_delay_after_ms = v,
         |d| d.paste_delay_after_ms,
-        shortcut::change_paste_delay_after_ms_setting,
     )
 }
 
@@ -1253,7 +1135,6 @@ pub fn hold_threshold(s: &AppSettings) -> AnyElement {
         50.,
         |s, v| s.hold_threshold_ms = v,
         |d| d.hold_threshold_ms,
-        shortcut::change_hold_threshold_ms_setting,
     )
 }
 
@@ -1267,7 +1148,6 @@ pub fn recording_buffer(s: &AppSettings) -> AnyElement {
         50.,
         |s, v| s.extra_recording_buffer_ms = v,
         |d| d.extra_recording_buffer_ms,
-        shortcut::change_extra_recording_buffer_setting,
     )
 }
 
@@ -1278,14 +1158,7 @@ pub fn reliable_paste(s: &AppSettings, cx: &App) -> AnyElement {
         "settings.debug.reliablePaste.description",
         s.reliable_paste,
         cx,
-        |v, cx| {
-            set(
-                cx,
-                "reliable_paste",
-                move |s| s.reliable_paste = v,
-                move |app| shortcut::change_reliable_paste_setting(app, v),
-            )
-        },
+        |v, cx| save(cx, "reliable_paste", move |s| s.reliable_paste = v),
     )
 }
 
@@ -1311,66 +1184,58 @@ pub fn always_on_microphone(s: &AppSettings, cx: &App) -> AnyElement {
 }
 
 pub fn recording_retention(s: &AppSettings, cx: &App) -> AnyElement {
-    let selected = match s.recording_retention_period {
-        RecordingRetentionPeriod::Never => "never",
-        RecordingRetentionPeriod::PreserveLimit => "preserve_limit",
-        RecordingRetentionPeriod::Days3 => "days3",
-        RecordingRetentionPeriod::Weeks2 => "weeks2",
-        RecordingRetentionPeriod::Months3 => "months3",
-    };
-    SettingContainer::new(t("settings.debug.recordingRetention.title"))
-        .description(t("settings.debug.recordingRetention.description"))
-        .child(
-            Dropdown::new(
-                "recording_retention_period",
-                vec![
-                    DropdownOption::new("never", t("settings.debug.recordingRetention.never")),
-                    DropdownOption::new(
-                        "preserve_limit",
-                        t_with(
-                            "settings.debug.recordingRetention.preserveLimit",
-                            &[("count", &s.history_limit)],
-                        ),
-                    ),
-                    DropdownOption::new("days3", t("settings.debug.recordingRetention.days3")),
-                    DropdownOption::new("weeks2", t("settings.debug.recordingRetention.weeks2")),
-                    DropdownOption::new("months3", t("settings.debug.recordingRetention.months3")),
-                ],
-            )
-            .selected(Some(selected))
-            .placeholder(t("settings.debug.recordingRetention.placeholder"))
-            .disabled(store(cx).is_updating("recording_retention_period"))
-            .on_select(|value, _, cx| {
-                let period = match value.as_ref() {
-                    "never" => RecordingRetentionPeriod::Never,
-                    "days3" => RecordingRetentionPeriod::Days3,
-                    "weeks2" => RecordingRetentionPeriod::Weeks2,
-                    "months3" => RecordingRetentionPeriod::Months3,
-                    _ => RecordingRetentionPeriod::PreserveLimit,
-                };
-                let value = value.to_string();
-                SettingsStore::global(cx).update(cx, |store, cx| {
-                    let app = store.app().clone();
-                    store.update_async(
-                        "recording_retention_period",
-                        move |s| s.recording_retention_period = period,
-                        async move {
-                            let hm = app
-                                .state::<std::sync::Arc<crate::managers::history::HistoryManager>>(
-                                );
-                            crate::commands::history::update_recording_retention_period(
-                                app.clone(),
-                                hm,
-                                value,
-                            )
-                            .await
-                        },
-                        cx,
-                    )
-                });
-            }),
-        )
-        .into_any_element()
+    choice(
+        "recording_retention_period",
+        "settings.debug.recordingRetention.title",
+        "settings.debug.recordingRetention.description",
+        [
+            (
+                RecordingRetentionPeriod::Never,
+                t("settings.debug.recordingRetention.never"),
+            ),
+            (
+                RecordingRetentionPeriod::PreserveLimit,
+                t_with(
+                    "settings.debug.recordingRetention.preserveLimit",
+                    &[("count", &s.history_limit)],
+                ),
+            ),
+            (
+                RecordingRetentionPeriod::Days3,
+                t("settings.debug.recordingRetention.days3"),
+            ),
+            (
+                RecordingRetentionPeriod::Weeks2,
+                t("settings.debug.recordingRetention.weeks2"),
+            ),
+            (
+                RecordingRetentionPeriod::Months3,
+                t("settings.debug.recordingRetention.months3"),
+            ),
+        ],
+        s.recording_retention_period,
+        cx,
+        |period, cx| {
+            SettingsStore::global(cx).update(cx, |store, cx| {
+                let app = store.app().clone();
+                store.update_async(
+                    "recording_retention_period",
+                    move |s| s.recording_retention_period = period,
+                    async move {
+                        let hm =
+                            app.state::<std::sync::Arc<crate::managers::history::HistoryManager>>();
+                        crate::commands::history::update_recording_retention_period(
+                            app.clone(),
+                            hm,
+                            period,
+                        )
+                        .await
+                    },
+                    cx,
+                )
+            });
+        },
+    )
 }
 
 pub fn field_label(text: SharedString) -> impl IntoElement {

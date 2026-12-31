@@ -1,4 +1,3 @@
-use std::fmt;
 use std::str::FromStr;
 
 use crate::shortcut::keys::error::{Error, Result};
@@ -115,32 +114,11 @@ impl Hotkey {
     }
 }
 
-impl fmt::Display for Hotkey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.modifiers.is_empty() {
-            if let Some(key) = &self.key {
-                write!(f, "{}", key)
-            } else {
-                write!(f, "(none)")
-            }
-        } else if let Some(key) = &self.key {
-            write!(f, "{}+{}", self.modifiers, key)
-        } else {
-            write!(f, "{}", self.modifiers)
-        }
-    }
-}
-
 impl FromStr for Hotkey {
     type Err = Error;
 
     /// Parse a hotkey from a string like "Cmd+Shift+K" or "Ctrl+Space"
     fn from_str(s: &str) -> Result<Self> {
-        let s = s.trim();
-        if s.is_empty() {
-            return Err(Error::EmptyHotkey);
-        }
-
         let parts: Vec<&str> = s.split('+').map(|p| p.trim()).collect();
 
         let mut modifiers = Modifiers::empty();
@@ -171,9 +149,7 @@ impl FromStr for Hotkey {
 /// The state of a hotkey (pressed or released)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HotkeyState {
-    /// The hotkey was just pressed
     Pressed,
-    /// The hotkey was just released
     Released,
 }
 
@@ -184,7 +160,6 @@ pub struct HotkeyEvent {
     pub state: HotkeyState,
 }
 
-/// Event emitted during key recording
 #[derive(Debug, Clone, Copy)]
 pub struct KeyEvent {
     pub modifiers: Modifiers,
@@ -218,13 +193,13 @@ mod tests {
     }
 
     #[test]
-    fn displays_modifiers_before_the_key() {
+    fn writes_modifiers_before_the_key() {
         let hotkey = Hotkey::new(Modifiers::CMD | Modifiers::SHIFT, Key::K).unwrap();
-        assert_eq!(hotkey.to_string(), "Shift+Cmd+K");
+        assert_eq!(hotkey.to_handy_string(), "shift+command+k");
     }
 
     #[test]
-    fn hotkey_display_roundtrip_keypad() {
+    fn keypad_hotkeys_survive_a_roundtrip() {
         let keypad_keys = [
             Key::KeypadPlus,
             Key::KeypadMinus,
@@ -237,14 +212,14 @@ mod tests {
         ];
         for key in keypad_keys {
             let hotkey = Hotkey::new(Modifiers::empty(), key).unwrap();
-            let displayed = format!("{}", hotkey);
+            let displayed = hotkey.to_handy_string();
             let parsed: Hotkey = displayed.parse().unwrap_or_else(|e| {
                 panic!("Failed to parse '{}' (from {:?}): {}", displayed, key, e)
             });
             assert_eq!(parsed, hotkey, "Key-only roundtrip failed for {:?}", key);
 
             let hotkey = Hotkey::new(Modifiers::CMD, key).unwrap();
-            let displayed = format!("{}", hotkey);
+            let displayed = hotkey.to_handy_string();
             let parsed: Hotkey = displayed.parse().unwrap_or_else(|e| {
                 panic!(
                     "Failed to parse '{}' (from Cmd+{:?}): {}",
@@ -262,5 +237,6 @@ mod tests {
         assert!(Hotkey::new(Modifiers::empty(), Key::F1).is_ok());
 
         assert!(Hotkey::new(Modifiers::empty(), None).is_err());
+        assert!(" ".parse::<Hotkey>().is_err());
     }
 }

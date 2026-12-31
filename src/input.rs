@@ -1,5 +1,4 @@
-use crate::app_handle::AppHandle;
-use enigo::{Enigo, Key, Keyboard, Mouse, Settings};
+use enigo::{Enigo, Key, Keyboard, Settings};
 use std::sync::Mutex;
 
 mod macos {
@@ -151,12 +150,6 @@ impl EnigoState {
             .map_err(|e| format!("Failed to initialize Enigo: {}", e))?;
         Ok(Self(Mutex::new(enigo)))
     }
-}
-
-pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
-    let enigo_state = app_handle.try_state::<EnigoState>()?;
-    let enigo = enigo_state.0.lock().ok()?;
-    enigo.location().ok()
 }
 
 const MODIFIER_HOLD_FOR_APPS_THAT_POLL_KEYS_MS: u64 = 100;

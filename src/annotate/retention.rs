@@ -141,7 +141,6 @@ fn recording() -> bool {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
-    #[serde(default)]
     created_at_ms: Option<u64>,
 }
 
@@ -202,8 +201,7 @@ pub fn plan(captures: &Path, policy: &Policy, now: SystemTime) -> Vec<Action> {
         };
         let age_ms = now_ms.saturating_sub(created);
         let unchanged_ms = changed_ago(&dir, now).map_or(0, |ago| ago.as_millis() as u64);
-        let settled = |ms: u64| age_ms >= ms && unchanged_ms >= ms;
-        if !settled(DAY_MS) {
+        if age_ms < DAY_MS || unchanged_ms < DAY_MS {
             continue;
         }
         let due = |days: Option<u32>| days.is_some_and(|d| age_ms >= u64::from(d.max(1)) * DAY_MS);
@@ -259,14 +257,9 @@ fn size_of(path: &Path) -> u64 {
     }
 }
 
-pub fn captures_size(captures: &Path) -> u64 {
-    size_of(captures)
-}
-
 /// The captures folder's size on disk, formatted by `format_bytes`.
 pub fn captures_folder_size() -> String {
-    let size =
-        crate::annotate::handoff::default_captures_dir().map_or(0, |dir| captures_size(&dir));
+    let size = crate::annotate::handoff::default_captures_dir().map_or(0, |dir| size_of(&dir));
     format_bytes(size)
 }
 
@@ -360,20 +353,9 @@ pub fn apply(actions: &[Action], policy: &Policy, trasher: Trasher) -> Report {
 }
 
 fn sweep_leftovers(captures: &Path, now: SystemTime) {
-    let Ok(entries) = std::fs::read_dir(captures) else {
-        return;
-    };
-    for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let leftover = name == ".trash-staging";
-        if leftover
-            && modified_ago(&path, now).is_some_and(|ago| ago > Duration::from_secs(6 * 3600))
-        {
-            let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
-        }
+    let path = captures.join(".trash-staging");
+    if modified_ago(&path, now).is_some_and(|ago| ago > Duration::from_secs(6 * 3600)) {
+        let _ = std::fs::remove_dir_all(&path);
     }
 }
 
@@ -404,9 +386,6 @@ fn lower_priority() {
 }
 
 pub fn start() {
-    if WORKER.get().is_some() {
-        return;
-    }
     let (sender, receiver) = flume::unbounded();
     if WORKER.set(sender).is_err() {
         return;
@@ -455,7 +434,7 @@ fn worker(jobs: &flume::Receiver<()>) {
                 actions.len(),
                 policy.media_days,
                 policy.bundle_days,
-                format_bytes(captures_size(&captures)),
+                format_bytes(size_of(&captures)),
             ));
             last_pass = Some(SystemTime::now());
             next_pass = Instant::now() + Duration::from_secs(24 * 3600);
@@ -466,26 +445,6 @@ fn worker(jobs: &flume::Receiver<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "annotate-retention-{tag}-{}-{}",
-                std::process::id(),
-                crate::annotate::bundle::make_bundle_id()
-            ));
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn later() -> SystemTime {
         SystemTime::now() + Duration::from_secs(25 * 3600)
@@ -520,15 +479,11 @@ mod tests {
     }
 
     #[test]
-    fn policy_reads_presets_nulls_and_keeps_other_keys() {
-        let tmp = TempDir::new("config");
-        let path = tmp.0.join("config.json");
+    fn policy_reads_presets_and_nulls() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
         assert_eq!(Policy::load_from(&path), Preset::Week.policy());
-        std::fs::write(
-            &path,
-            r#"{"ingestToken":"abc","agentHost":"studio","retention":{"mediaDays":null}}"#,
-        )
-        .unwrap();
+        std::fs::write(&path, r#"{"retention":{"mediaDays":null}}"#).unwrap();
         let loaded = Policy::load_from(&path);
         assert_eq!(
             loaded,
@@ -540,11 +495,6 @@ mod tests {
         assert_eq!(loaded.preset(), None);
         Preset::Forever.policy().save_to(&path).unwrap();
         assert_eq!(Policy::load_from(&path).preset(), Some(Preset::Forever));
-        let config: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(config["ingestToken"], "abc");
-        assert_eq!(config["agentHost"], "studio");
-        assert_eq!(config["retention"]["mediaDays"], serde_json::Value::Null);
         Preset::Month.policy().save_to(&path).unwrap();
         assert_eq!(
             Policy::load_from(&path),
@@ -557,14 +507,14 @@ mod tests {
 
     #[test]
     fn old_media_and_older_bundles_are_planned_for_the_trash() {
-        let tmp = TempDir::new("plan");
-        bundle(&tmp.0, "scrawl-fresh", 0.5);
-        bundle(&tmp.0, "scrawl-week", 3.0);
-        let old = bundle(&tmp.0, "scrawl-old", 8.0);
+        let tmp = tempfile::tempdir().unwrap();
+        bundle(tmp.path(), "scrawl-fresh", 0.5);
+        bundle(tmp.path(), "scrawl-week", 3.0);
+        let old = bundle(tmp.path(), "scrawl-old", 8.0);
         std::fs::create_dir_all(old.join("frames-full")).unwrap();
-        let ancient = bundle(&tmp.0, "scrawl-ancient", 31.0);
+        let ancient = bundle(tmp.path(), "scrawl-ancient", 31.0);
         assert_eq!(
-            planned(&tmp.0, &Policy::default()),
+            planned(tmp.path(), &Policy::default()),
             vec![
                 Action::TrashBundle(ancient),
                 Action::TrashMedia {
@@ -577,47 +527,47 @@ mod tests {
                 },
             ]
         );
-        assert!(planned(&tmp.0, &Preset::Forever.policy()).is_empty());
+        assert!(planned(tmp.path(), &Preset::Forever.policy()).is_empty());
         let short = Policy {
             media_days: Some(0),
             bundle_days: None,
         };
-        assert_eq!(planned(&tmp.0, &short).len(), 3);
+        assert_eq!(planned(tmp.path(), &short).len(), 3);
     }
 
     #[test]
     fn pinned_and_busy_bundles_are_left_alone() {
-        let tmp = TempDir::new("guards");
-        let pinned = bundle(&tmp.0, "scrawl-pinned", 40.0);
+        let tmp = tempfile::tempdir().unwrap();
+        let pinned = bundle(tmp.path(), "scrawl-pinned", 40.0);
         std::fs::write(pinned.join(PINNED), "").unwrap();
-        let busy = bundle(&tmp.0, "scrawl-busy", 40.0);
+        let busy = bundle(tmp.path(), "scrawl-busy", 40.0);
         let held = claim(&busy).unwrap();
         assert!(claim(&busy).is_none(), "one claim at a time");
-        assert!(planned(&tmp.0, &Policy::default()).is_empty());
+        assert!(planned(tmp.path(), &Policy::default()).is_empty());
         drop(held);
         assert_eq!(
-            planned(&tmp.0, &Policy::default()),
+            planned(tmp.path(), &Policy::default()),
             vec![Action::TrashBundle(busy)]
         );
     }
 
     #[test]
     fn recently_changed_folders_wait_a_day() {
-        let tmp = TempDir::new("changed");
-        let arrived = bundle(&tmp.0, "scrawl-arrived", 40.0);
+        let tmp = tempfile::tempdir().unwrap();
+        let arrived = bundle(tmp.path(), "scrawl-arrived", 40.0);
         let today = later() - Duration::from_secs(24 * 3600);
-        assert!(plan(&tmp.0, &Policy::default(), today).is_empty());
+        assert!(plan(tmp.path(), &Policy::default(), today).is_empty());
         assert_eq!(
-            planned(&tmp.0, &Policy::default()),
+            planned(tmp.path(), &Policy::default()),
             vec![Action::TrashBundle(arrived)]
         );
     }
 
     #[test]
     fn applying_moves_media_as_one_folder_and_keeps_the_prompt() {
-        let tmp = TempDir::new("apply");
-        let captures = tmp.0.join("captures");
-        let trash_dir = tmp.0.join("Trash");
+        let tmp = tempfile::tempdir().unwrap();
+        let captures = tmp.path().join("captures");
+        let trash_dir = tmp.path().join("Trash");
         std::fs::create_dir_all(&trash_dir).unwrap();
         let old = bundle(&captures, "scrawl-old", 8.0);
         let ancient = bundle(&captures, "scrawl-ancient", 31.0);

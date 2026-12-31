@@ -9,7 +9,7 @@ use gpui::{
 use super::RowDirection;
 use super::{FocusVisible, Typography, icon};
 use crate::i18n::t;
-use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette, shadow_lg};
+use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette};
 
 #[derive(Clone)]
 pub struct DropdownOption {
@@ -254,23 +254,6 @@ impl RenderOnce for Dropdown {
             .or(self.placeholder.clone())
             .unwrap_or_else(|| crate::i18n::t("common.selectOption"));
 
-        let pick: PickHandler = {
-            let (options, on_select, state) =
-                (options.clone(), self.on_select.clone(), state.clone());
-            Rc::new(move |index, window, cx| {
-                let Some(option) = options.get(index).filter(|o| !o.disabled) else {
-                    return;
-                };
-                if let Some(on_select) = &on_select {
-                    on_select(&option.value, window, cx);
-                }
-                state.update(cx, |state, cx| {
-                    state.open = false;
-                    state.highlight = None;
-                    cx.notify();
-                });
-            })
-        };
         let set_open = {
             let (on_open, state) = (self.on_open.clone(), state.clone());
             Rc::new(
@@ -289,7 +272,19 @@ impl RenderOnce for Dropdown {
                 },
             )
         };
-
+        let pick: PickHandler = {
+            let (options, on_select, set_open) =
+                (options.clone(), self.on_select.clone(), set_open.clone());
+            Rc::new(move |index, window, cx| {
+                let Some(option) = options.get(index).filter(|o| !o.disabled) else {
+                    return;
+                };
+                if let Some(on_select) = &on_select {
+                    on_select(&option.value, window, cx);
+                }
+                set_open(false, None, window, cx);
+            })
+        };
         let disabled = self.disabled;
         let in_popup = crate::ui::popup::hosts(window, cx);
         let custom = self.trigger.take().is_some_and(|build| {
@@ -445,7 +440,7 @@ impl RenderOnce for Dropdown {
                     .border_1()
                     .border_color(p.line)
                     .rounded(px(MENU_RADIUS))
-                    .shadow(shadow_lg())
+                    .shadow_lg()
                     .max_h(rems(15.))
                     .overflow_y_scroll()
                     .text_color(p.text)

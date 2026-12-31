@@ -22,11 +22,8 @@
     "dictate": "Dictat",
     "dictionary": "Diccionari",
     "annotate": "Anotació",
-    "mcp": "MCP",
     "update": {
-      "available": "Actualització disponible",
-      "version": "Versió {{version}}",
-      "button": "Actualitza"
+      "available": "Actualització disponible"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Ràpid i força precís."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Bona precisió i velocitat mitjana."
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Equilibri entre precisió i velocitat."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Bona precisió, però lent."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Només anglès. El millor model per a parlants d'anglès."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Ràpid i precís."
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Molt ràpid, només anglès. Reconeix bé els accents."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Ultraràpid, només anglès."
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Ràpid, només anglès. Bon equilibri entre velocitat i precisió."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Només anglès. Alta qualitat."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Optimitzat per al xinès mandarí de Taiwan. Admet l'alternança de llengües."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Molt ràpid. Xinès, anglès, japonès, coreà i cantonès."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Reconeixement de la parla en rus. Ràpid i precís."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Molt ràpid. Anglès, alemany, castellà i francès. Admet la traducció."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Multilingüe i precís. 25 llengües europees. Admet la traducció."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Un model multilingüe gran, més lent, però molt precís."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Integrat al macOS. S'executa en aquest Mac amb el model de veu d'Apple."
       }
     },
@@ -152,7 +132,6 @@
       "streaming": "Mostra la transcripció en temps real mentre parleu"
     },
     "errors": {
-      "rescan": "No s'han pogut tornar a cercar els models",
       "delete": "No s'ha pogut suprimir el model"
     },
     "builtIn": "Integrat al macOS"
@@ -190,10 +169,9 @@
         },
         "errors": {
           "remove": "No s'ha pogut eliminar la drecera: {{error}}",
-          "restore": "No s'ha pogut restaurar la drecera original",
           "set": "No s'ha pogut definir la drecera: {{error}}",
-          "reset": "No s'ha pogut restablir la drecera al valor original",
-          "updateBinding": "No s'ha pogut actualitzar la drecera"
+          "restore": "No s'ha pogut restaurar la drecera original",
+          "reset": "No s'ha pogut restablir la drecera al valor original"
         },
         "pressKeysOrMouse": "Premeu tecles o un botó del ratolí..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Dispositiu de sortida",
         "description": "Selecciona el dispositiu de sortida d'àudio preferit per als avisos sonors.",
-        "placeholder": "Selecciona un dispositiu de sortida...",
-        "loading": "S'està carregant..."
+        "placeholder": "Selecciona un dispositiu de sortida..."
       },
       "volume": {
         "title": "Volum",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Acceleració del transcribe.cpp",
           "description": "Acceleració per maquinari dels models del transcribe.cpp (família Whisper). L'opció automàtica utilitza la GPU amb Metal si n'hi ha una disponible."
-        },
-        "ort": {
-          "title": "Acceleració ONNX",
-          "description": "Acceleració per maquinari dels models ONNX (Parakeet, Canary, Moonshine, etc.). És possible que els models no puguin transcriure."
         },
         "gpuDevice": {
           "auto": "Automàtica"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Motor de detecció d'activitat de veu",
-        "description": "Trieu el detector utilitzat per filtrar els silencis. L'Earshot és experimental; torneu al Silero si es corta la parla o es conserva el soroll.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Trieu el detector utilitzat per filtrar els silencis. L'Earshot és experimental; torneu al Silero si es corta la parla o es conserva el soroll."
       },
       "fillerWordRemoval": {
         "title": "Elimina les falques",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "URL de base",
-          "description": "URL de base de l'API del proveïdor seleccionat. Només es pot editar la del proveïdor personalitzat.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "El proveïdor seleccionat gestiona l'URL de base."
+          "description": "URL de base de l'API del proveïdor seleccionat. Només es pot editar la del proveïdor personalitzat."
         },
         "apiKey": {
           "title": "Clau de l'API",
@@ -463,7 +430,6 @@
           "title": "Indicació seleccionada",
           "description": "Seleccioneu una plantilla per millorar les transcripcions o creeu-ne una de nova. Utilitzeu ${output} dins del text de la indicació per fer referència a la transcripció enregistrada."
         },
-        "noPrompts": "No hi ha indicacions disponibles",
         "selectPrompt": "Seleccioneu una indicació",
         "createNew": "Creeu una indicació nova",
         "promptLabel": "Nom de la indicació",
@@ -475,8 +441,7 @@
         "deletePrompt": "Suprimiu la indicació",
         "createPrompt": "Creeu la indicació",
         "cancel": "Cancel·leu",
-        "selectToEdit": "Seleccioneu una indicació more amunt per veure'n i editar-ne els detalls.",
-        "createFirst": "Feu clic a «Creeu una indicació nova» més amunt per crear la primera indicació de postprocessament."
+        "selectToEdit": "Seleccioneu una indicació more amunt per veure'n i editar-ne els detalls."
       }
     },
     "stats": {
@@ -492,17 +457,13 @@
       "totalWords": "Paraules dictades",
       "transcriptions": "Dictats",
       "streak_one": "{{count}} dia seguit",
-      "streak_many": "{{count}} de dies seguits",
       "streak_other": "{{count}} dies seguits",
       "longestStreak_one": "Ratxa més llarga: {{count}} dia",
-      "longestStreak_many": "Ratxa més llarga: {{count}} de dies",
       "longestStreak_other": "Ratxa més llarga: {{count}} dies",
       "dayPopover": {
         "words": "Paraules totals",
         "appsUsed": "Aplicacions utilitzades",
-        "topApp": "Aplicació principal",
-        "captures": "Captures",
-        "timeRecorded": "Temps enregistrat"
+        "topApp": "Aplicació principal"
       },
       "less": "Menys",
       "more": "Més",
@@ -564,8 +525,7 @@
       "transcript": "Transcripció",
       "wordCount": "Paraules",
       "duration": "Durada",
-      "postProcessed": "Postprocessat",
-      "copy": "Copia"
+      "postProcessed": "Postprocessat"
     },
     "debug": {
       "logDirectory": {
@@ -633,8 +593,7 @@
         "preserveLimit": "Conserva els últims {{count}}",
         "days3": "Al cap de 3 dies",
         "weeks2": "Al cap de 2 setmanes",
-        "months3": "Al cap de 3 mesos",
-        "placeholder": "Selecciona el període de conservació..."
+        "months3": "Al cap de 3 mesos"
       },
       "alwaysOnMicrophone": {
         "label": "Micròfon sempre actiu",
@@ -787,11 +746,6 @@
   },
   "errors": {
     "loadDirectory": "Error en carregar el directori: {{error}}",
-    "micPermissionDeniedTitle": "Accés al micròfon denegat",
-    "micPermissionDenied": {
-      "generic": "El sistema operatiu ha denegat l'accés al micròfon. Concediu el permís del micròfon a la configuració del sistema.",
-      "macos": "Concediu l'accés al micròfon a Configuració del sistema → Privadesa i seguretat → Micròfon."
-    },
     "noInputDeviceTitle": "No s'ha trobat cap micròfon",
     "noInputDevice": "No s'ha detectat cap dispositiu d'entrada d'àudio. Connecteu un micròfon o uns auriculars amb micròfon i torneu-ho a provar.",
     "recordingFailed": "No s'ha pogut iniciar l'enregistrament: {{error}}",
@@ -799,8 +753,7 @@
     "modelLoadFailedUnknown": "model desconegut",
     "pasteFailedTitle": "No s'ha pogut enganxar el text",
     "pasteFailed": "No s'ha pogut enganxar el text a l'aplicació activa.",
-    "transcriptionFailedTitle": "La transcripció ha fallat",
-    "unknown": "Error desconegut"
+    "transcriptionFailedTitle": "La transcripció ha fallat"
   },
   "appLanguage": {
     "title": "Llengua",
@@ -840,13 +793,10 @@
     "sendDescription": "El Bespoke escriu els registres i la configuració en una carpeta i obre l'agent amb una indicació a punt. Premeu Envia i us preguntarà què ha fallat. Us ho demanarà abans de canviar res o de publicar.",
     "start": "Inicia el diagnòstic",
     "cancel": "Cancel·la",
-    "claude": "Claude",
     "claudeDescription": "Claude Code a l'aplicació Claude",
     "claudeMissing": "Instal·leu l'aplicació Claude per fer-ho servir",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code en una finestra del terminal",
     "claudeCodeMissing": "Envieu una indicació a claude en un terminal per activar-ne els enllaços",
-    "codex": "Codex",
     "codexDescription": "ChatGPT a l'aplicació Codex",
     "codexMissing": "Cap aplicació d'aquest Mac obre els enllaços de Codex",
     "copy": "Copia la indicació",
@@ -882,8 +832,7 @@
       "title": "Captures",
       "size": "Les captures ocupen {{size}}.",
       "measuring": "S'està mesurant…",
-      "openLatest": "Obre l'última",
-      "showInFinder": "Mostra al Finder"
+      "openLatest": "Obre l'última"
     },
     "permissions": {
       "granted": "Permès",
@@ -939,7 +888,6 @@
       "keyframes_other": "{{count}} fotogrames clau",
       "timeline": "Línia de temps",
       "showInFinder": "Mostra al Finder",
-      "copy": "Copia",
       "copied": "Copiat",
       "copyFailed": "No s'ha pogut copiar la captura",
       "exportVideo": "Exporta el vídeo",
@@ -972,16 +920,13 @@
       "failed": "El servidor no s'ha iniciat: {{error}}",
       "options": {
         "off": "Desactivat",
-        "local": "Aquest Mac",
-        "tailnet": "Tailnet"
+        "local": "Aquest Mac"
       }
     },
     "agents": {
       "title": "Afegeix a un agent",
       "local": "Copia la configuració amb el testimoni, així que manteniu-la en privat. Per a una màquina a què accediu per SSH, afegiu també la línia SSH a la seva entrada d'amfitrió a ~/.ssh/config d'aquest Mac.",
       "tailnet": "Copia la configuració amb el testimoni, així que manteniu-la en privat. Funciona en aquest Mac i a totes les màquines de la vostra tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Línia SSH"
     },
     "token": {

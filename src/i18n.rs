@@ -156,7 +156,6 @@ pub fn t_count(key: &str, count: i64, args: &[(&str, &dyn std::fmt::Display)]) -
         .or_else(|| lookup(language(), &format!("{key}_other")))
         .or_else(|| lookup("en", &format!("{key}_{}", plural_category("en", count))))
         .or_else(|| lookup("en", &format!("{key}_other")))
-        .or_else(|| resolve(key))
         .unwrap_or(key);
     let mut all: Vec<(&str, &dyn std::fmt::Display)> = vec![("count", &count)];
     all.extend_from_slice(args);
@@ -192,8 +191,6 @@ fn plural_category(language: &str, n: i64) -> &'static str {
         "fr" | "pt" | "hi" => {
             if n <= 1 {
                 "one"
-            } else if n != 0 && n.is_multiple_of(1_000_000) && language == "fr" {
-                "many"
             } else {
                 "other"
             }
@@ -234,15 +231,6 @@ fn plural_category(language: &str, n: i64) -> &'static str {
             2 => "two",
             _ => "other",
         },
-        "it" | "es" | "ca" => {
-            if n == 1 {
-                "one"
-            } else if n != 0 && n.is_multiple_of(1_000_000) {
-                "many"
-            } else {
-                "other"
-            }
-        }
         _ => {
             if n == 1 {
                 "one"
@@ -265,6 +253,10 @@ mod tests {
         assert_eq!(supported_language("zh-HK"), Some("zh-TW"));
         assert_eq!(supported_language("zh-Hans-CN"), Some("zh"));
         assert_eq!(supported_language("yue"), Some("zh-TW"));
+        assert_eq!(supported_language("yue-Hans-CN"), Some("zh"));
+        assert_eq!(supported_language("zh-MO"), Some("zh-TW"));
+        assert_eq!(supported_language("ZH-TW"), Some("zh-TW"));
+        assert_eq!(supported_language("zh_Hant_TW"), Some("zh-TW"));
         assert_eq!(supported_language("nb-NO"), None);
     }
 

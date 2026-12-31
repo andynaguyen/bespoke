@@ -177,11 +177,8 @@ pub struct DailyCaptures {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "action")]
 pub enum HistoryUpdatePayload {
-    #[serde(rename = "added")]
     Added { entry: HistoryEntry },
-    #[serde(rename = "updated")]
     Updated { entry: HistoryEntry },
 }
 
@@ -216,14 +213,11 @@ pub struct HistoryManager {
 
 impl HistoryManager {
     pub fn new(app_handle: &AppHandle) -> Result<Self> {
-        let app_data_dir = crate::portable::app_data_dir(app_handle)?;
+        let app_data_dir = app_handle.path().app_data_dir()?;
         let recordings_dir = app_data_dir.join("recordings");
         let db_path = app_data_dir.join("history.db");
 
-        if !recordings_dir.exists() {
-            fs::create_dir_all(&recordings_dir)?;
-            debug!("Created recordings directory: {:?}", recordings_dir);
-        }
+        fs::create_dir_all(&recordings_dir)?;
 
         let manager = Self {
             app_handle: app_handle.clone(),
@@ -248,22 +242,7 @@ impl HistoryManager {
         #[cfg(debug_assertions)]
         migrations.validate().expect("Invalid migrations");
 
-        let version_before: i32 =
-            conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        debug!("Database version before migration: {}", version_before);
-
         migrations.to_latest(&mut conn)?;
-
-        let version_after: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-
-        if version_after > version_before {
-            info!(
-                "Database migrated from version {} to {}",
-                version_before, version_after
-            );
-        } else {
-            debug!("Database already at latest version {}", version_after);
-        }
 
         Ok(())
     }
@@ -334,10 +313,6 @@ impl HistoryManager {
             app_name: row.get("app_name")?,
             bundle_id: row.get("bundle_id")?,
         })
-    }
-
-    pub fn recordings_dir(&self) -> &std::path::Path {
-        &self.recordings_dir
     }
 
     /// Saves a dictation. Call `cleanup_old_entries` once the text is on its way to the front app,
@@ -454,15 +429,14 @@ impl HistoryManager {
     }
 
     pub fn cleanup_old_entries(&self) -> Result<()> {
-        let retention_period = crate::settings::get_recording_retention_period(&self.app_handle);
+        let settings = crate::settings::get_settings(&self.app_handle);
 
-        match retention_period {
+        match settings.recording_retention_period {
             crate::settings::RecordingRetentionPeriod::Never => Ok(()),
             crate::settings::RecordingRetentionPeriod::PreserveLimit => {
-                let limit = crate::settings::get_history_limit(&self.app_handle);
-                self.cleanup_by_count(limit)
+                self.cleanup_by_count(settings.history_limit)
             }
-            _ => self.cleanup_by_time(retention_period),
+            period => self.cleanup_by_time(period),
         }
     }
 
@@ -572,7 +546,6 @@ impl HistoryManager {
         limit: usize,
     ) -> Result<PaginatedHistory> {
         let conn = self.get_connection()?;
-        let limit = limit.min(100);
         let fetch_count = (limit + 1) as i64;
 
         let mut entries: Vec<HistoryEntry> = match cursor {
@@ -878,7 +851,6 @@ fn format_timestamp_title(timestamp: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::{Connection, params};
 
     fn setup_conn() -> Connection {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
@@ -1024,10 +996,7 @@ mod tests {
 
     #[test]
     fn daily_usage_counts_apps_and_picks_top_app_by_words() {
-        let mut conn = Connection::open_in_memory().expect("open in-memory db");
-        migrations()
-            .to_latest(&mut conn)
-            .expect("migrate to latest");
+        let conn = setup_conn();
         let day = 1_788_264_000;
         let next_day = day + 2 * 86_400;
         let record = |timestamp, text, app: Option<&str>| {
@@ -1056,10 +1025,7 @@ mod tests {
 
     #[test]
     fn daily_captures_sum_each_day_and_pick_top_app_by_count() {
-        let mut conn = Connection::open_in_memory().expect("open in-memory db");
-        migrations()
-            .to_latest(&mut conn)
-            .expect("migrate to latest");
+        let conn = setup_conn();
         let day = 1_788_264_000;
         let record = |timestamp, duration_ms, marks, app: Option<&str>| {
             let capture = CaptureUsage {
@@ -1088,10 +1054,7 @@ mod tests {
 
     #[test]
     fn seed_captures_loads_only_while_none_are_recorded() {
-        let mut conn = Connection::open_in_memory().expect("open in-memory db");
-        migrations()
-            .to_latest(&mut conn)
-            .expect("migrate to latest");
+        let mut conn = setup_conn();
         let capture = CaptureUsage {
             timestamp: 1_788_264_000,
             duration_ms: 1_000,
@@ -1310,8 +1273,7 @@ mod tests {
         assert_eq!(files(&manager).len(), 20);
         let added = added.lock().unwrap();
         assert_eq!(added.len(), 1);
-        assert_eq!(added[0]["action"], "added");
-        assert_eq!(added[0]["entry"]["id"], entry.id);
+        assert_eq!(added[0]["Added"]["entry"]["id"], entry.id);
     }
 
     #[test]

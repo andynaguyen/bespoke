@@ -490,8 +490,8 @@ pub fn running_app(wanted: Option<&str>) -> Result<Wanted, String> {
 }
 
 /// Turns on `AXManualAccessibility` when it's off, which Electron apps need before they build a
-/// tree. `restore` turns it back off. `AXEnhancedUserInterface` would also work but changes how
-/// the app's windows move, so it stays alone.
+/// tree. `AXEnhancedUserInterface` would also work but changes how the app's windows move, so it
+/// stays alone.
 fn expose(pid: i32, app: &Node) {
     let mut exposed = EXPOSED
         .lock()

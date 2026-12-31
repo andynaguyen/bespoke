@@ -1,25 +1,19 @@
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 
+use crate::apps::AppInfo;
 use crate::i18n::t;
 use crate::settings::{AppStyleRule, WritingStyle};
-use crate::shortcut;
 use crate::ui::components::{RowDirection, Typography};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette};
 
-use super::app_board::{AppBoard, BoardApp, Column, DefaultChip};
-use super::rows::set;
+use super::app_board::{AppBoard, Column, DefaultChip};
+use super::rows::save;
 
 pub type StyleBoard = AppBoard<WritingStyle>;
 
 fn set_app_styles(rules: Vec<AppStyleRule>, cx: &mut App) {
-    let stored = rules.clone();
-    set(
-        cx,
-        "app_styles",
-        move |s| s.app_styles = stored,
-        move |app| shortcut::update_app_styles(app, rules),
-    );
+    save(cx, "app_styles", move |s| s.app_styles = rules);
 }
 
 fn specimen(style: WritingStyle) -> &'static str {
@@ -134,17 +128,12 @@ impl Column for WritingStyle {
     }
 
     fn move_default(self, cx: &mut App) {
-        set(
-            cx,
-            "default_style",
-            move |s| s.default_style = self,
-            move |app| shortcut::update_default_style(app, self),
-        );
+        save(cx, "default_style", move |s| s.default_style = self);
     }
 
-    fn placed(cx: &App) -> Vec<(BoardApp, Self)> {
+    fn placed(cx: &App) -> Vec<(AppInfo, Self)> {
         let place = |rule: &AppStyleRule| {
-            let app = BoardApp {
+            let app = AppInfo {
                 bundle_id: rule.bundle_id.clone(),
                 name: rule.app_name.clone(),
             };
@@ -157,12 +146,12 @@ impl Column for WritingStyle {
             .collect()
     }
 
-    fn place(self, app: &BoardApp, cx: &mut App) {
+    fn place(self, app: &AppInfo, cx: &mut App) {
         let rules = &SettingsStore::get(cx).app_styles;
         set_app_styles(with_rule(rules, &app.bundle_id, &app.name, self), cx);
     }
 
-    fn remove(app: &BoardApp, cx: &mut App) {
+    fn remove(app: &AppInfo, cx: &mut App) {
         let rules = &SettingsStore::get(cx).app_styles;
         set_app_styles(without_rule(rules, &app.bundle_id), cx);
     }

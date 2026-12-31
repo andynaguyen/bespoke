@@ -4,22 +4,20 @@ use std::time::Duration;
 use crate::annotate::permissions::{Grants, Permission, Status as PermissionStatus};
 use crate::annotate::retention::Preset as Retention;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, SharedString, Task, div, prelude::*, rems,
+    AnyElement, App, Context, Entity, FontWeight, SharedString, Task, div, prelude::*, px, rems,
 };
 
 use crate::i18n::{t, t_with};
 use crate::settings::AppSettings;
+use crate::ui::clay::keycap;
 use crate::ui::components::{
     Button, ButtonSize, ButtonVariant, Dropdown, DropdownOption, RowDirection, SettingContainer,
     SettingsGroup, Typography, icon,
 };
 use crate::ui::keyboard::format_key_combination;
-use crate::ui::shell::Toolbar;
 use crate::ui::stores::SettingsStore;
-use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette, tw};
+use crate::ui::theme::{Alpha, palette, tw};
 
-use super::PageLayout;
-use super::captures::Captures;
 use super::settings::SettingsSection;
 use super::shortcut_input::ShortcutInput;
 
@@ -46,9 +44,6 @@ fn permission_key(permission: Permission) -> &'static str {
     }
 }
 
-/// Opens Settings at Annotate, where the permission rows are, and names the permissions that
-/// held back a recording. Record and the shortcut land here, and the captures alone don't say
-/// why nothing started.
 pub fn show_missing_permissions(missing: &[Permission], cx: &mut App) {
     crate::ui::show_settings(SettingsSection::System, cx);
     let names = missing
@@ -76,29 +71,36 @@ fn retention_id(preset: Retention) -> &'static str {
     }
 }
 
-/// The Captures library, Annotate's sidebar page.
-pub struct AnnotatePage {
-    captures: Entity<Captures>,
+pub(super) fn record_shortcut_hint(
+    hint: SharedString,
+    placeholder: &str,
+    keycap_size: f32,
+    cx: &App,
+) -> gpui::Div {
+    let p = palette(cx);
+    let line = div()
+        .flex()
+        .row_dir()
+        .items_center()
+        .gap(px(5.))
+        .text_color(p.mid_gray);
+    let Some((before, after)) = hint.split_once(placeholder) else {
+        return line.child(hint);
+    };
+    let shortcut = record_shortcut_label(SettingsStore::get(cx));
+    let (before, after) = (before.trim_end(), after.trim_start());
+    line.when(!before.is_empty(), |el| {
+        el.child(SharedString::from(before.to_owned()))
+    })
+    .child(keycap(shortcut, keycap_size, p.clay, p.text, p.is_dark))
+    .when(!after.is_empty(), |el| {
+        el.child(SharedString::from(after.to_owned()))
+    })
 }
 
-impl AnnotatePage {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let captures = cx.new(Captures::new);
-        cx.observe(&captures, |_, _, cx| cx.notify()).detach();
-        Self { captures }
-    }
-}
-
-/// How the empty captures page names one of Annotate's shortcuts: Scrawl's short label (⌥⇧S)
-/// for a key combination, or Bespoke's label (Left Option + m8) for anything else, so it
-/// matches the binding the shortcut row shows.
-pub(super) fn shortcut_label(
-    settings: &AppSettings,
-    id: &str,
-    kind: crate::annotate::capture::ShortcutKind,
-) -> String {
-    let Some(binding) = settings.bindings.get(id) else {
-        return kind.default_config().label;
+fn record_shortcut_label(settings: &AppSettings) -> String {
+    let Some(binding) = settings.bindings.get(crate::annotate::RECORD_BINDING) else {
+        return crate::annotate::capture::ShortcutConfig::default_record().label;
     };
     crate::annotate::capture::shortcut_from_binding(&binding.current_binding).map_or_else(
         || format_key_combination(&binding.current_binding),
@@ -278,7 +280,7 @@ impl AnnotateSettings {
                         icon_button(
                             "annotate-show-captures",
                             "folder-open",
-                            t("annotate.captures.showInFinder"),
+                            t("annotate.library.showInFinder"),
                         )
                         .on_click(|_, _, _| crate::annotate::handoff::show_captures()),
                     ),
@@ -336,69 +338,6 @@ impl AnnotateSettings {
             .description(t(&format!("annotate.permissions.{key}.description")))
             .child(control)
             .into_any_element()
-    }
-}
-
-impl super::Page for AnnotatePage {
-    fn toolbar(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> Toolbar {
-        if let Some(toolbar) = self
-            .captures
-            .update(cx, |captures, cx| captures.toolbar(cx))
-        {
-            return toolbar;
-        }
-        Toolbar::new()
-            // Round and icon-only, like the folder button in Dictate's History inspector.
-            .action(
-                Button::new("captures-folder")
-                    .variant(ButtonVariant::Secondary)
-                    .title(t("annotate.library.folder"))
-                    .w(CONTROL_HEIGHT)
-                    .px(gpui::px(0.))
-                    .child(icon("folder-open").size(gpui::px(13.)))
-                    .on_click(|_, _, _| crate::annotate::handoff::show_captures()),
-            )
-            .action(
-                Button::new("captures-record")
-                    .variant(ButtonVariant::Live)
-                    .gap(rems(0.375))
-                    .pe(gpui::px(13.5))
-                    .on_click(|_, _, _| {
-                        crate::annotate::coordinator::menu(
-                            crate::annotate::coordinator::MenuAction::ChooseTarget,
-                        )
-                    })
-                    .child(div().size(rems(0.5)).rounded_full().bg(gpui::white()))
-                    .child(t("annotate.library.record")),
-            )
-    }
-
-    fn inspector(
-        &mut self,
-        _window: &mut gpui::Window,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        self.captures
-            .update(cx, |captures, cx| captures.inspector(cx))
-    }
-
-    fn layout(&self, cx: &gpui::App) -> PageLayout {
-        if self.captures.read(cx).is_open() {
-            PageLayout::Fill
-        } else {
-            PageLayout::Padded
-        }
-    }
-}
-
-impl Render for AnnotatePage {
-    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .w_full()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(self.captures.clone())
     }
 }
 

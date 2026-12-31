@@ -9,13 +9,14 @@ use gpui::{
 };
 use gpui_component::scroll::ScrollableElement;
 
-use crate::app_handle::{AppEvent, AppHandle};
-use crate::i18n::{t, t_or, t_with};
+use crate::app_handle::AppEvent;
+use crate::i18n::{t, t_with};
 use crate::managers::transcription::ModelStateEvent;
 use crate::settings::TourProgress;
 use crate::ui::components::{KeyboardFocus, RowDirection};
 use crate::ui::event_bus::event_bus;
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
+#[cfg(debug_assertions)]
 use crate::ui::onboarding::tour::CoachPreview;
 use crate::ui::onboarding::{
     AccessibilityOnboarding, KeycapCoach, ModelOnboarding, OnboardingPreview,
@@ -29,14 +30,13 @@ use crate::ui::whats_new::WhatsNewGate;
 
 use banners::{AccessibilityBanner, SecureInputWarning};
 pub use inspector::inspector;
-pub use sidebar::logo;
+pub use sidebar::{logo, nav_row};
 pub use toolbar::Toolbar;
 
 #[derive(Clone)]
 struct OpenDialog {
     view: AnyView,
-    /// The dialog's own window on macOS. Elsewhere the view draws inside the main window.
-    window: Option<DialogWindow>,
+    window: DialogWindow,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,19 +96,15 @@ enum OnboardingStep {
 pub const TITLEBAR_HEIGHT: f32 = 28.;
 
 pub struct MainWindow {
-    step: OnboardingStep,
-    post_onboarding_done: bool,
-    preview: Option<OnboardingPreview>,
+    onboarding: Option<AnyView>,
+    preview: Option<AnyView>,
     section: Section,
     page: PageHandle,
     scroll: ScrollHandle,
     focus: FocusHandle,
     accessibility_banner: Entity<AccessibilityBanner>,
     secure_input_warning: Entity<SecureInputWarning>,
-    whats_new: Entity<WhatsNewGate>,
-    accessibility_onboarding: Option<Entity<AccessibilityOnboarding>>,
-    model_onboarding: Option<Entity<ModelOnboarding>>,
-    coach: Option<Entity<KeycapCoach>>,
+    _whats_new: Entity<WhatsNewGate>,
     dialog: Option<OpenDialog>,
     previous_focus: Option<FocusHandle>,
 }
@@ -142,8 +138,7 @@ impl MainWindow {
         focus.focus(window);
 
         let mut this = Self {
-            step,
-            post_onboarding_done: false,
+            onboarding: None,
             preview: None,
             section: Section::Dictate,
             page: pages::build(Section::Dictate, window, cx),
@@ -151,10 +146,7 @@ impl MainWindow {
             focus,
             accessibility_banner: cx.new(|_| AccessibilityBanner::new()),
             secure_input_warning: cx.new(SecureInputWarning::new),
-            whats_new: cx.new(|cx| WhatsNewGate::new(window, cx)),
-            accessibility_onboarding: None,
-            model_onboarding: None,
-            coach: None,
+            _whats_new: cx.new(|cx| WhatsNewGate::new(window, cx)),
             dialog: None,
             previous_focus: None,
         };
@@ -163,88 +155,78 @@ impl MainWindow {
     }
 
     fn enter_step(&mut self, step: OnboardingStep, window: &mut Window, cx: &mut Context<Self>) {
-        self.step = step;
-        match step {
+        self.onboarding = match step {
             OnboardingStep::Accessibility => {
                 let weak = cx.entity().downgrade();
-                self.accessibility_onboarding = Some(cx.new(|cx| {
-                    AccessibilityOnboarding::new(
-                        false,
-                        move |window, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.enter_step(OnboardingStep::Done, window, cx);
-                            });
-                        },
-                        window,
-                        cx,
-                    )
-                }));
+                Some(
+                    cx.new(|cx| {
+                        AccessibilityOnboarding::new(
+                            false,
+                            move |window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.enter_step(OnboardingStep::Done, window, cx);
+                                });
+                            },
+                            window,
+                            cx,
+                        )
+                    })
+                    .into(),
+                )
             }
             OnboardingStep::Model => {
-                self.accessibility_onboarding = None;
                 let weak = cx.entity().downgrade();
-                self.model_onboarding = Some(cx.new(|cx| {
-                    ModelOnboarding::new(
-                        false,
-                        move |window, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.enter_step(OnboardingStep::Coach, window, cx);
-                            });
-                        },
-                        window,
-                        cx,
-                    )
-                }));
+                Some(
+                    cx.new(|cx| {
+                        ModelOnboarding::new(
+                            false,
+                            move |window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.enter_step(OnboardingStep::Coach, window, cx);
+                                });
+                            },
+                            window,
+                            cx,
+                        )
+                    })
+                    .into(),
+                )
             }
             OnboardingStep::Coach => {
-                self.accessibility_onboarding = None;
-                self.model_onboarding = None;
                 let tour = SettingsStore::get(cx).onboarding_tour;
                 let finished = cx.entity().downgrade();
                 let pick = finished.clone();
-                self.coach = Some(cx.new(|cx| {
-                    KeycapCoach::new(
-                        tour,
-                        move |window, cx| {
-                            let _ = finished.update(cx, |this, cx| {
-                                this.enter_step(OnboardingStep::Done, window, cx);
-                            });
-                        },
-                        move |window, cx| {
-                            let _ = pick.update(cx, |this, cx| {
-                                this.coach = None;
-                                this.enter_step(OnboardingStep::Model, window, cx);
-                            });
-                        },
-                        window,
-                        cx,
-                    )
-                }));
+                Some(
+                    cx.new(|cx| {
+                        KeycapCoach::new(
+                            tour,
+                            move |window, cx| {
+                                let _ = finished.update(cx, |this, cx| {
+                                    this.enter_step(OnboardingStep::Done, window, cx);
+                                });
+                            },
+                            move |window, cx| {
+                                let _ = pick.update(cx, |this, cx| {
+                                    this.enter_step(OnboardingStep::Model, window, cx);
+                                });
+                            },
+                            window,
+                            cx,
+                        )
+                    })
+                    .into(),
+                )
             }
             OnboardingStep::Done => {
-                self.accessibility_onboarding = None;
-                self.model_onboarding = None;
-                self.coach = None;
-                self.run_post_onboarding_init(cx);
+                Self::run_post_onboarding_init(cx);
+                None
             }
-        }
+        };
         cx.notify();
     }
 
-    fn run_post_onboarding_init(&mut self, cx: &mut Context<Self>) {
-        if self.post_onboarding_done {
-            return;
-        }
-        self.post_onboarding_done = true;
-        let app = AppHandle::global().clone();
-        std::thread::spawn(move || {
-            if let Err(e) = crate::commands::initialize_enigo(app.clone()) {
-                log::warn!("Failed to initialize: {e}");
-            }
-            if let Err(e) = crate::commands::initialize_shortcuts(app) {
-                log::warn!("Failed to initialize: {e}");
-            }
-        });
+    fn run_post_onboarding_init(cx: &mut Context<Self>) {
+        crate::commands::initialize_input();
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.refresh_audio_devices(cx);
             store.refresh_output_devices(cx);
@@ -272,21 +254,15 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.preview = Some(preview);
-        match preview {
-            OnboardingPreview::Accessibility => {
-                self.accessibility_onboarding =
-                    Some(cx.new(|cx| AccessibilityOnboarding::new(true, |_, _| {}, window, cx)));
-            }
-            OnboardingPreview::Model => {
-                self.model_onboarding =
-                    Some(cx.new(|cx| ModelOnboarding::new(true, |_, _| {}, window, cx)));
-            }
-            OnboardingPreview::Coach => {
-                self.coach =
-                    Some(cx.new(|cx| KeycapCoach::preview(CoachPreview::parse("microphone"), cx)));
-            }
-        }
+        self.preview = Some(match preview {
+            OnboardingPreview::Accessibility => cx
+                .new(|cx| AccessibilityOnboarding::new(true, |_, _| {}, window, cx))
+                .into(),
+            OnboardingPreview::Model => cx
+                .new(|cx| ModelOnboarding::new(true, |_, _| {}, window, cx))
+                .into(),
+            OnboardingPreview::Coach(state) => cx.new(|cx| KeycapCoach::preview(state, cx)).into(),
+        });
         cx.notify();
     }
 
@@ -300,17 +276,10 @@ impl MainWindow {
         }
         let section = match name {
             "onboarding" => {
-                if let Some(state) = detail.strip_prefix("coach-") {
-                    self.preview = Some(OnboardingPreview::Coach);
-                    self.coach =
-                        Some(cx.new(|cx| KeycapCoach::preview(CoachPreview::parse(state), cx)));
-                    cx.notify();
-                    return;
-                }
-                let preview = if detail == "model" {
-                    OnboardingPreview::Model
-                } else {
-                    OnboardingPreview::Accessibility
+                let preview = match detail.strip_prefix("coach-") {
+                    Some(state) => OnboardingPreview::Coach(CoachPreview::parse(state)),
+                    None if detail == "model" => OnboardingPreview::Model,
+                    None => OnboardingPreview::Accessibility,
                 };
                 self.preview_onboarding(preview, window, cx);
                 return;
@@ -345,11 +314,6 @@ impl MainWindow {
 
     fn exit_preview(&mut self, cx: &mut Context<Self>) {
         self.preview = None;
-        if self.step == OnboardingStep::Done {
-            self.accessibility_onboarding = None;
-            self.model_onboarding = None;
-            self.coach = None;
-        }
         cx.notify();
     }
 
@@ -359,8 +323,8 @@ impl MainWindow {
         cx: &mut Context<Self>,
         build: impl FnOnce(&mut Window, &mut App) -> AnyView + 'static,
     ) {
-        if let Some(dialog_window) = self.dialog.take().and_then(|dialog| dialog.window) {
-            dialog_window.close(cx);
+        if let Some(dialog) = self.dialog.take() {
+            dialog.window.close(cx);
         }
         self.previous_focus = window.focused(cx);
         let built = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -377,7 +341,7 @@ impl MainWindow {
         .and_then(|dialog_window| {
             Some(OpenDialog {
                 view: built.take()?,
-                window: Some(dialog_window),
+                window: dialog_window,
             })
         });
         cx.notify();
@@ -395,32 +359,31 @@ impl MainWindow {
 
     /// Whether the app shows, rather than onboarding or its preview, so a dialog can go over it.
     pub fn shows_app(&self) -> bool {
-        self.step == OnboardingStep::Done && self.preview.is_none()
+        self.onboarding.is_none() && self.preview.is_none()
     }
 
     fn hand_keys_to_open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dialog = self.dialog.as_ref().and_then(|d| d.window.as_ref());
-        if let Some(dialog) = dialog.filter(|_| window.is_window_active()) {
-            dialog.take_keys_from_host(cx);
+        if let Some(dialog) = self.dialog.as_ref().filter(|_| window.is_window_active()) {
+            dialog.window.take_keys_from_host(cx);
         }
     }
 
     /// Hands keys back to the open dialog's window.
     pub fn focus_dialog(&self, cx: &App) {
-        if let Some(dialog_window) = self.dialog.as_ref().and_then(|d| d.window.as_ref()) {
-            dialog_window.focus(cx);
+        if let Some(dialog) = &self.dialog {
+            dialog.window.focus(cx);
         }
     }
 
     /// The open dialog's window, for dev snapshots to send keys to.
     #[cfg(debug_assertions)]
     pub fn dialog_window(&self) -> Option<gpui::AnyWindowHandle> {
-        Some(self.dialog.as_ref()?.window.as_ref()?.handle())
+        Some(self.dialog.as_ref()?.window.handle())
     }
 
     pub fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(dialog_window) = self.dialog.take().and_then(|dialog| dialog.window) {
-            dialog_window.close(cx);
+        if let Some(dialog) = self.dialog.take() {
+            dialog.window.close(cx);
             window.activate_window();
         }
         match self.previous_focus.take() {
@@ -436,11 +399,6 @@ impl MainWindow {
                 let error_type = event.payload.get("error_type").and_then(|v| v.as_str());
                 let detail = event.payload.get("detail").and_then(|v| v.as_str());
                 match error_type {
-                    Some("microphone_permission_denied") => {
-                        let generic = t("errors.micPermissionDenied.generic");
-                        let description = t_or("errors.micPermissionDenied.macos", &generic);
-                        toast::error_with(t("errors.micPermissionDeniedTitle"), description, cx);
-                    }
                     Some("no_input_device") => toast::error_with(
                         t("errors.noInputDeviceTitle"),
                         t("errors.noInputDevice"),
@@ -449,12 +407,7 @@ impl MainWindow {
                     _ => toast::error(
                         t_with(
                             "errors.recordingFailed",
-                            &[(
-                                "error",
-                                &detail
-                                    .map(str::to_string)
-                                    .unwrap_or_else(|| t("errors.unknown").to_string()),
-                            )],
+                            &[("error", &detail.unwrap_or_default())],
                         ),
                         cx,
                     ),
@@ -501,13 +454,13 @@ impl MainWindow {
         });
     }
 
-    fn render_app(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_app(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let sidebar = sidebar::render(self, cx);
         let rtl = crate::i18n::is_rtl();
-        let toolbar = self.page.toolbar(window, cx);
+        let toolbar = self.page.toolbar(cx);
         let toolbar = toolbar::render(t(self.section.label_key()), toolbar, cx);
-        let inspector = self.page.inspector(window, cx);
+        let inspector = self.page.inspector(cx);
         div()
             .relative()
             .size_full()
@@ -522,7 +475,6 @@ impl MainWindow {
                     tint: Some(p.surface),
                 },
             ))
-            .child(self.whats_new.clone())
             .child(
                 div()
                     .flex_1()
@@ -628,30 +580,13 @@ impl Focusable for MainWindow {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        let content = if let Some(preview) = self.preview {
-            let view: AnyView = match preview {
-                OnboardingPreview::Accessibility => self
-                    .accessibility_onboarding
-                    .clone()
-                    .map(Into::into)
-                    .unwrap_or_else(|| cx.new(|_| gpui::Empty).into()),
-                OnboardingPreview::Model => self
-                    .model_onboarding
-                    .clone()
-                    .map(Into::into)
-                    .unwrap_or_else(|| cx.new(|_| gpui::Empty).into()),
-                OnboardingPreview::Coach => self
-                    .coach
-                    .clone()
-                    .map(Into::into)
-                    .unwrap_or_else(|| cx.new(|_| gpui::Empty).into()),
-            };
+        let content = if let Some(preview) = self.preview.clone() {
             div()
                 .size_full()
                 .relative()
-                .child(view)
+                .child(preview)
                 .child(
                     div()
                         .id("exit-preview")
@@ -666,7 +601,7 @@ impl Render for MainWindow {
                         .py_2()
                         .text_size(rems(0.875))
                         .font_weight(FontWeight::MEDIUM)
-                        .shadow(crate::ui::theme::shadow_lg())
+                        .shadow_lg()
                         .hover(|s| s.bg(p.mid_gray.a(0.1)))
                         .cursor_pointer()
                         .keyboard_focus(cx)
@@ -674,25 +609,10 @@ impl Render for MainWindow {
                         .child(t("settings.debug.onboardingPreview.exitButton")),
                 )
                 .into_any_element()
+        } else if let Some(onboarding) = self.onboarding.clone() {
+            onboarding.into_any_element()
         } else {
-            match self.step {
-                OnboardingStep::Accessibility => self
-                    .accessibility_onboarding
-                    .clone()
-                    .map(|v| v.into_any_element())
-                    .unwrap_or_else(|| div().into_any_element()),
-                OnboardingStep::Model => self
-                    .model_onboarding
-                    .clone()
-                    .map(|v| v.into_any_element())
-                    .unwrap_or_else(|| div().into_any_element()),
-                OnboardingStep::Coach => self
-                    .coach
-                    .clone()
-                    .map(|v| v.into_any_element())
-                    .unwrap_or_else(|| div().into_any_element()),
-                OnboardingStep::Done => self.render_app(window, cx).into_any_element(),
-            }
+            self.render_app(cx).into_any_element()
         };
 
         div()
@@ -703,7 +623,7 @@ impl Render for MainWindow {
             .relative()
             .when(
                 self.preview.is_some()
-                    || self.step != OnboardingStep::Done
+                    || self.onboarding.is_some()
                     || !crate::ui::glass::native_available(),
                 |el| el.bg(p.shell),
             )
@@ -727,9 +647,7 @@ impl Render for MainWindow {
             })
             .on_action(|_: &crate::ui::Minimize, window, _| window.minimize_window())
             .on_action(|_: &crate::ui::CloseWindow, window, cx| {
-                if crate::ui::hide_main_window(window, cx) {
-                    window.remove_window();
-                }
+                crate::ui::hide_main_window(window, cx);
             })
             .child(crate::ui::popup::frame_marker())
             .child(
@@ -748,23 +666,19 @@ impl Render for MainWindow {
             )
             .child(content)
             .children(self.dialog.clone().map(|dialog| {
-                match dialog.window {
-                    None => dialog.view.into_any_element(),
-                    Some(dialog) => div()
-                        .absolute()
-                        .inset_0()
-                        .occlude()
-                        .bg(gpui::black().a(0.5))
-                        .child(
-                            gpui::canvas(
-                                |_, _, _| {},
-                                move |_, _, window, cx| dialog.sync(window.bounds(), cx),
-                            )
-                            .absolute()
-                            .size_full(),
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .bg(gpui::black().a(0.5))
+                    .child(
+                        gpui::canvas(
+                            |_, _, _| {},
+                            move |_, _, window, cx| dialog.window.sync(window.bounds(), cx),
                         )
-                        .into_any_element(),
-                }
+                        .absolute()
+                        .size_full(),
+                    )
             }))
             .child(crate::ui::toast::toasts(cx))
     }

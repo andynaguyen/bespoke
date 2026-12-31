@@ -22,11 +22,8 @@
     "dictate": "Диктовка",
     "dictionary": "Словарь",
     "annotate": "Аннотации",
-    "mcp": "MCP",
     "update": {
-      "available": "Доступно обновление",
-      "version": "Версия {{version}}",
-      "button": "Обновить"
+      "available": "Доступно обновление"
     }
   },
   "onboarding": {
@@ -43,71 +40,54 @@
     },
     "models": {
       "small": {
-        "name": "Whisper Small",
         "description": "Быстрая и достаточно точная."
       },
       "medium": {
-        "name": "Whisper Medium",
         "description": "Хорошая точность, средняя скорость."
       },
       "turbo": {
-        "name": "Whisper Turbo",
         "description": "Сбалансированная точность и скорость."
       },
       "large": {
-        "name": "Whisper Large",
         "description": "Хорошая точность, но медленная."
       },
       "parakeet-tdt-0.6b-v2": {
-        "name": "Parakeet V2",
         "description": "Только английский. Лучшая модель для англоговорящих."
       },
       "parakeet-tdt-0.6b-v3": {
-        "name": "Parakeet V3",
         "description": "Быстрая и точная"
       },
       "moonshine-base": {
-        "name": "Moonshine Base",
         "description": "Очень быстрая, только английский. Хорошо справляется с акцентами."
       },
       "moonshine-tiny-streaming-en": {
-        "name": "Moonshine V2 Tiny",
         "description": "Сверхбыстрая, только английский"
       },
       "moonshine-small-streaming-en": {
-        "name": "Moonshine V2 Small",
         "description": "Быстрая, только английский. Хороший баланс скорости и точности."
       },
       "moonshine-medium-streaming-en": {
-        "name": "Moonshine V2 Medium",
         "description": "Только английский. Высокое качество."
       },
       "breeze-asr": {
-        "name": "Breeze ASR",
         "description": "Оптимизирована для тайваньского мандаринского. Поддержка переключения языков."
       },
       "sense-voice-int8": {
-        "name": "SenseVoice",
         "description": "Очень быстрая. Китайский, английский, японский, корейский, кантонский."
       },
       "gigaam-v3-e2e-ctc": {
-        "name": "GigaAM v3",
         "description": "Распознавание русской речи. Быстро и точно."
       },
       "canary-180m-flash": {
-        "name": "Canary 180M Flash",
         "description": "Очень быстрая. Английский, немецкий, испанский, французский. Поддержка перевода."
       },
       "canary-1b-v2": {
-        "name": "Canary 1B v2",
         "description": "Точная многоязычная. 25 европейских языков. Поддержка перевода."
       },
       "cohere-int8": {
-        "name": "Cohere",
         "description": "Большая, медленная, но очень точная многоязычная модель."
       },
       "apple-speech": {
-        "name": "Apple Speech",
         "description": "Встроена в macOS. Работает на этом Mac с речевой моделью Apple."
       }
     },
@@ -152,7 +132,6 @@
     "cancel": "Отмена",
     "legacy": "Устаревшее",
     "errors": {
-      "rescan": "Не удалось повторно просканировать модели",
       "delete": "Не удалось удалить модель"
     },
     "builtIn": "Встроена в macOS"
@@ -208,10 +187,9 @@
         },
         "errors": {
           "remove": "Не удалось удалить сочетание: {{error}}",
-          "restore": "Не удалось восстановить исходный ярлык",
           "set": "Не удалось установить ярлык: {{error}}",
-          "reset": "Не удалось сбросить ярлык до исходного значения",
-          "updateBinding": "Не удалось обновить сочетание клавиш"
+          "restore": "Не удалось восстановить исходный ярлык",
+          "reset": "Не удалось сбросить ярлык до исходного значения"
         },
         "pressKeysOrMouse": "Нажмите клавиши или кнопку мыши..."
       },
@@ -266,8 +244,7 @@
       "outputDevice": {
         "title": "Устройство вывода",
         "description": "Выберите предпочитаемое устройство вывода звука для звуков обратной связи.",
-        "placeholder": "Выберите устройство вывода...",
-        "loading": "Загрузка..."
+        "placeholder": "Выберите устройство вывода..."
       },
       "volume": {
         "title": "Громкость",
@@ -309,10 +286,6 @@
         "transcribe": {
           "title": "Ускорение Whisper",
           "description": "Аппаратное ускорение для моделей transcribe.cpp (семейство Whisper). Автоматический режим использует GPU через Metal, если он доступен."
-        },
-        "ort": {
-          "title": "Ускорение ONNX",
-          "description": "Аппаратное ускорение для моделей ONNX (Parakeet, Canary, Moonshine и др.). Модели могут не выполнять транскрипцию."
         },
         "gpuDevice": {
           "auto": "Авто"
@@ -399,11 +372,7 @@
       },
       "vadBackend": {
         "title": "Движок определения голоса",
-        "description": "Выберите детектор для фильтрации тишины. Earshot — экспериментальный; вернитесь к Silero, если речь обрезается или шум сохраняется.",
-        "options": {
-          "silero": "Silero",
-          "earshot": "Earshot"
-        }
+        "description": "Выберите детектор для фильтрации тишины. Earshot — экспериментальный; вернитесь к Silero, если речь обрезается или шум сохраняется."
       },
       "fillerWordRemoval": {
         "title": "Удалять слова-паразиты",
@@ -439,9 +408,7 @@
         },
         "baseUrl": {
           "title": "Базовый URL",
-          "description": "Базовый URL-адрес API для выбранного провайдера. Редактировать можно только настраиваемого поставщика.",
-          "placeholder": "https://api.openai.com/v1",
-          "managed": "Базовым URL управляет выбранный поставщик."
+          "description": "Базовый URL-адрес API для выбранного провайдера. Редактировать можно только настраиваемого поставщика."
         },
         "apiKey": {
           "title": "API-ключ",
@@ -463,7 +430,6 @@
           "title": "Выберите запрос",
           "description": "Выберите запрос для постобработки транскрипции или создайте новый. Используйте ${output} внутри текста запроса для ссылки на записанную транскрипцию."
         },
-        "noPrompts": "Нет доступных запросов",
         "selectPrompt": "Выберите запрос",
         "createNew": "Создать новый запрос",
         "promptLabel": "Название запроса",
@@ -475,8 +441,7 @@
         "deletePrompt": "Удалить запрос",
         "createPrompt": "Создать запрос",
         "cancel": "Отмена",
-        "selectToEdit": "Выберите запрос выше, чтобы просмотреть и изменить его сведения.",
-        "createFirst": "Нажмите «Создать новый запрос» выше, чтобы создать первый запрос для постобработки."
+        "selectToEdit": "Выберите запрос выше, чтобы просмотреть и изменить его сведения."
       }
     },
     "stats": {
@@ -494,17 +459,13 @@
       "streak_one": "{{count}} день подряд",
       "streak_few": "{{count}} дня подряд",
       "streak_many": "{{count}} дней подряд",
-      "streak_other": "{{count}} дней подряд",
       "longestStreak_one": "Рекорд: {{count}} день подряд",
       "longestStreak_few": "Рекорд: {{count}} дня подряд",
       "longestStreak_many": "Рекорд: {{count}} дней подряд",
-      "longestStreak_other": "Рекорд: {{count}} дней подряд",
       "dayPopover": {
         "words": "Всего слов",
         "appsUsed": "Использовано приложений",
-        "topApp": "Главное приложение",
-        "captures": "Записи",
-        "timeRecorded": "Время записи"
+        "topApp": "Главное приложение"
       },
       "less": "Меньше",
       "more": "Больше",
@@ -567,8 +528,7 @@
       "transcript": "Транскрипция",
       "wordCount": "Слова",
       "duration": "Длительность",
-      "postProcessed": "После постобработки",
-      "copy": "Копировать"
+      "postProcessed": "После постобработки"
     },
     "debug": {
       "logDirectory": {
@@ -623,8 +583,7 @@
         "preserveLimit": "Хранить последние {{count}}",
         "days3": "Через 3 дня",
         "weeks2": "Через 2 недели",
-        "months3": "Через 3 месяца",
-        "placeholder": "Выберите срок хранения..."
+        "months3": "Через 3 месяца"
       },
       "alwaysOnMicrophone": {
         "label": "Всегда включенный микрофон",
@@ -787,11 +746,6 @@
   },
   "errors": {
     "loadDirectory": "Ошибка загрузки каталога: {{error}}.",
-    "micPermissionDeniedTitle": "Доступ к микрофону запрещён",
-    "micPermissionDenied": {
-      "generic": "Доступ к микрофону был запрещён операционной системой. Предоставьте разрешение на использование микрофона в настройках системы.",
-      "macos": "Предоставьте доступ к микрофону в Системные настройки → Конфиденциальность и безопасность → Микрофон."
-    },
     "noInputDeviceTitle": "Микрофон не найден",
     "noInputDevice": "Аудиоустройство ввода не обнаружено. Подключите микрофон или гарнитуру и попробуйте снова.",
     "recordingFailed": "Не удалось начать запись: {{error}}",
@@ -799,8 +753,7 @@
     "modelLoadFailedUnknown": "неизвестная модель",
     "pasteFailedTitle": "Не удалось вставить текст",
     "pasteFailed": "Не удалось вставить текст в активное приложение.",
-    "transcriptionFailedTitle": "Ошибка транскрипции",
-    "unknown": "Неизвестная ошибка"
+    "transcriptionFailedTitle": "Ошибка транскрипции"
   },
   "appLanguage": {
     "title": "Язык",
@@ -824,9 +777,7 @@
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} может блокировать {{count}} сочетание клавиш",
-    "blockedWithCulprit_other": "{{name}} может блокировать {{count}} сочетаний клавиш",
     "blockedNoCulprit_one": "macOS временно блокирует {{count}} сочетание клавиш",
-    "blockedNoCulprit_other": "macOS временно блокирует {{count}} сочетаний клавиш",
     "recorderBlockedWithCulprit": "{{name}} может блокировать изменение сочетаний клавиш",
     "recorderBlockedNoCulprit": "macOS временно блокирует изменение сочетаний клавиш",
     "recorderBlocked": "Сейчас нельзя записать сочетание клавиш — Secure Input в macOS блокирует события клавиш. Сначала устраните предупреждение о Secure Input.",
@@ -847,13 +798,10 @@
     "sendDescription": "Bespoke сохраняет журналы и настройки в папку и открывает агента с готовым запросом. Вы нажимаете «Отправить», а агент спрашивает, что пошло не так. Прежде чем что-либо изменить или опубликовать, он спросит разрешения.",
     "start": "Начать разбор",
     "cancel": "Отмена",
-    "claude": "Claude",
     "claudeDescription": "Claude Code в приложении Claude",
     "claudeMissing": "Установите приложение Claude, чтобы использовать этот вариант",
-    "claudeCode": "Claude Code",
     "claudeCodeDescription": "Claude Code в окне терминала",
     "claudeCodeMissing": "Отправьте один запрос claude в терминале, чтобы включить его ссылки",
-    "codex": "Codex",
     "codexDescription": "ChatGPT в приложении Codex",
     "codexMissing": "На этом Mac нет приложения, открывающего ссылки Codex",
     "copy": "Скопировать запрос",
@@ -889,8 +837,7 @@
       "title": "Записи",
       "size": "Записи занимают {{size}}.",
       "measuring": "Подсчёт…",
-      "openLatest": "Открыть последнюю",
-      "showInFinder": "Показать в Finder"
+      "openLatest": "Открыть последнюю"
     },
     "permissions": {
       "granted": "Разрешено",
@@ -948,7 +895,6 @@
       "keyframes_many": "{{count}} ключевых кадров",
       "timeline": "Временная шкала",
       "showInFinder": "Показать в Finder",
-      "copy": "Копировать",
       "copied": "Скопировано",
       "copyFailed": "Не удалось скопировать запись",
       "exportVideo": "Экспорт видео",
@@ -981,16 +927,13 @@
       "failed": "Сервер не запустился: {{error}}",
       "options": {
         "off": "Выключено",
-        "local": "Этот Mac",
-        "tailnet": "Tailnet"
+        "local": "Этот Mac"
       }
     },
     "agents": {
       "title": "Добавить в агента",
       "local": "Копирует конфигурацию с токеном, поэтому никому её не показывайте. Для машины, к которой вы подключаетесь по SSH, также добавьте строку SSH в запись этого хоста в ~/.ssh/config на этом Mac.",
       "tailnet": "Копирует конфигурацию с токеном, поэтому никому её не показывайте. Работает на этом Mac и на каждой машине в вашем tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
       "ssh": "Строка SSH"
     },
     "token": {

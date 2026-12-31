@@ -45,11 +45,6 @@ pub enum Key {
     Num8,
     Num9,
 
-    PlayPause,
-    Stop,
-    PrevTrack,
-    NextTrack,
-
     F1,
     F2,
     F3,
@@ -70,12 +65,6 @@ pub enum Key {
     F18,
     F19,
     F20,
-    /// macOS virtual keycodes stop at F20, so macOS hardware never sends
-    /// F21 to F24.
-    F21,
-    F22,
-    F23,
-    F24,
 
     Space,
     Return,
@@ -84,9 +73,6 @@ pub enum Key {
     Delete,
     ForwardDelete,
     Insert,
-    /// The Pause/Break key. macOS has no virtual keycode for Pause. PC
-    /// keyboards' Pause key arrives as F15.
-    Pause,
     Home,
     End,
     PageUp,
@@ -227,10 +213,6 @@ impl fmt::Display for Key {
             Key::Num7 => write!(f, "7"),
             Key::Num8 => write!(f, "8"),
             Key::Num9 => write!(f, "9"),
-            Key::PlayPause => write!(f, "PlayPause"),
-            Key::Stop => write!(f, "Stop"),
-            Key::PrevTrack => write!(f, "PrevTrack"),
-            Key::NextTrack => write!(f, "NextTrack"),
             Key::F1 => write!(f, "F1"),
             Key::F2 => write!(f, "F2"),
             Key::F3 => write!(f, "F3"),
@@ -251,10 +233,6 @@ impl fmt::Display for Key {
             Key::F18 => write!(f, "F18"),
             Key::F19 => write!(f, "F19"),
             Key::F20 => write!(f, "F20"),
-            Key::F21 => write!(f, "F21"),
-            Key::F22 => write!(f, "F22"),
-            Key::F23 => write!(f, "F23"),
-            Key::F24 => write!(f, "F24"),
             Key::Space => write!(f, "Space"),
             Key::Return => write!(f, "Return"),
             Key::Tab => write!(f, "Tab"),
@@ -262,7 +240,6 @@ impl fmt::Display for Key {
             Key::Delete => write!(f, "Delete"),
             Key::ForwardDelete => write!(f, "ForwardDelete"),
             Key::Insert => write!(f, "Insert"),
-            Key::Pause => write!(f, "Pause"),
             Key::Home => write!(f, "Home"),
             Key::End => write!(f, "End"),
             Key::PageUp => write!(f, "PageUp"),
@@ -369,11 +346,6 @@ impl FromStr for Key {
             "8" | "num8" => Ok(Key::Num8),
             "9" | "num9" => Ok(Key::Num9),
 
-            "playpause" => Ok(Key::PlayPause),
-            "stop" => Ok(Key::Stop),
-            "prevtrack" => Ok(Key::PrevTrack),
-            "nexttrack" => Ok(Key::NextTrack),
-
             "f1" => Ok(Key::F1),
             "f2" => Ok(Key::F2),
             "f3" => Ok(Key::F3),
@@ -394,10 +366,6 @@ impl FromStr for Key {
             "f18" => Ok(Key::F18),
             "f19" => Ok(Key::F19),
             "f20" => Ok(Key::F20),
-            "f21" => Ok(Key::F21),
-            "f22" => Ok(Key::F22),
-            "f23" => Ok(Key::F23),
-            "f24" => Ok(Key::F24),
 
             "space" | " " => Ok(Key::Space),
             "return" | "enter" => Ok(Key::Return),
@@ -406,7 +374,6 @@ impl FromStr for Key {
             "delete" | "backspace" => Ok(Key::Delete),
             "forwarddelete" | "del" => Ok(Key::ForwardDelete),
             "insert" | "ins" => Ok(Key::Insert),
-            "pause" | "break" => Ok(Key::Pause),
             "home" => Ok(Key::Home),
             "end" => Ok(Key::End),
             "pageup" => Ok(Key::PageUp),
@@ -485,42 +452,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_numbers() {
-        assert_eq!("0".parse::<Key>().unwrap(), Key::Num0);
-        assert_eq!("9".parse::<Key>().unwrap(), Key::Num9);
-        assert_eq!("num5".parse::<Key>().unwrap(), Key::Num5);
-    }
-
-    #[test]
-    fn parse_special_keys() {
-        assert_eq!("Space".parse::<Key>().unwrap(), Key::Space);
-        assert_eq!("return".parse::<Key>().unwrap(), Key::Return);
-        assert_eq!("enter".parse::<Key>().unwrap(), Key::Return);
-        assert_eq!("Tab".parse::<Key>().unwrap(), Key::Tab);
-        assert_eq!("Escape".parse::<Key>().unwrap(), Key::Escape);
-        assert_eq!("esc".parse::<Key>().unwrap(), Key::Escape);
-        assert_eq!("Delete".parse::<Key>().unwrap(), Key::Delete);
-        assert_eq!("backspace".parse::<Key>().unwrap(), Key::Delete);
-    }
-
-    #[test]
-    fn parse_arrow_keys() {
-        assert_eq!("Left".parse::<Key>().unwrap(), Key::LeftArrow);
-        assert_eq!("leftarrow".parse::<Key>().unwrap(), Key::LeftArrow);
-        assert_eq!("Right".parse::<Key>().unwrap(), Key::RightArrow);
-        assert_eq!("Up".parse::<Key>().unwrap(), Key::UpArrow);
-        assert_eq!("Down".parse::<Key>().unwrap(), Key::DownArrow);
-    }
-
-    #[test]
-    fn parse_punctuation() {
-        assert_eq!("-".parse::<Key>().unwrap(), Key::Minus);
-        assert_eq!("minus".parse::<Key>().unwrap(), Key::Minus);
-        assert_eq!("=".parse::<Key>().unwrap(), Key::Equal);
-        assert_eq!("[".parse::<Key>().unwrap(), Key::LeftBracket);
-        assert_eq!("]".parse::<Key>().unwrap(), Key::RightBracket);
-        assert_eq!("/".parse::<Key>().unwrap(), Key::Slash);
-        assert_eq!("`".parse::<Key>().unwrap(), Key::Grave);
+    fn parses_every_key_name() {
+        for (name, expected) in [
+            ("a", Key::A),
+            ("A", Key::A),
+            ("z", Key::Z),
+            ("0", Key::Num0),
+            ("9", Key::Num9),
+            ("num5", Key::Num5),
+            ("F1", Key::F1),
+            ("f12", Key::F12),
+            ("F20", Key::F20),
+            ("Space", Key::Space),
+            ("return", Key::Return),
+            ("enter", Key::Return),
+            ("Tab", Key::Tab),
+            ("Escape", Key::Escape),
+            ("esc", Key::Escape),
+            ("Delete", Key::Delete),
+            ("backspace", Key::Delete),
+            ("Left", Key::LeftArrow),
+            ("leftarrow", Key::LeftArrow),
+            ("Right", Key::RightArrow),
+            ("Up", Key::UpArrow),
+            ("Down", Key::DownArrow),
+            ("-", Key::Minus),
+            ("minus", Key::Minus),
+            ("=", Key::Equal),
+            ("[", Key::LeftBracket),
+            ("]", Key::RightBracket),
+            ("/", Key::Slash),
+            ("`", Key::Grave),
+            ("dictation", Key::Dictation),
+            ("voice", Key::Dictation),
+            ("globe", Key::Dictation),
+            ("printscreen", Key::PrintScreen),
+            ("prtsc", Key::PrintScreen),
+            ("sysrq", Key::PrintScreen),
+            ("contextmenu", Key::ContextMenu),
+            ("menu", Key::ContextMenu),
+            ("apps", Key::ContextMenu),
+            ("application", Key::ContextMenu),
+        ] {
+            assert_eq!(name.parse::<Key>().ok(), Some(expected), "{name}");
+        }
+        assert!("fn".parse::<Key>().is_err());
     }
 
     #[test]
@@ -533,15 +509,10 @@ mod tests {
             Key::F1,
             Key::F12,
             Key::F20,
-            Key::F21,
-            Key::F22,
-            Key::F23,
-            Key::F24,
             Key::Space,
             Key::Return,
             Key::Tab,
             Key::Escape,
-            Key::Pause,
             Key::LeftArrow,
             Key::RightArrow,
             Key::KeypadPlus,
@@ -558,10 +529,6 @@ mod tests {
             Key::JisEisu,
             Key::JisKana,
             Key::Dictation,
-            Key::PlayPause,
-            Key::Stop,
-            Key::PrevTrack,
-            Key::NextTrack,
             Key::PrintScreen,
             Key::ContextMenu,
         ];

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bump `version` in Cargo.toml first: Sparkle offers an update only when the
-# feed's version is newer than the running app's. release-notes/<version>.md,
+# feed's version is newer than the running app's.
 # Sparkle signs each zip with the EdDSA key in your login keychain, made by
 # Sparkle's generate_keys. Back it up with
 # `target/sparkle/<version>/bin/generate_keys -x <file>`. Without it, installed

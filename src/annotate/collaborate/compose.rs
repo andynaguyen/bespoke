@@ -186,7 +186,6 @@ mod tests {
     fn at(ms: u64) -> Now {
         Now {
             ms,
-            over: false,
             ..Now::default()
         }
     }
@@ -219,10 +218,8 @@ mod tests {
         let mut composer = Composer::default();
         composer.heard(move_it());
         let drawing = Now {
-            ms: 12_500,
-            over: false,
-            hearing: false,
             drawing_since: Some(11_500),
+            ..at(12_500)
         };
         assert!(composer.take(drawing).is_empty());
         composer.drew(mark(11_500, 13_000));
@@ -237,10 +234,8 @@ mod tests {
         let mut composer = Composer::default();
         composer.heard(move_it());
         let said = composer.take(Now {
-            ms: 12_500,
-            over: false,
-            hearing: false,
             drawing_since: Some(12_400),
+            ..at(12_500)
         });
         assert_eq!(said[0].text, "Collapse this, move it here.");
         assert!(said[0].marks.is_empty());
@@ -252,10 +247,8 @@ mod tests {
         composer.drew(mark(1_000, 2_000));
         assert!(composer.take(at(4_000)).is_empty());
         let hearing = Now {
-            ms: 9_000,
-            over: false,
             hearing: true,
-            drawing_since: None,
+            ..at(9_000)
         };
         assert!(composer.take(hearing).is_empty(), "words may be coming");
         let said = composer.take(at(4_500));

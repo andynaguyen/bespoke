@@ -679,11 +679,7 @@ fn snippet_triggers<'a>(
 ) -> Vec<(Vec<String>, &'a str)> {
     snippets
         .into_iter()
-        .map(|(trigger, expansion)| {
-            let keys: Vec<String> = trigger.split_whitespace().map(build_match_key).collect();
-            (keys, expansion)
-        })
-        .filter(|(keys, _)| !keys.is_empty() && keys.iter().all(|key| !key.is_empty()))
+        .filter_map(|(trigger, expansion)| Some((keyword_match_keys(trigger)?, expansion)))
         .collect()
 }
 
@@ -710,14 +706,10 @@ fn find_splices<'a>(text: &str, triggers: &[(Vec<String>, &'a str)]) -> Vec<Spli
         };
         let first = tokens[i];
         let last = tokens[i + trigger.len() - 1];
-        let lead_end = first.find(char::is_alphanumeric).unwrap_or(0);
-        let trail_start = last
-            .char_indices()
-            .rev()
-            .find(|(_, c)| c.is_alphanumeric())
-            .map_or(last.len(), |(index, c)| index + c.len_utf8());
+        let lead = extract_punctuation(first).0.len();
+        let trail = extract_punctuation(last).1.len();
         splices.push(Splice {
-            heard: offset(first) + lead_end..offset(last) + trail_start,
+            heard: offset(first) + lead..offset(last) + last.len() - trail,
             expansion,
         });
         i += trigger.len();
@@ -827,6 +819,14 @@ mod matcher_tests;
 mod tests {
     use super::*;
 
+    fn word(t0: u64, t1: u64, text: &str) -> TimedText {
+        TimedText {
+            t0,
+            t1,
+            text: text.into(),
+        }
+    }
+
     #[test]
     fn custom_words_report_what_they_heard_and_wrote() {
         let words = ["IntraFi".to_string(), "Karat".to_string()];
@@ -867,11 +867,6 @@ mod tests {
 
     #[test]
     fn expand_snippets_in_timed_spans_the_trigger_words() {
-        let word = |t0, t1, text: &str| TimedText {
-            t0,
-            t1,
-            text: text.into(),
-        };
         let words = [
             word(0, 100, "Carrot"),
             word(100, 200, "pays"),
@@ -891,11 +886,6 @@ mod tests {
 
     #[test]
     fn expand_snippets_in_timed_matches_inside_a_word_with_spaces() {
-        let word = |t0, t1, text: &str| TimedText {
-            t0,
-            t1,
-            text: text.into(),
-        };
         let words = [word(0, 200, "MacBook Pro"), word(200, 300, "model,")];
         assert_eq!(
             expand_snippets_in_timed(&words, [("macbook pro model", "the laptop")]),
@@ -1101,42 +1091,30 @@ mod tests {
     }
 
     #[test]
-    fn test_filter_filler_words_with_punctuation() {
-        let text = "Well, uhm, I think, uh. that's right";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "Well, I think, that's right");
-        assert_eq!(
-            filter_transcription_output("Uhm, so it works", "en", &None),
-            "so it works"
-        );
-    }
-
-    #[test]
-    fn test_filter_stutter_longer_words() {
-        let text = "Check data doc doc doc doc documentation.";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "Check data doc documentation.");
-    }
-
-    #[test]
-    fn test_filter_stutter_mixed_case() {
-        let text = "No NO no NO no";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "No");
-    }
-
-    #[test]
-    fn test_filter_stutter_preserves_two_repetitions() {
-        let text = "no no is fine";
-        let result = filter_transcription_output(text, "en", &None);
-        assert_eq!(result, "no no is fine");
-    }
-
-    #[test]
-    fn test_filter_portuguese_preserves_um() {
-        let text = "um gato bonito";
-        let result = filter_transcription_output(text, "pt", &None);
-        assert_eq!(result, "um gato bonito");
+    fn filler_words_and_stutters_are_removed() {
+        for (language, text, expected) in [
+            (
+                "en",
+                "Well, uhm, I think, uh. that's right",
+                "Well, I think, that's right",
+            ),
+            ("en", "Uhm, so it works", "so it works"),
+            (
+                "en",
+                "Check data doc doc doc doc documentation.",
+                "Check data doc documentation.",
+            ),
+            ("en", "No NO no NO no", "No"),
+            ("en", "no no is fine", "no no is fine"),
+            ("en-US", "um I think this works", "I think this works"),
+            ("pt", "um gato bonito", "um gato bonito"),
+        ] {
+            assert_eq!(
+                filter_transcription_output(text, language, &None),
+                expected,
+                "{language}: {text}"
+            );
+        }
     }
 
     #[test]
@@ -1230,11 +1208,6 @@ mod tests {
 
     #[test]
     fn timed_words_merge_into_one_dictionary_entry_spanning_their_times() {
-        let word = |t0, t1, text: &str| TimedText {
-            t0,
-            t1,
-            text: text.to_string(),
-        };
         let heard = vec![
             word(0, 200, "ask"),
             word(250, 400, "Charge"),
