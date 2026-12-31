@@ -1047,10 +1047,10 @@
     "beforeFirst": "Before the first caption",
     "untranscribed": "Bespoke couldn't transcribe this",
     "waiting": "{{agent}} is getting ready…",
-    "prompt": "Show me what you built with Bespoke Collaborate.",
+    "prompt": "Start a Bespoke Collaboration session and walk me through how to use it.",
     "empty": {
       "title": "No sessions yet",
-      "description": "Ask your agent to show you what it built, then press Start on its invitation."
+      "description": "Paste this into your agent, then press Start on its invitation."
     },
     "setup": {
       "title": "It shows. You talk and draw.",

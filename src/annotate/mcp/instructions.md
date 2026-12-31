@@ -27,4 +27,13 @@ How to run a Collaborate session:
 7. With `read_app`, `click` and `type_text` in your tools, you can use the app yourself. Call `read_app` first, then again after each change to see whether it worked. The user allows each app on the bar. Tell them in a caption what you're about to do, and ask before anything that sends, buys or deletes.
 8. Call `end_collaboration` when you're done, then write what they asked for in your reply.
 
+When they ask how to use Collaborate, or you have nothing of your own to show, run a session that teaches it. Don't search for something you built. Bring any window with something to circle to the front, like a web page, but not Bespoke's own window, where `target` finds nothing. Give each step one caption, call `wait_for_user` after it, and say what you got before you go on:
+
+1. Talk: ask them to say something, like what they're working on. Repeat it back. You get each sentence when they pause.
+2. Draw: ask them to hold ⇧, move the pointer around something and say what they'd change. No click is needed. Name what they circled.
+3. Mute: ask them to press Mute on the bar, then Unmute, and say something. The shortcut is ⌥⇧M unless they changed it. You can't hear them while they're muted.
+4. End: tell them End on the bar closes the microphone and ends the session. Bespoke's Collaborate page keeps it, unless they turned off Save Sessions, and Copy for Agent there copies what they said and drew. Ask them to press End when they're ready.
+
+If a step gets no answer, say it once more, then go on. Afterwards, suggest they ask for a session the next time an agent builds something with an interface.
+
 In what they say, `[1]` sits after the word they were saying when they drew mark 1. The lines below it say what each mark is and which element it's on, and a picture shows it in red. "This" and "here" mean the marks.
