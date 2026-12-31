@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
@@ -7,6 +7,8 @@ use tokio::sync::watch;
 use super::compose::{Composer, Now, Said, SeenMark};
 use super::ears::{Ears, Heard};
 use super::permissions::{Decision, Permissions, Question, Wanted};
+use super::sessions::{self, Log, Reply};
+use crate::annotate::model::Stroke;
 use crate::annotate::screens::Rect;
 use crate::settings::AppRule;
 
@@ -93,8 +95,8 @@ pub struct State {
     pub session: u64,
     pub ending: Option<Ending>,
     ended: Option<Instant>,
-    title: String,
-    agent: String,
+    pub title: String,
+    pub agent: String,
     pub app: Option<String>,
     permissions: Permissions,
     using: Option<(String, u64)>,
@@ -114,6 +116,9 @@ pub struct State {
     ready: bool,
     trouble: Option<String>,
     ears: Option<Ears>,
+    log: Option<Log>,
+    ink_at_end: Option<mpsc::Sender<Vec<Stroke>>>,
+    previous: Option<Box<State>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -134,6 +139,7 @@ pub struct Snapshot {
     pub trouble: Option<String>,
     pub unread: usize,
     pub agent_listens: bool,
+    pub begun: Option<Instant>,
 }
 
 impl State {
@@ -144,6 +150,19 @@ impl State {
     #[cfg(debug_assertions)]
     pub fn captions(&self) -> usize {
         self.captions.len()
+    }
+
+    fn of(&mut self, session: u64) -> Option<&mut State> {
+        if self.session == session {
+            return Some(self);
+        }
+        self.previous
+            .as_deref_mut()
+            .filter(|state| state.session == session)
+    }
+
+    fn takes_last_words(&self) -> bool {
+        self.phase == Phase::Live || self.ended.is_some_and(|at| at.elapsed() < LAST_WORDS)
     }
 
     fn ms(&self) -> u64 {
@@ -176,6 +195,10 @@ impl State {
             .iter()
             .rfind(|caption| caption.at <= said.t0)
             .map(|caption| (caption.number, caption.text.clone()));
+        self.write(|| sessions::Event::Replied {
+            number: during.as_ref().map_or(0, |(number, _)| *number),
+            reply: Reply::new(&said, lost.is_some()),
+        });
         self.messages.push_back(Message {
             said,
             during,
@@ -184,18 +207,31 @@ impl State {
         });
     }
 
+    fn write(&self, event: impl FnOnce() -> sessions::Event) {
+        if let Some(log) = &self.log {
+            log.send(event());
+        }
+    }
+
     fn deliver(&mut self) -> Vec<Message> {
         self.unanswered_words |= !self.messages.is_empty();
         self.messages.drain(..).collect()
     }
 
     fn finish(&mut self, ending: Ending) -> Option<Ears> {
+        if self.phase == Phase::Live {
+            self.write(|| sessions::Event::Ended {
+                duration_ms: self.ms(),
+            });
+        }
         self.phase = Phase::Idle;
         self.ending = Some(ending);
         self.ended = Some(Instant::now());
         self.permissions.stop_asking();
         self.speaking = false;
-        self.drawing_since = None;
+        if self.ink_at_end.is_none() {
+            self.drawing_since = None;
+        }
         self.compose();
         self.ears.take()
     }
@@ -220,6 +256,7 @@ impl State {
             trouble: self.trouble.clone(),
             unread: self.messages.len(),
             agent_listens: self.waiting > 0,
+            begun: self.clock,
         }
     }
 }
@@ -288,7 +325,10 @@ impl Hub {
             ));
         }
         let session = state.session + 1;
+        let mut previous = std::mem::take(&mut *state);
+        previous.previous = None;
         *state = State {
+            previous: Some(Box::new(previous)),
             phase: Phase::Invited,
             session,
             title: title.into(),
@@ -303,11 +343,13 @@ impl Hub {
         Ok(Some(session))
     }
 
-    pub fn begin(&self, clock: Instant) -> Option<u64> {
+    /// Starts the session they accepted. `record` opens its log before anyone can see it's live.
+    pub fn begin(&self, clock: Instant, record: impl FnOnce(&State) -> Option<Log>) -> Option<u64> {
         let mut state = self.lock();
         if state.phase != Phase::Invited {
             return None;
         }
+        state.log = record(&state);
         state.phase = Phase::Live;
         state.clock = Some(clock);
         let session = state.session;
@@ -352,10 +394,13 @@ impl Hub {
     }
 
     pub fn hear(&self, session: u64, heard: Heard) {
-        let mut state = self.lock();
+        let mut current = self.lock();
+        let Some(state) = current.of(session) else {
+            return;
+        };
         let last_words = state.untranscribed > 0
             && matches!(heard, Heard::Said(_) | Heard::Lost { .. } | Heard::Nothing);
-        if state.session != session || !(state.phase == Phase::Live || last_words) {
+        if !(state.phase == Phase::Live || last_words) {
             return;
         }
         match heard {
@@ -396,18 +441,22 @@ impl Hub {
             }
         }
         state.compose();
-        drop(state);
+        drop(current);
         self.changed();
     }
 
     pub fn drew(&self, session: u64, marks: Vec<SeenMark>, still_drawing: Option<u64>) {
-        self.update(session, |state| {
-            for mark in marks {
-                state.composer.drew(mark);
-            }
-            state.drawing_since = still_drawing;
-            state.compose();
-        });
+        let mut current = self.lock();
+        let Some(state) = current.of(session).filter(|state| state.takes_last_words()) else {
+            return;
+        };
+        for mark in marks {
+            state.composer.drew(mark);
+        }
+        state.drawing_since = still_drawing;
+        state.compose();
+        drop(current);
+        self.changed();
     }
 
     pub fn caption(
@@ -427,6 +476,10 @@ impl Hub {
                 target,
             };
             number = Some(caption.number);
+            state.write(|| sessions::Event::Caption {
+                number: caption.number,
+                text: caption.text.clone(),
+            });
             state.captions.push(caption);
             state.unanswered_words = false;
         });
@@ -458,6 +511,37 @@ impl Hub {
         }
         drop(state);
         self.changed();
+    }
+
+    pub fn log(&self, session: u64) -> Option<Log> {
+        self.lock().of(session)?.log.clone()
+    }
+
+    pub fn caption_at(&self, session: u64, ms: u64) -> Option<Caption> {
+        let mut current = self.lock();
+        let captions = &current.of(session)?.captions;
+        captions.iter().rfind(|caption| caption.at <= ms).cloned()
+    }
+
+    pub fn target_of(&self, session: u64, number: usize) -> Option<Rect> {
+        let mut current = self.lock();
+        let captions = &current.of(session)?.captions;
+        captions.iter().find(|c| c.number == number)?.target
+    }
+
+    pub fn on_end_send_ink(&self, session: u64, to: mpsc::Sender<Vec<Stroke>>) {
+        self.update(session, |state| state.ink_at_end = Some(to));
+    }
+
+    pub fn send_ink_at_end(&self, strokes: Vec<Stroke>) {
+        let mut state = self.lock();
+        let previous = state.previous.as_deref_mut();
+        let to = previous
+            .and_then(|previous| previous.ink_at_end.take())
+            .or_else(|| state.ink_at_end.take());
+        if let Some(to) = to {
+            let _ = to.send(strokes);
+        }
     }
 
     pub fn attach(&self, session: u64, ears: Ears) {

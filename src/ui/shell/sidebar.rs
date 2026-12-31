@@ -4,6 +4,7 @@ use gpui::{
 
 use super::{MainWindow, Section, TITLEBAR_HEIGHT};
 use crate::i18n::{t, t_with};
+use crate::ui::capsule;
 use crate::ui::components::{
     Button, ButtonSize, Icon, KeyboardFocus, RowDirection, Tooltip, Typography, icon,
 };
@@ -41,7 +42,9 @@ pub fn logo(width: f32, cx: &App) -> impl IntoElement {
         )
 }
 
-fn nav_item(section: Section, active: bool, cx: &mut Context<MainWindow>) -> impl IntoElement {
+fn nav_item(main: &MainWindow, section: Section, cx: &mut Context<MainWindow>) -> impl IntoElement {
+    let active = main.section == section;
+    let live = section == Section::Collaborate && main.collaborating;
     let p = palette(cx);
     let color = if active { p.text } else { p.text.a(0.85) };
     nav_row(
@@ -50,7 +53,16 @@ fn nav_item(section: Section, active: bool, cx: &mut Context<MainWindow>) -> imp
         active,
         cx,
     )
-    .child(div().min_w_0().truncate().child(t(section.label_key())))
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .one_line()
+            .child(t(section.label_key())),
+    )
+    .when(live, |row| {
+        row.child(capsule::live_dot(true, &capsule::Colors::current(cx)))
+    })
     .on_click(cx.listener(move |this, _, window, cx| this.select_section(section, window, cx)))
 }
 
@@ -182,19 +194,18 @@ fn update_card(version: &str, cx: &App) -> impl IntoElement {
 
 pub fn render(main: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement + use<> {
     let debug_mode = SettingsStore::get(cx).debug_mode;
-    let active = main.section;
 
     let mut secondary = Vec::new();
     if let Some(version) = crate::updater::pending_version() {
         secondary.push(update_card(&version, cx).into_any_element());
     }
     if debug_mode {
-        secondary.push(nav_item(Section::Debug, active == Section::Debug, cx).into_any_element());
+        secondary.push(nav_item(main, Section::Debug, cx).into_any_element());
     }
     secondary.push(footer_buttons(main, cx).into_any_element());
     let primary: Vec<_> = Section::PRIMARY
         .iter()
-        .map(|section| nav_item(*section, active == *section, cx).into_any_element())
+        .map(|section| nav_item(main, *section, cx).into_any_element())
         .collect();
 
     div().flex_none().h_full().p(radius::INSET).child(

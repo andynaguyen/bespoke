@@ -1,4 +1,4 @@
-mod audio;
+pub mod audio;
 mod autocrop;
 mod bundle;
 pub mod capsule;

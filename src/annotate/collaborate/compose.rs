@@ -14,6 +14,8 @@ pub struct Utterance {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeenMark {
+    /// Its number in the session, from 1.
+    pub number: usize,
     pub t0: u64,
     pub t1: u64,
     pub description: String,
@@ -24,6 +26,7 @@ pub struct SeenMark {
 pub struct Said {
     pub t0: u64,
     pub text: String,
+    pub text_with_session_numbers: String,
     pub marks: Vec<SeenMark>,
 }
 
@@ -75,8 +78,8 @@ impl Composer {
             let marks = std::mem::take(&mut self.marks);
             out.push(Said {
                 t0: marks.first().map_or(now.ms, |mark| mark.t0),
-                text: String::new(),
                 marks,
+                ..Said::default()
             });
         }
         out
@@ -86,16 +89,23 @@ impl Composer {
 fn join(utterance: &Utterance, marks: Vec<SeenMark>) -> Said {
     Said {
         t0: utterance.t0,
-        text: with_references(utterance, &marks),
+        text: with_references(utterance, &marks, |index, _| index + 1),
+        text_with_session_numbers: with_references(utterance, &marks, |_, mark| mark.number),
         marks,
     }
 }
 
-fn with_references(utterance: &Utterance, marks: &[SeenMark]) -> String {
+fn with_references(
+    utterance: &Utterance,
+    marks: &[SeenMark],
+    number: impl Fn(usize, &SeenMark) -> usize,
+) -> String {
+    let reference = |(i, mark): (usize, &SeenMark)| format!("[{}]", number(i, mark));
     let words = &utterance.words;
     if marks.is_empty() || words.is_empty() {
-        let refs: String = (1..=marks.len()).map(|n| format!(" [{n}]")).collect();
-        return format!("{}{refs}", utterance.text.trim());
+        let refs = marks.iter().enumerate().map(reference);
+        let pieces = std::iter::once(utterance.text.trim().to_owned()).chain(refs);
+        return pieces.collect::<Vec<_>>().join(" ");
     }
     let mut out = String::new();
     let mut push = |piece: &str| {
@@ -114,7 +124,7 @@ fn with_references(utterance: &Utterance, marks: &[SeenMark]) -> String {
             .iter()
             .enumerate()
             .filter(move |(_, mark)| word_of(mark) == at)
-            .map(|(i, _)| format!("[{}]", i + 1))
+            .map(reference)
             .collect::<Vec<_>>()
     };
     for reference in refs_at(None) {
@@ -176,6 +186,7 @@ mod tests {
 
     fn mark(t0: u64, t1: u64) -> SeenMark {
         SeenMark {
+            number: 0,
             t0,
             t1,
             description: "circled".into(),
@@ -193,12 +204,20 @@ mod tests {
     #[test]
     fn marks_follow_the_words_they_were_drawn_at() {
         let mut composer = Composer::default();
-        composer.drew(mark(10_350, 10_900));
-        composer.drew(mark(11_300, 12_000));
+        for (number, t0, t1) in [(4, 10_350, 10_900), (5, 11_300, 12_000)] {
+            composer.drew(SeenMark {
+                number,
+                ..mark(t0, t1)
+            });
+        }
         composer.heard(move_it());
         let said = composer.take(at(12_500));
         assert_eq!(said.len(), 1);
         assert_eq!(said[0].text, "Collapse this, [1] move it here. [2]");
+        assert_eq!(
+            said[0].text_with_session_numbers,
+            "Collapse this, [4] move it here. [5]"
+        );
         assert_eq!(said[0].marks.len(), 2);
     }
 

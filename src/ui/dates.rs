@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, Local, Locale, NaiveDate};
+use chrono::{DateTime, Datelike, Local, Locale, NaiveDate, TimeZone};
 
 fn locale() -> Locale {
     match crate::i18n::language() {
@@ -109,6 +109,17 @@ pub fn time_label(time: DateTime<Local>) -> String {
     } else {
         time.format("%H:%M").to_string()
     }
+}
+
+pub fn moment_label(epoch_ms: u64) -> String {
+    let Some(time) = Local.timestamp_millis_opt(epoch_ms as i64).single() else {
+        return String::new();
+    };
+    format!(
+        "{} {}",
+        short_day_label(time.date_naive()),
+        time_label(time)
+    )
 }
 
 pub fn long_date(date: NaiveDate) -> String {

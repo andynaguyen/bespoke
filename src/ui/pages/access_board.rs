@@ -28,7 +28,7 @@ impl Column for AppAccess {
     }
 
     fn name(self) -> SharedString {
-        t(&format!("mcp.apps.columns.{}.name", self.key()))
+        t(&format!("collaborate.apps.columns.{}.name", self.key()))
     }
 
     fn header(self, cx: &App) -> Vec<AnyElement> {
@@ -53,14 +53,17 @@ impl Column for AppAccess {
         let description = div()
             .text_px(12.)
             .text_color(p.text.a(0.65))
-            .child(t(&format!("mcp.apps.columns.{}.description", self.key())));
+            .child(t(&format!(
+                "collaborate.apps.columns.{}.description",
+                self.key()
+            )));
         vec![name.into_any_element(), description.into_any_element()]
     }
 
     fn intro(cx: &App) -> AnyElement {
         let description = match SettingsStore::get(cx).annotate_mcp_reach {
-            McpReach::Local => t("mcp.apps.descriptionLocal"),
-            _ => t("mcp.apps.description"),
+            McpReach::Local => t("collaborate.apps.descriptionLocal"),
+            _ => t("collaborate.apps.description"),
         };
         div()
             .flex()
@@ -70,7 +73,7 @@ impl Column for AppAccess {
                 div()
                     .text_px(13.)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("mcp.apps.title")),
+                    .child(t("collaborate.apps.title")),
             )
             .child(
                 div()
@@ -82,17 +85,17 @@ impl Column for AppAccess {
     }
 
     fn remove_label() -> SharedString {
-        t("mcp.apps.remove")
+        t("collaborate.apps.remove")
     }
 
     fn none_left() -> SharedString {
-        t("mcp.apps.noneLeft")
+        t("collaborate.apps.noneLeft")
     }
 
     fn default_chip() -> DefaultChip {
         DefaultChip {
             label: t("settings.style.board.default"),
-            note: Some(t("mcp.apps.default")),
+            note: Some(t("collaborate.apps.default")),
             movable: None,
         }
     }
@@ -155,6 +158,6 @@ impl Column for AppAccess {
 
     fn refuses(self, app: &AppInfo) -> Option<SharedString> {
         (self == Self::Always && !control::can_always_allow(&app.bundle_id))
-            .then(|| t("mcp.apps.refused"))
+            .then(|| t("collaborate.apps.refused"))
     }
 }

@@ -10,7 +10,7 @@ use image::ImageFormat;
 
 use crate::annotate::handoff::{Capture, LIBRARY_SIZE};
 
-const FILE: &str = "thumbnail.png";
+pub const FILE: &str = "thumbnail.png";
 
 /// Enough pixels to cover the largest card at 2x: about 231 by 132 points in the 48rem column.
 const COVER_WIDTH: u32 = 480;
@@ -70,7 +70,7 @@ fn write_for(capture: &Capture) -> Result<()> {
     }
 }
 
-fn write(source: &Path, dir: &Path) -> Result<()> {
+pub fn write(source: &Path, dir: &Path) -> Result<()> {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
     let image = image::open(source)

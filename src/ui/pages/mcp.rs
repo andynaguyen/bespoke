@@ -1,170 +1,42 @@
-use std::net::Ipv4Addr;
-use std::time::Duration;
+use gpui::{AnyElement, Context, Entity, Window, div, prelude::*};
 
-use gpui::{AnyElement, App, Context, Entity, SharedString, Task, Window, div, prelude::*};
-
-use crate::annotate::{cua, mcp};
+use crate::annotate::mcp;
 use crate::app_handle::AppHandle;
-use crate::i18n::{t, t_with};
+use crate::i18n::t;
 use crate::settings::McpReach;
-use crate::ui::components::{
-    ButtonVariant, SegmentedControl, SettingContainer, SettingsGroup, ToggleSwitchRow,
-};
+use crate::ui::components::{ButtonVariant, SettingContainer, SettingsGroup};
 use crate::ui::stores::SettingsStore;
 use crate::ui::theme::palette;
 use crate::ui::toast;
 
-use super::access_board::AccessBoard;
+use super::agent_access::{self, AgentAccess};
 use super::annotate::icon_button;
-use super::rows;
-
-const SETTING: &str = "annotate_mcp_reach";
-const CONTROL: &str = "annotate_control_apps";
-
-const POLL: Duration = Duration::from_millis(500);
-
-const REACHES: [McpReach; 3] = [McpReach::Off, McpReach::Local, McpReach::Tailnet];
-
-fn reach_id(reach: McpReach) -> &'static str {
-    match reach {
-        McpReach::Off => "off",
-        McpReach::Local => "local",
-        McpReach::Tailnet => "tailnet",
-    }
-}
-
-fn copy(text: Result<String, String>, cx: &mut App) {
-    match text.and_then(|text| AppHandle::global().clipboard().write_text(text)) {
-        Ok(()) => toast::info(t("mcp.copied"), cx),
-        Err(error) => {
-            log::error!("Copying for Agent Access failed: {error}");
-            toast::error(t("mcp.copyFailed"), cx);
-        }
-    }
-}
 
 pub struct McpPage {
-    status: mcp::Status,
-    control: cua::Status,
-    tailscale: Option<Ipv4Addr>,
-    apps: Option<Entity<AccessBoard>>,
-    _poll: Task<()>,
+    access: Entity<AgentAccess>,
 }
 
 impl McpPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         cx.observe(&SettingsStore::global(cx), |_, _, cx| cx.notify())
             .detach();
-        let poll = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(POLL).await;
-                let status = mcp::status();
-                let control = cua::status();
-                let tailscale = mcp::tailscale_address();
-                let updated = this.update(cx, |this, cx| {
-                    if this.status != status
-                        || this.control != control
-                        || this.tailscale != tailscale
-                    {
-                        this.control = control;
-                        this.status = status;
-                        this.tailscale = tailscale;
-                        cx.notify();
-                    }
-                });
-                if updated.is_err() {
-                    break;
-                }
-            }
-        });
-        Self {
-            status: mcp::status(),
-            control: cua::status(),
-            tailscale: mcp::tailscale_address(),
-            apps: None,
-            _poll: poll,
-        }
-    }
-
-    fn access_description(&self, reach: McpReach) -> SharedString {
-        let port = &mcp::PORT;
-        if let (mcp::Status::Failed(error), McpReach::Local | McpReach::Tailnet) =
-            (&self.status, reach)
-        {
-            return t_with("mcp.access.failed", &[("error", error)]);
-        }
-        match (reach, self.tailscale) {
-            (McpReach::Off, _) => t_with("mcp.access.off", &[("port", port)]),
-            (McpReach::Local, _) => t_with("mcp.access.local", &[("port", port)]),
-            (McpReach::Tailnet, Some(address)) => t_with(
-                "mcp.access.tailnet",
-                &[("address", &address), ("port", port)],
-            ),
-            (McpReach::Tailnet, None) => t_with("mcp.access.tailnetWaiting", &[("port", port)]),
-        }
-    }
-
-    fn control_apps(&self, reach: McpReach, cx: &Context<Self>) -> AnyElement {
-        let enabled = SettingsStore::get(cx).annotate_control_apps;
-        let description = match (&self.control, enabled) {
-            (cua::Status::Downloading(percent), true) => {
-                t_with("mcp.control.downloading", &[("percent", percent)])
-            }
-            (cua::Status::Failed(error), true) => t_with("mcp.control.failed", &[("error", error)]),
-            (cua::Status::Ready, true) if reach == McpReach::Local => t("mcp.control.onLocal"),
-            (cua::Status::Ready, true) => t("mcp.control.on"),
-            _ => t("mcp.control.off"),
-        };
-        ToggleSwitchRow::new(CONTROL, t("mcp.control.title"), description, enabled)
-            .on_change(|enabled, _, cx| {
-                rows::set(
-                    cx,
-                    CONTROL,
-                    move |s| s.annotate_control_apps = enabled,
-                    move |app| cua::set_enabled(app, enabled),
-                );
-            })
-            .into_any_element()
+        let access = cx.new(AgentAccess::new);
+        cx.observe(&access, |_, _, cx| cx.notify()).detach();
+        Self { access }
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let p = palette(cx);
-        let reach = SettingsStore::get(cx).annotate_mcp_reach;
+        let reach = agent_access::reach(cx);
+        let server = self.access.read(cx);
         let access = SettingContainer::new(t("mcp.access.title"))
-            .description(self.access_description(reach))
-            .child(SegmentedControl::new(
-                "mcp-reach",
-                REACHES
-                    .iter()
-                    .map(|&reach| {
-                        let id = reach_id(reach);
-                        (
-                            SharedString::from(id),
-                            t(&format!("mcp.access.options.{id}")),
-                        )
-                    })
-                    .collect(),
-                reach_id(reach),
-                |id, _, cx| {
-                    let Some(&reach) = REACHES
-                        .iter()
-                        .find(|&&reach| reach_id(reach) == id.as_ref())
-                    else {
-                        return;
-                    };
-                    rows::set(
-                        cx,
-                        SETTING,
-                        move |s| s.annotate_mcp_reach = reach,
-                        move |app| mcp::set_reach(app, reach),
-                    );
-                },
-            ))
+            .description(server.description(reach))
+            .child(agent_access::reach_control("mcp-reach", cx))
             .into_any_element();
         if reach == McpReach::Off {
             return vec![access];
         }
-        let waiting = reach == McpReach::Tailnet && self.tailscale.is_none();
+        let waiting = !server.can_copy(reach);
         let agents = SettingContainer::new(t("mcp.agents.title"))
             .description(match reach {
                 McpReach::Tailnet => t("mcp.agents.tailnet"),
@@ -175,33 +47,15 @@ impl McpPage {
                     .flex()
                     .gap_2()
                     .text_color(p.text)
-                    .child(
-                        icon_button("mcp-copy-claude", "copy", t("mcp.agents.claudeCode"))
-                            .disabled(waiting)
-                            .on_click(|_, _, cx| {
-                                copy(
-                                    mcp::claude_command(AppHandle::global())
-                                        .map_err(|error| format!("{error:#}")),
-                                    cx,
-                                );
-                            }),
-                    )
-                    .child(
-                        icon_button("mcp-copy-codex", "copy", t("mcp.agents.codex"))
-                            .disabled(waiting)
-                            .on_click(|_, _, cx| {
-                                copy(
-                                    mcp::codex_config(AppHandle::global())
-                                        .map_err(|error| format!("{error:#}")),
-                                    cx,
-                                );
-                            }),
-                    )
+                    .child(agent_access::claude_button("mcp-copy-claude").disabled(waiting))
+                    .child(agent_access::codex_button("mcp-copy-codex").disabled(waiting))
                     .when(reach == McpReach::Local, |row| {
                         row.child(
                             icon_button("mcp-copy-ssh", "copy", t("mcp.agents.ssh"))
                                 .variant(ButtonVariant::Ghost)
-                                .on_click(|_, _, cx| copy(Ok(mcp::ssh_forward()), cx)),
+                                .on_click(|_, _, cx| {
+                                    agent_access::copy(Ok(mcp::ssh_forward()), cx);
+                                }),
                         )
                     }),
             )
@@ -220,26 +74,18 @@ impl McpPage {
                 ),
             ))
             .into_any_element();
-        vec![access, agents, token, self.control_apps(reach, cx)]
+        vec![access, agents, token]
     }
 }
 
 impl super::Page for McpPage {}
 
 impl Render for McpPage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = SettingsStore::get(cx);
-        if !settings.annotate_control_apps || settings.annotate_mcp_reach == McpReach::Off {
-            self.apps = None;
-        } else if self.apps.is_none() {
-            self.apps = Some(cx.new(|cx| AccessBoard::new(window, cx)));
-        }
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .w_full()
             .flex()
             .flex_col()
-            .gap_5()
             .child(SettingsGroup::new().children(self.rows(cx)))
-            .children(self.apps.clone())
     }
 }

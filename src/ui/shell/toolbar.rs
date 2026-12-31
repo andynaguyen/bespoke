@@ -24,7 +24,10 @@ const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 
 #[derive(Default)]
 pub struct Toolbar {
+    leading: Option<AnyElement>,
+    title: Option<SharedString>,
     tabs: Option<AnyElement>,
+    logo: Option<AnyElement>,
     meta: Option<SharedString>,
     actions: Vec<AnyElement>,
 }
@@ -34,8 +37,23 @@ impl Toolbar {
         Self::default()
     }
 
+    pub fn leading(mut self, leading: impl IntoElement) -> Self {
+        self.leading = Some(leading.into_any_element());
+        self
+    }
+
+    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
     pub fn tabs(mut self, tabs: impl IntoElement) -> Self {
         self.tabs = Some(tabs.into_any_element());
+        self
+    }
+
+    pub fn logo(mut self, logo: impl IntoElement) -> Self {
+        self.logo = Some(logo.into_any_element());
         self
     }
 
@@ -50,8 +68,9 @@ impl Toolbar {
     }
 }
 
-pub fn render(title: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
+pub fn render(page: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
     let p = palette(cx);
+    let name = div().text_px(15.).font_weight(FontWeight::BOLD);
     let control = |element: AnyElement| div().flex_none().occlude().child(element);
     div()
         .relative()
@@ -77,21 +96,23 @@ pub fn render(title: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
                 .row_dir()
                 .items_center()
                 .gap_3()
-                .child(
-                    div()
-                        .flex_none()
-                        .text_px(15.)
-                        .font_weight(FontWeight::BOLD)
-                        .child(title),
-                )
+                .children(toolbar.leading.map(control))
+                .child(match toolbar.title {
+                    Some(title) => name.min_w_0().one_line().child(title),
+                    None => name.flex_none().child(page),
+                })
                 .children(toolbar.tabs.map(control))
                 .children(toolbar.meta.map(|meta| {
                     div()
                         .min_w_0()
-                        .truncate()
+                        .flex()
+                        .row_dir()
+                        .items_center()
+                        .gap(px(6.))
                         .text_px(12.)
                         .text_color(p.mid_gray)
-                        .child(meta)
+                        .children(toolbar.logo.map(|logo| div().flex_none().child(logo)))
+                        .child(div().min_w_0().one_line().child(meta))
                 })),
         )
         .when(!toolbar.actions.is_empty(), |bar| {
