@@ -1,3 +1,4 @@
+mod cursor;
 #[cfg(debug_assertions)]
 mod preview;
 mod stage;
@@ -6,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
-    WindowHandle, div, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Entity, ImageSource, Pixels, Resource, SharedString,
+    Subscription, Task, Window, WindowHandle, div, img, point, prelude::*, px, size,
 };
 
 use self::stage::{Stage, open_stage};
@@ -38,6 +39,7 @@ const WORDS_LINGER: Duration = Duration::from_millis(1_800);
 const USING_LINGER: Duration = Duration::from_secs(2);
 const AGENT_CHARS: usize = 18;
 const APP_CHARS: usize = 28;
+const CLAUDE_ORANGE: u32 = 0xd97757;
 
 pub fn open(session: u64, cx: &mut App) {
     let bar = cx.new(|cx| Bar::new(HUB.snapshot(), cx));
@@ -266,7 +268,7 @@ impl Bar {
         );
         vec![
             capsule::status_row()
-                .child(icon("nav-bot").size(px(15.)).text_color(c.accent))
+                .child(Logo::of(&self.snapshot.agent).draw(c))
                 .child(capsule::label(title, c).max_w(px(380.)).truncate())
                 .children(always(&self.snapshot).map(|always| {
                     capsule::label(always, c)
@@ -305,7 +307,7 @@ impl Bar {
         };
         let mut row = vec![
             capsule::status_row()
-                .child(icon("nav-bot").size(px(15.)).text_color(c.accent))
+                .child(Logo::of(&self.snapshot.agent).draw(c))
                 .child(capsule::label(text, c).max_w(px(500.)).truncate())
                 .into_any_element(),
             capsule::divider(c).into_any_element(),
@@ -346,6 +348,7 @@ impl Bar {
         let muted = self.snapshot.muted;
         vec![
             capsule::status_row()
+                .child(Logo::of(&self.snapshot.agent).draw(c))
                 .child(capsule::live_dot(hears, c))
                 .child(capsule::meter(&self.levels, hears, c))
                 .child(
@@ -370,6 +373,47 @@ impl Bar {
                 .child(t("annotate.collaborate.end"))
                 .into_any_element(),
         ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Logo {
+    Claude,
+    OpenAi,
+    Gemini,
+    Unknown,
+}
+
+impl Logo {
+    fn of(agent: &str) -> Self {
+        let agent = agent.to_lowercase();
+        agent
+            .split(|c: char| !c.is_alphanumeric())
+            .find_map(|word| match word {
+                "claude" => Some(Self::Claude),
+                "codex" | "chatgpt" | "openai" | "gpt" => Some(Self::OpenAi),
+                "gemini" => Some(Self::Gemini),
+                _ => None,
+            })
+            .unwrap_or(Self::Unknown)
+    }
+
+    fn draw(self, c: &Colors) -> AnyElement {
+        let size = px(15.);
+        let (name, color) = match self {
+            Self::Claude => ("agent-claude", gpui::rgb(CLAUDE_ORANGE).into()),
+            Self::OpenAi => ("agent-openai", c.text),
+            // `icon` paints a single color, and Gemini's star has four.
+            Self::Gemini => {
+                let file = Resource::Embedded("icons/agent-gemini.svg".into());
+                return img(ImageSource::Resource(file))
+                    .size(size)
+                    .flex_none()
+                    .into_any_element();
+            }
+            Self::Unknown => ("nav-bot", c.accent),
+        };
+        icon(name).size(size).text_color(color).into_any_element()
     }
 }
 
@@ -505,6 +549,22 @@ mod tests {
         assert!(line(&snapshot, false, true).0.contains("Ardia"));
         snapshot.words = "Wait".into();
         assert_eq!(line(&snapshot, true, true).0, "Wait");
+    }
+
+    #[test]
+    fn known_agents_get_their_logos() {
+        for (agent, logo) in [
+            ("Claude", Logo::Claude),
+            ("Claude Code on this Mac", Logo::Claude),
+            ("codex", Logo::OpenAi),
+            ("ChatGPT", Logo::OpenAi),
+            ("GPT-5", Logo::OpenAi),
+            ("Gemini CLI", Logo::Gemini),
+            ("Your agent", Logo::Unknown),
+            ("OpenAir", Logo::Unknown),
+        ] {
+            assert_eq!(Logo::of(agent), logo, "{agent}");
+        }
     }
 
     #[test]

@@ -2,14 +2,15 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, App, Context, Entity, FontWeight, SharedString, Window, WindowHandle,
-    div, prelude::*, px,
+    Animation, AnimationExt, App, Context, Entity, FontWeight, SharedString, Task, Window,
+    WindowHandle, div, prelude::*, px,
 };
 
 use super::super::hub::Snapshot;
-use super::{Display, float_click_through, open_window};
+use super::cursor::{AgentCursor, Clock, REDRAW_TO_FADE_AFTER};
+use super::{AGENT_CHARS, Display, float_click_through, open_window};
 use crate::annotate::capsule::EDGE_GAP;
-use crate::annotate::capture;
+use crate::annotate::capture::{self, shorten};
 use crate::app_handle::AppHandle;
 use crate::settings::{OverlayPosition, get_settings};
 use crate::ui::capsule::{self, Colors};
@@ -49,23 +50,27 @@ struct Layout {
 }
 
 pub struct Stage {
-    area: [f32; 4],
+    visible_area: [f32; 4],
     origin: [f64; 2],
+    size: [f32; 2],
     at_top: bool,
     snapshot: Snapshot,
     card_size: Option<[f32; 2]>,
     from: Option<Layout>,
     to: Layout,
     moved: Option<Instant>,
+    cursor: Option<AgentCursor>,
+    fade_cursor: Task<()>,
 }
 
 impl Stage {
     fn new(display: Display) -> Self {
-        let [x, y, ..] = display.frame;
+        let [x, y, w, h] = display.frame;
         let [vx, vy, vw, vh] = display.visible;
         Self {
-            area: [(vx - x) as f32, (vy - y) as f32, vw as f32, vh as f32],
+            visible_area: [(vx - x) as f32, (vy - y) as f32, vw as f32, vh as f32],
             origin: [x, y],
+            size: [w as f32, h as f32],
             at_top: AppHandle::try_global()
                 .is_some_and(|app| get_settings(app).overlay_position == OverlayPosition::Top),
             snapshot: Snapshot::default(),
@@ -73,10 +78,29 @@ impl Stage {
             from: None,
             to: Layout::default(),
             moved: None,
+            cursor: None,
+            fade_cursor: Task::ready(()),
         }
     }
 
+    fn follow_cursor(&mut self, snapshot: &Snapshot, cx: &mut Context<Self>) {
+        let Some(new) = &snapshot.cursor else {
+            return;
+        };
+        if self.snapshot.cursor.as_ref() == Some(new) {
+            return;
+        }
+        let cursor = AgentCursor::follow(self.cursor.as_ref(), new, self.origin, Clock::now());
+        self.cursor = Some(cursor);
+        self.fade_cursor = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REDRAW_TO_FADE_AFTER).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+        cx.notify();
+    }
+
     pub fn apply(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
+        self.follow_cursor(&snapshot, cx);
         let number = |s: &Snapshot| s.caption.as_ref().map(|caption| caption.number);
         if number(&snapshot) != number(&self.snapshot) {
             self.from = number(&self.snapshot).map(|_| self.layout());
@@ -101,11 +125,11 @@ impl Stage {
                 h as f32,
             ]
         });
-        let ring = ring.filter(|ring| touches(*ring, self.area));
+        let ring = ring.filter(|ring| touches(*ring, self.visible_area));
         let size = self.card_size.unwrap_or([CARD_W, 74.]);
         self.to = Layout {
             ring,
-            card: place(size, ring, self.area, self.at_top),
+            card: place(size, ring, self.visible_area, self.at_top),
         };
     }
 
@@ -183,13 +207,17 @@ fn place(size: [f32; 2], ring: Option<[f32; 4]>, area: [f32; 4], bar_at_top: boo
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.settle();
-        let Some(caption) = self.snapshot.caption.clone() else {
-            return div().size_full();
-        };
-        if self.progress() < 1. {
+        let c = Colors::current(cx);
+        let clock = Clock::now();
+        let cursor = self.cursor.as_ref();
+        if self.progress() < 1. || cursor.is_some_and(|cursor| cursor.is_moving(clock)) {
             window.request_animation_frame();
         }
-        let c = Colors::current(cx);
+        let name = shorten(&self.snapshot.agent, AGENT_CHARS);
+        let cursor = cursor.and_then(|cursor| cursor.draw(name, self.size, clock, &c));
+        let Some(caption) = self.snapshot.caption.clone() else {
+            return div().relative().size_full().children(cursor);
+        };
         let layout = self.layout();
         let header = match &caption.step {
             Some(step) => format!("{} · {step}", self.snapshot.agent),
@@ -274,6 +302,7 @@ impl Render for Stage {
             .size_full()
             .children(ring.map(|ring| fade(ring, "ring")))
             .child(fade(card, "card"))
+            .children(cursor)
     }
 }
 

@@ -1,4 +1,4 @@
-use super::super::hub::Caption;
+use super::super::hub::{Caption, Cursor};
 use super::*;
 
 #[derive(Default)]
@@ -28,9 +28,38 @@ pub fn dev_preview(form: &str, cx: &mut App) {
             ..Caption::default()
         })
     };
+    let cursor = |at| {
+        Some(Cursor {
+            at,
+            moved: Instant::now(),
+            clicked: None,
+        })
+    };
     let snapshot = match form {
         "invite" => Snapshot {
             phase: Phase::Invited,
+            ..live
+        },
+        "invite-codex" => Snapshot {
+            phase: Phase::Invited,
+            agent: "Codex".into(),
+            ..live
+        },
+        "codex" => Snapshot {
+            agent: "Codex".into(),
+            ..live
+        },
+        "invite-gemini" => Snapshot {
+            phase: Phase::Invited,
+            agent: "Gemini".into(),
+            ..live
+        },
+        "gemini" => Snapshot {
+            agent: "Gemini".into(),
+            ..live
+        },
+        "other-agent" => Snapshot {
+            agent: "Your agent".into(),
             ..live
         },
         "speaking" => Snapshot {
@@ -93,6 +122,15 @@ pub fn dev_preview(form: &str, cx: &mut App) {
         },
         "caption-edge" => Snapshot {
             caption: caption(Some([20., 640., 200., 80.])),
+            ..live
+        },
+        "caption-cursor" => Snapshot {
+            caption: caption(Some([420., 260., 360., 44.])),
+            cursor: cursor([600., 282.]),
+            ..live
+        },
+        "caption-cursor-corner" => Snapshot {
+            cursor: cursor([1_190., 750.]),
             ..live
         },
         "caption-alone" => Snapshot {

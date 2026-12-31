@@ -14,6 +14,8 @@ const INVITATION_PATIENCE: Duration = Duration::from_secs(120);
 const LIVE_PATIENCE: Duration = Duration::from_secs(15 * 60);
 const LAST_WORDS: Duration = Duration::from_secs(8);
 
+pub const CURSOR_GLIDE: Duration = Duration::from_millis(380);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
@@ -37,6 +39,15 @@ pub struct Caption {
     pub text: String,
     pub at: u64,
     pub target: Option<Rect>,
+}
+
+pub type ScreenPoint = [f64; 2];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cursor {
+    pub at: ScreenPoint,
+    pub moved: Instant,
+    pub clicked: Option<(ScreenPoint, Instant)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +98,7 @@ pub struct State {
     pub app: Option<String>,
     permissions: Permissions,
     using: Option<(String, u64)>,
+    cursor: Option<Cursor>,
     unanswered_words: bool,
     clock: Option<Instant>,
     called: Option<Instant>,
@@ -114,6 +126,7 @@ pub struct Snapshot {
     pub always: Vec<String>,
     pub asking: Option<Question>,
     pub using: Option<(String, u64)>,
+    pub cursor: Option<Cursor>,
     pub speaking: bool,
     pub words: String,
     pub ready: bool,
@@ -199,6 +212,7 @@ impl State {
             always: self.permissions.always_names(),
             asking: self.permissions.question(),
             using: self.using.clone(),
+            cursor: self.cursor.filter(|_| self.phase == Phase::Live),
             speaking: self.speaking,
             words: self.words.clone(),
             ready: self.ready,
@@ -614,6 +628,24 @@ impl Hub {
         self.update(session, |state| {
             let count = state.using.as_ref().map_or(0, |(_, count)| *count);
             state.using = Some((app.into(), count + 1));
+        });
+    }
+
+    pub fn point(&self, session: u64, at: ScreenPoint) {
+        self.update(session, |state| {
+            state.cursor = Some(Cursor {
+                at,
+                moved: Instant::now(),
+                clicked: state.cursor.and_then(|cursor| cursor.clicked),
+            });
+        });
+    }
+
+    pub fn clicked(&self, session: u64) {
+        self.update(session, |state| {
+            if let Some(cursor) = &mut state.cursor {
+                cursor.clicked = Some((cursor.at, Instant::now()));
+            }
         });
     }
 

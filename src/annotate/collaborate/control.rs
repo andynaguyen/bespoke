@@ -1,3 +1,5 @@
+mod places;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -8,11 +10,13 @@ use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
-use super::hub::{Interruption, Objection, Permit, Use};
+use self::places::{Places, rect};
+use super::hub::{CURSOR_GLIDE, Interruption, Objection, Permit, ScreenPoint, Use};
 use super::permissions::{Decision, Wanted};
 use super::tools::{CALL_LIMIT, over, report, string, text};
 use super::{HUB, ax};
 use crate::annotate::cua::{self, driver::Answer, driver::Driver};
+use crate::annotate::screens::Rect;
 use crate::app_handle::{APP_IDENTIFIER, AppHandle};
 use crate::settings::{self, AppAccess, AppRule, AppSettings, get_settings};
 
@@ -23,7 +27,12 @@ const SMALLEST_WINDOW: f64 = 100.0;
 struct Running {
     session: u64,
     driver: Driver,
-    windows: HashMap<i32, Window>,
+    seen: HashMap<i32, Seen>,
+}
+
+struct Seen {
+    window: Window,
+    places: Option<Places>,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::const_new(None);
@@ -37,6 +46,17 @@ struct Window {
     id: i64,
     /// A browser names its tab here, so this changes when the user goes to another one.
     title: String,
+    frame: Rect,
+}
+
+impl Window {
+    fn shows_the_same(&self, other: &Self) -> bool {
+        self.id == other.id && self.title == other.title
+    }
+
+    fn was_resized_since(&self, earlier: &Self) -> bool {
+        self.frame[2..] != earlier.frame[2..]
+    }
 }
 
 struct Tool {
@@ -447,6 +467,8 @@ fn driver_arguments(tool: &Tool, arguments: &Value) -> Result<Map<String, Value>
     Ok(passed)
 }
 
+type OrRefusal<T> = std::result::Result<T, Answer>;
+
 struct Turn<'a> {
     tool: &'a Tool,
     session: u64,
@@ -488,7 +510,7 @@ impl Turn<'_> {
             None => running.insert(Running {
                 session: self.session,
                 driver: Driver::start(binary, state).await?,
-                windows: HashMap::new(),
+                seen: HashMap::new(),
             }),
         };
         if self.acts() {
@@ -552,43 +574,84 @@ impl Turn<'_> {
         })
     }
 
+    async fn usable_window(&self, running: &mut Running) -> Result<OrRefusal<Window>> {
+        let Wanted { pid, name: app, .. } = self.wanted;
+        let Some(shown) = running.front_window(*pid, app).await? else {
+            return Ok(Err(refuse(format!(
+                "{app} has no window open on this screen."
+            ))));
+        };
+        if self.acts() {
+            match running.seen.get(pid) {
+                Some(seen) if seen.window.shows_the_same(&shown) => {}
+                Some(_) => return Ok(Err(self.changed())),
+                None => {
+                    return Ok(Err(refuse(format!(
+                        "Call read_app on {app} first, to see what's there."
+                    ))));
+                }
+            }
+        }
+        Ok(match self.objection() {
+            Some(objection) => Err(objection),
+            None => Ok(shown),
+        })
+    }
+
+    fn changed(&self) -> Answer {
+        refuse(format!(
+            "{} shows something else now, so nothing was sent. Call read_app again.",
+            self.wanted.name
+        ))
+    }
+
+    async fn glide_then_recheck(
+        &self,
+        running: &mut Running,
+        place: ScreenPoint,
+        before: &Window,
+    ) -> Result<OrRefusal<()>> {
+        HUB.point(self.session, place);
+        tokio::time::sleep(CURSOR_GLIDE).await;
+        Ok(self.usable_window(running).await?.and_then(|now| {
+            if now.frame == before.frame {
+                Ok(())
+            } else {
+                Err(self.changed())
+            }
+        }))
+    }
+
     async fn send(
         &self,
         running: &mut Running,
         mut arguments: Map<String, Value>,
     ) -> Result<Answer> {
         let Wanted { pid, name: app, .. } = self.wanted;
-        let shown = running.front_window(*pid, app).await?;
-        let Some(shown) = shown else {
-            return Ok(refuse(format!("{app} has no window open on this screen.")));
-        };
-        let read = if self.acts() {
-            running.windows.get(pid).cloned()
-        } else {
-            running.windows.remove(pid);
-            Some(shown.clone())
-        };
-        match read {
-            Some(read) if read == shown => {}
-            Some(_) => {
-                return Ok(refuse(format!(
-                    "{app} shows something else now, so nothing was sent. Call read_app again."
-                )));
-            }
-            None => {
-                return Ok(refuse(format!(
-                    "Call read_app on {app} first, to see what's there."
-                )));
-            }
+        if !self.acts() {
+            running.seen.remove(pid);
         }
-        if let Some(objection) = self.objection() {
-            return Ok(objection);
+        let shown = match self.usable_window(running).await? {
+            Ok(shown) => shown,
+            Err(refusal) => return Ok(refusal),
+        };
+        let place = running
+            .seen
+            .get(pid)
+            .and_then(|seen| seen.screen_point(&shown, &arguments));
+        if let Some(place) = place
+            && let Err(refusal) = self.glide_then_recheck(running, place, &shown).await?
+        {
+            return Ok(refusal);
         }
         HUB.using(self.session, app);
         let retry = self.tool.in_front.allows(&arguments);
         arguments.insert("pid".into(), (*pid).into());
         arguments.insert("window_id".into(), shown.id.into());
         arguments.insert("session".into(), "collaborate".into());
+        if !self.acts() {
+            arguments.insert("tree_format".into(), "both".into());
+        }
         let mut answer = running
             .driver
             .call(self.tool.driver, Value::Object(arguments.clone()))
@@ -605,9 +668,27 @@ impl Turn<'_> {
                 .await?;
         }
         if !self.acts() && !answer.failed {
-            running.windows.insert(*pid, shown);
+            let seen = Seen {
+                window: shown,
+                places: Places::read(&answer.structured),
+            };
+            running.seen.insert(*pid, seen);
+        }
+        if self.tool.name == "click" && place.is_some() && !answer.failed {
+            HUB.clicked(self.session);
         }
         Ok(answer)
+    }
+}
+
+impl Seen {
+    fn screen_point(&self, now: &Window, arguments: &Map<String, Value>) -> Option<ScreenPoint> {
+        if now.was_resized_since(&self.window) {
+            return None;
+        }
+        let [x, y] = self.places.as_ref()?.find_in_window(arguments)?;
+        let [left, top, ..] = now.frame;
+        Some([left + x, top + y])
     }
 }
 
@@ -623,20 +704,20 @@ impl Running {
 }
 
 fn front_window(windows: &Value) -> Option<Window> {
-    let window = windows
+    windows
         .as_array()?
         .iter()
-        .filter(|window| {
-            let size = |side: &str| window["bounds"][side].as_f64().unwrap_or_default();
-            window["layer"] == 0
-                && size("width") >= SMALLEST_WINDOW
-                && size("height") >= SMALLEST_WINDOW
+        .filter(|window| window["layer"] == 0)
+        .filter_map(|window| Some((window, rect(&window["bounds"])?)))
+        .filter(|(_, [_, _, w, h])| *w >= SMALLEST_WINDOW && *h >= SMALLEST_WINDOW)
+        .max_by_key(|(window, _)| window["z_index"].as_i64())
+        .and_then(|(window, frame)| {
+            Some(Window {
+                id: window["window_id"].as_i64()?,
+                title: window["title"].as_str().unwrap_or_default().to_owned(),
+                frame,
+            })
         })
-        .max_by_key(|window| window["z_index"].as_i64())?;
-    Some(Window {
-        id: window["window_id"].as_i64()?,
-        title: window["title"].as_str().unwrap_or_default().to_owned(),
-    })
 }
 
 fn refuse(why: String) -> Answer {
@@ -712,7 +793,7 @@ mod tests {
     fn the_front_window_is_a_real_one() {
         let window = |id: i64, layer: i64, side: f64, z: i64| {
             json!({"window_id": id, "layer": layer, "z_index": z,
-                "bounds": {"width": side, "height": side}})
+                "bounds": {"x": 30.0, "y": 40.0, "width": side, "height": side}})
         };
         let windows = json!([
             window(1, 0, 900.0, 2),
@@ -720,8 +801,31 @@ mod tests {
             window(3, 0, 64.0, 8),
             window(4, 101, 300.0, 9),
         ]);
-        assert_eq!(front_window(&windows).map(|window| window.id), Some(2));
+        let front = front_window(&windows).map(|window| (window.id, window.frame));
+        assert_eq!(front, Some((2, [30.0, 40.0, 700.0, 700.0])));
         assert_eq!(front_window(&json!([])), None);
+    }
+
+    #[test]
+    fn a_place_follows_its_window_until_a_resize() {
+        let window = |frame| Window {
+            id: 1,
+            title: "Cart".into(),
+            frame,
+        };
+        let seen = Seen {
+            window: window([100.0, 50.0, 400.0, 300.0]),
+            places: Places::read(&json!({
+                "window_bounds": {"x": 100.0, "y": 50.0, "width": 400.0, "height": 300.0},
+                "screenshot_width": 800,
+                "screenshot_height": 600,
+            })),
+        };
+        let arguments = json!({"x": 200, "y": 100});
+        let place = |frame| seen.screen_point(&window(frame), arguments.as_object().unwrap());
+        assert_eq!(place([100.0, 50.0, 400.0, 300.0]), Some([200.0, 100.0]));
+        assert_eq!(place([500.0, 50.0, 400.0, 300.0]), Some([600.0, 100.0]));
+        assert_eq!(place([100.0, 50.0, 500.0, 300.0]), None);
     }
 
     #[test]

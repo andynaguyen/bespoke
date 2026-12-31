@@ -322,3 +322,22 @@ fn making_way_for_a_recording_never_ends_a_live_session() {
     assert!(!hub.withdraw());
     assert!(hub.lock().is_live(session));
 }
+
+#[test]
+fn the_cursor_shows_only_during_its_session() {
+    let (hub, session) = live();
+    hub.clicked(session);
+    assert_eq!(hub.snapshot().cursor, None, "nothing to click with yet");
+    hub.point(session, [40., 60.]);
+    hub.clicked(session);
+    hub.point(session, [400., 600.]);
+    let cursor = hub.snapshot().cursor.unwrap();
+    assert_eq!(cursor.at, [400., 600.]);
+    assert_eq!(
+        cursor.clicked.map(|(at, _)| at),
+        Some([40., 60.]),
+        "a click stays where it was"
+    );
+    hub.finish(Ending::User);
+    assert_eq!(hub.snapshot().cursor, None);
+}

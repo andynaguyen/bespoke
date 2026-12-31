@@ -36,7 +36,7 @@ pub fn list() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string", "description": "What you'll show, in a few words, like `Discount codes at checkout`."},
-                    "agent": {"type": "string", "description": "Your name, like `Claude`."},
+                    "agent": {"type": "string", "description": "Your name, like `Claude`, `Codex` or `Gemini`. The bar shows your logo for it."},
                     "app": {"type": "string", "description": "The app to point in, like `Google Chrome`. Defaults to the app in front at each `show`."}
                 },
                 "required": ["title"]
