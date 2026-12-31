@@ -36,6 +36,10 @@ use transcribe_rs::{
 
 const STREAM_PERF_LOG_INTERVAL: Duration = Duration::from_secs(5);
 const STREAM_FINALIZE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest a piece of a capture may take to transcribe while the capture still records. A dictation
+/// that starts during a piece waits for it, so a slower model transcribes captures after they end.
+const EARLY_PIECE_LIMIT: Duration = Duration::from_secs(2);
+const PIECE_SECS: f64 = crate::annotate::transcribe::MAX_CHUNK_SECS as f64;
 
 fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
@@ -195,6 +199,66 @@ struct ModelState {
     loading: bool,
     dictating: bool,
     holds: usize,
+    /// Whether `transcribe_early` is loading the model or transcribing a piece.
+    early: bool,
+    shutting_down: bool,
+    /// `None` until the model has run.
+    pace: Option<Pace>,
+}
+
+/// The settings that decide what comes out of `run_engine` for the same audio. A setting that
+/// `run_engine` or `load_model` starts to read belongs here too.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineSettings {
+    model: String,
+    language: String,
+    translate: bool,
+    custom_words: Vec<String>,
+    remove_fillers: bool,
+    accelerator: TranscribeAcceleratorSetting,
+    gpu_device: Option<String>,
+    ort_accelerator: OrtAcceleratorSetting,
+}
+
+impl EngineSettings {
+    pub fn of(settings: &AppSettings) -> Self {
+        Self {
+            model: settings.selected_model.clone(),
+            language: settings.selected_language.clone(),
+            translate: settings.translate_to_english,
+            custom_words: settings.custom_words.clone(),
+            remove_fillers: settings.filler_word_removal_enabled,
+            accelerator: settings.transcribe_accelerator,
+            gpu_device: settings.transcribe_gpu_device.clone(),
+            ort_accelerator: settings.ort_accelerator,
+        }
+    }
+}
+
+/// How long the model takes for a piece of a capture.
+struct Pace {
+    settings: EngineSettings,
+    piece: Duration,
+    /// The last piece took longer than `EARLY_PIECE_LIMIT`, and `piece` is from before it.
+    slow_once: bool,
+}
+
+/// What `transcribe_early` did with a piece.
+pub enum Early {
+    Transcribed(TimedTranscript),
+    /// A dictation is running. Try the piece again when it ends.
+    DictationFirst,
+    /// The model takes longer than `EARLY_PIECE_LIMIT`, or hasn't shown how long it takes.
+    TooSlow,
+}
+
+struct EarlyGuard(TranscriptionManager);
+
+impl Drop for EarlyGuard {
+    fn drop(&mut self) {
+        self.0.lock_state().early = false;
+        self.0.loading_condvar.notify_all();
+    }
 }
 
 struct LoadingGuard(TranscriptionManager);
@@ -379,6 +443,17 @@ pub struct TimedTranscript {
     pub dictionary_prompted: bool,
 }
 
+impl TimedTranscript {
+    fn new(raw: RawTranscript, settings: &AppSettings) -> Self {
+        Self {
+            text: raw.text,
+            segments: raw.segments,
+            words: raw.words,
+            dictionary_prompted: raw.model_is_whisper && !settings.custom_words.is_empty(),
+        }
+    }
+}
+
 fn split_voice_submit(raw: String, keyword: Option<&str>) -> (String, bool) {
     match keyword.and_then(|keyword| strip_trailing_keyword(&raw, keyword)) {
         Some(rest) => (rest, true),
@@ -441,6 +516,27 @@ impl TranscriptionManager {
         self.loading_condvar
             .wait_while(state, |state| state.loading)
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn wait_for_early_piece<'a>(
+        &self,
+        state: MutexGuard<'a, ModelState>,
+        patience: Duration,
+    ) -> MutexGuard<'a, ModelState> {
+        self.loading_condvar
+            .wait_timeout_while(state, patience, |state| state.early)
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .0
+    }
+
+    /// Unloads the model before the app quits, after a piece of a capture that is being transcribed.
+    /// With `BESPOKE_METAL_RESIDENCY=1`, ggml aborts the process when a model still holds Metal
+    /// memory at exit.
+    pub fn shut_down(&self) {
+        let mut state = self.lock_state();
+        state.shutting_down = true;
+        let state = self.wait_for_early_piece(state, 2 * EARLY_PIECE_LIMIT);
+        self.unload(state);
     }
 
     fn take_engine(&self) -> Option<LoadedEngine> {
@@ -814,7 +910,8 @@ impl TranscriptionManager {
             stream_active: Arc::clone(&self.stream_active),
         };
 
-        drop(self.wait_for_load(self.lock_state()));
+        let state = self.wait_for_load(self.lock_state());
+        drop(self.wait_for_early_piece(state, EARLY_PIECE_LIMIT));
 
         let model_id = self.get_current_model().unwrap_or_default();
 
@@ -1005,6 +1102,14 @@ impl TranscriptionManager {
                             _ => 0,
                         };
                         perf.log_finalized(chars);
+                        if result.is_some() && model_id == settings.selected_model {
+                            self.note_pace(
+                                EngineSettings::of(&settings),
+                                perf.audio_secs(),
+                                perf.stream_compute_elapsed,
+                                true,
+                            );
+                        }
                         finalize_reply = Some(reply);
                         finalize_result = Some(result);
                         break;
@@ -1221,12 +1326,80 @@ impl TranscriptionManager {
         self.initiate_model_load();
         let settings = get_settings(&self.app_handle);
         let raw = self.run_engine(audio, &settings, true)?;
-        Ok(TimedTranscript {
-            text: raw.text,
-            segments: raw.segments,
-            words: raw.words,
-            dictionary_prompted: raw.model_is_whisper && !settings.custom_words.is_empty(),
-        })
+        Ok(TimedTranscript::new(raw, &settings))
+    }
+
+    /// Transcribes a piece of a capture that is still recording. It loads the model for the piece
+    /// and unloads it after, as for any other use. Gives way to a dictation, and fails when the
+    /// piece may not match what `transcribe_timed` would return with `expected`.
+    pub fn transcribe_early(&self, audio: &[f32], expected: &EngineSettings) -> Result<Early> {
+        {
+            let mut state = self.lock_state();
+            if state.dictating || state.shutting_down {
+                return Ok(Early::DictationFirst);
+            }
+            let quick = state
+                .pace
+                .as_ref()
+                .is_some_and(|pace| pace.settings == *expected && pace.piece <= EARLY_PIECE_LIMIT);
+            if !quick {
+                return Ok(Early::TooSlow);
+            }
+            state.early = true;
+        }
+        let _early = EarlyGuard(self.clone());
+        let settings = get_settings(&self.app_handle);
+        let _hold = self.hold_model();
+        let _inference = self.lock_inference();
+        {
+            let state = self.wait_for_load(self.lock_state());
+            if state.dictating || state.shutting_down {
+                return Ok(Early::DictationFirst);
+            }
+        }
+        self.ensure_unchanged(&settings, expected)?;
+        let raw = self.run_engine_alone(audio, &settings, true)?;
+        self.ensure_unchanged(&get_settings(&self.app_handle), expected)?;
+        Ok(Early::Transcribed(TimedTranscript::new(raw, &settings)))
+    }
+
+    fn ensure_unchanged(&self, settings: &AppSettings, expected: &EngineSettings) -> Result<()> {
+        anyhow::ensure!(
+            EngineSettings::of(settings) == *expected,
+            "the speech settings changed"
+        );
+        anyhow::ensure!(
+            self.get_current_model().as_ref() == Some(&expected.model),
+            "the picked model isn't loaded"
+        );
+        Ok(())
+    }
+
+    /// Short audio gives a time that is too long, since part of every run doesn't depend on its
+    /// length, and so does live text, which takes a model more work. So those only count when they
+    /// beat the time already known. A model known to be quick is too slow only after two slow
+    /// pieces in a row, because a busy moment on the Mac can slow one.
+    fn note_pace(&self, settings: EngineSettings, audio_secs: f64, took: Duration, live: bool) {
+        let piece = took.mul_f64((PIECE_SECS / audio_secs).max(1.0));
+        let like_a_piece = !live && audio_secs >= PIECE_SECS / 2.0;
+        let mut state = self.lock_state();
+        if let Some(known) = state.pace.as_mut().filter(|p| p.settings == settings)
+            && piece > known.piece
+        {
+            if !like_a_piece {
+                return;
+            }
+            let slow = piece > EARLY_PIECE_LIMIT && known.piece <= EARLY_PIECE_LIMIT;
+            if slow && !known.slow_once {
+                known.slow_once = true;
+                return;
+            }
+        }
+        state.pace = Some(Pace {
+            settings,
+            piece,
+            slow_once: false,
+        });
     }
 
     pub fn voice_submit_probe(&self, audio: Vec<f32>, keyword: &str) -> bool {
@@ -1256,10 +1429,23 @@ impl TranscriptionManager {
         settings: &AppSettings,
         word_times: bool,
     ) -> Result<RawTranscript> {
-        let _inference = self
-            .inference_lock
+        let _inference = self.lock_inference();
+        self.run_engine_alone(audio, settings, word_times)
+    }
+
+    fn lock_inference(&self) -> MutexGuard<'_, ()> {
+        self.inference_lock
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `run_engine` for a caller that holds the inference lock.
+    fn run_engine_alone(
+        &self,
+        audio: &[f32],
+        settings: &AppSettings,
+        word_times: bool,
+    ) -> Result<RawTranscript> {
         {
             let state = self.wait_for_load(self.lock_state());
 
@@ -1333,6 +1519,7 @@ impl TranscriptionManager {
                 );
             }
 
+            let started = Instant::now();
             let transcribe_result = catch_unwind(AssertUnwindSafe(|| -> Result<EngineOutput> {
                 match &mut engine {
                     LoadedEngine::TranscribeCpp(CppEngine { session, .. }) => {
@@ -1480,6 +1667,15 @@ impl TranscriptionManager {
             let output = match transcribe_result {
                 Ok(inner_result) => {
                     self.return_engine(engine, &active_model);
+                    if inner_result.is_ok() && active_model == settings.selected_model {
+                        let audio_secs = audio.len() as f64 / 16_000.0;
+                        self.note_pace(
+                            EngineSettings::of(settings),
+                            audio_secs,
+                            started.elapsed(),
+                            false,
+                        );
+                    }
                     inner_result?
                 }
                 Err(panic_payload) => {
@@ -2120,6 +2316,134 @@ mod tests {
         manager.end_dictation();
 
         assert_eq!(manager.get_current_model(), None);
+    }
+
+    fn engine_settings() -> EngineSettings {
+        EngineSettings::of(&crate::settings::get_default_settings())
+    }
+
+    #[test]
+    fn early_pieces_wait_for_a_dictation_and_a_model_known_to_be_quick() {
+        let manager = loaded_manager();
+        let settings = engine_settings();
+        let try_piece = || manager.transcribe_early(&[0.0; 160], &settings).unwrap();
+        assert!(matches!(try_piece(), Early::TooSlow), "never timed");
+
+        manager.note_pace(settings.clone(), 28.0, EARLY_PIECE_LIMIT * 2, false);
+        assert!(matches!(try_piece(), Early::TooSlow));
+
+        manager.begin_dictation();
+        assert!(matches!(try_piece(), Early::DictationFirst));
+        assert!(!manager.lock_state().early);
+    }
+
+    #[test]
+    fn a_short_run_only_improves_the_known_pace() {
+        let manager = manager();
+        let mut settings = engine_settings();
+        let pace = || {
+            manager
+                .lock_state()
+                .pace
+                .as_ref()
+                .unwrap()
+                .piece
+                .as_millis()
+        };
+        manager.note_pace(settings.clone(), 2.0, Duration::from_millis(100), false);
+        assert_eq!(pace(), 1_400);
+        manager.note_pace(settings.clone(), 14.0, Duration::from_millis(500), false);
+        assert_eq!(pace(), 1_000);
+        manager.note_pace(settings.clone(), 1.0, Duration::from_millis(100), false);
+        assert_eq!(pace(), 1_000, "a short run overestimates");
+        for (took, expected) in [
+            (5_000, 1_000),
+            (1_500, 1_500),
+            (5_000, 1_500),
+            (5_000, 5_000),
+        ] {
+            manager.note_pace(settings.clone(), 28.0, Duration::from_millis(took), false);
+            assert_eq!(pace(), expected, "slow after two slow pieces in a row");
+        }
+        manager.note_pace(settings.clone(), 28.0, Duration::from_millis(900), false);
+        manager.note_pace(settings.clone(), 28.0, Duration::from_millis(3_000), true);
+        assert_eq!(pace(), 900, "live text takes longer than a piece");
+        settings.custom_words.push("Sparkle".into());
+        manager.note_pace(settings, 1.0, Duration::from_millis(300), false);
+        assert_eq!(pace(), 8_400, "other settings start over");
+    }
+
+    #[test]
+    fn a_live_dictation_and_quitting_wait_for_an_early_piece() {
+        let manager = loaded_manager();
+        manager.lock_state().early = true;
+        let still_busy = manager.wait_for_early_piece(manager.lock_state(), Duration::ZERO);
+        assert!(still_busy.early, "the wait is bounded");
+        drop(still_busy);
+
+        let piece = EarlyGuard(manager.clone());
+        let done = Arc::new(AtomicBool::new(false));
+        let (worker, finished) = (manager.clone(), Arc::clone(&done));
+        let worker = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            assert!(engine_in_memory(&worker), "the piece still needs the model");
+            finished.store(true, Ordering::SeqCst);
+            drop(piece);
+        });
+        manager.shut_down();
+        assert!(done.load(Ordering::SeqCst));
+        assert!(!engine_in_memory(&manager));
+        worker.join().unwrap();
+        manager.note_pace(engine_settings(), 28.0, Duration::ZERO, false);
+        let after = manager.transcribe_early(&[0.0; 160], &engine_settings());
+        assert!(matches!(after, Ok(Early::DictationFirst)), "no work after");
+    }
+
+    /// How long a dictation waits for its text, alone and when it starts as an early piece does.
+    /// Apple Speech stands in for a model. Needs BENCH_MEDIA and a scratch HOME.
+    #[test]
+    #[ignore]
+    fn bench_dictation_during_an_early_piece() {
+        let media = std::env::var("BENCH_MEDIA").unwrap();
+        let audio = crate::audio_toolkit::read_wav_samples(format!("{media}/t60.wav")).unwrap();
+        let manager = manager();
+        manager.lock_state().model = Some(LoadedModel {
+            id: get_settings(&manager.app_handle).selected_model,
+            idle_engine: Some(LoadedEngine::AppleSpeech),
+        });
+        let _keep = manager.hold_model();
+        let settings = EngineSettings::of(&get_settings(&manager.app_handle));
+        let (piece, spoken) = (&audio[..28 * 16_000], &audio[..3 * 16_000]);
+        manager.transcribe_timed(piece).unwrap();
+        for speaking in [0, 300, 1_000] {
+            let (mut alone, mut during) = (Vec::new(), Vec::new());
+            for run in 0..14 {
+                let early = (run % 2 == 1).then(|| {
+                    let (manager, settings, piece) =
+                        (manager.clone(), settings.clone(), piece.to_vec());
+                    let worker =
+                        thread::spawn(move || manager.transcribe_early(&piece, &settings).unwrap());
+                    thread::sleep(Duration::from_millis(20));
+                    worker
+                });
+                manager.begin_dictation();
+                thread::sleep(Duration::from_millis(speaking));
+                let released = Instant::now();
+                manager.transcribe_timed(spoken).unwrap();
+                let waited = released.elapsed().as_millis();
+                manager.end_dictation();
+                match early {
+                    Some(early) => {
+                        assert!(matches!(early.join().unwrap(), Early::Transcribed(_)));
+                        during.push(waited);
+                    }
+                    None => alone.push(waited),
+                }
+            }
+            alone.sort_unstable();
+            during.sort_unstable();
+            println!("spoke {speaking} ms: alone {alone:?} ms, during a piece {during:?} ms");
+        }
     }
 
     #[test]
