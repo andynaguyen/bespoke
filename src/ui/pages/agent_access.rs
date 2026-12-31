@@ -1,5 +1,3 @@
-//! Agent Access, which both the MCP page and Collaborate's setup turn on and copy the setup for.
-
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
@@ -28,7 +26,6 @@ fn reach_id(reach: McpReach) -> &'static str {
     }
 }
 
-/// The server as it is now, read again every half second.
 pub struct AgentAccess {
     status: mcp::Status,
     tailscale: Option<Ipv4Addr>,
@@ -78,7 +75,6 @@ impl AgentAccess {
         }
     }
 
-    /// Whether there is a setup to copy.
     pub fn can_copy(&self, reach: McpReach) -> bool {
         match reach {
             McpReach::Off => false,

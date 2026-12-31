@@ -76,8 +76,8 @@ impl Pen {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        // The end of a session empties `strokes`, and `last` still needs `done` then.
-        if !telemetry.active.load(Ordering::Acquire) {
+        let session_took_the_strokes = !telemetry.active.load(Ordering::Acquire);
+        if session_took_the_strokes {
             return Vec::new();
         }
         self.done = self.done.min(strokes.len());

@@ -31,12 +31,11 @@ pub use self::view::Logo;
 pub use self::view::{dev_preview, window_handle};
 
 const TICK: Duration = Duration::from_millis(40);
-const LEFT_INK_LIMIT: Duration = Duration::from_secs(1);
+const INK_AT_END_LIMIT: Duration = Duration::from_secs(1);
 const QUIT_LIMIT: Duration = Duration::from_secs(2);
 
 static HUB: LazyLock<Hub> = LazyLock::new(Hub::new);
 
-/// The running session, as the Collaborate page shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live {
     pub title: String,
@@ -144,11 +143,11 @@ fn accept(target: TargetInfo) {
         Ok(ears) => HUB.attach(session, ears),
         Err(error) => HUB.hear(session, Heard::Failed(format!("{error:#}"))),
     }
-    let (left, left_ink) = mpsc::channel();
-    HUB.send_left_ink(session, left);
+    let (left, ink_at_end) = mpsc::channel();
+    HUB.on_end_send_ink(session, left);
     let watching = std::thread::Builder::new()
         .name("collaborate".into())
-        .spawn(move || watch_ink(session, &target, &left_ink));
+        .spawn(move || watch_ink(session, &target, &ink_at_end));
     if let Err(error) = watching {
         log::error!("Collaborate couldn't watch the ink: {error}");
     }
@@ -162,7 +161,7 @@ fn source() -> ears::Source {
     ears::Source::Microphone
 }
 
-fn watch_ink(session: u64, target: &TargetInfo, left_ink: &mpsc::Receiver<Vec<Stroke>>) {
+fn watch_ink(session: u64, target: &TargetInfo, ink_at_end: &mpsc::Receiver<Vec<Stroke>>) {
     let Some(telemetry) = capture::telemetry() else {
         return;
     };
@@ -182,7 +181,8 @@ fn watch_ink(session: u64, target: &TargetInfo, left_ink: &mpsc::Receiver<Vec<St
         HUB.drew(session, marks, drawing_since());
         let first = drawn.first().map(marks::Drawn::started_at);
         if let (Some(first), Some(photo), Some(log)) = (first, photo, HUB.log(session)) {
-            let (number, ring) = HUB.caption_at(session, first).unwrap_or_default();
+            let caption = HUB.caption_at(session, first);
+            let (number, ring) = caption.map_or((0, None), |c| (c.number, c.target));
             let ink = numbers.zip(drawn);
             let picture = taker.drew(number, ring, ink, photo, target.frame.rect());
             log.send(sessions::Event::Pictured { number, picture });
@@ -198,12 +198,12 @@ fn watch_ink(session: u64, target: &TargetInfo, left_ink: &mpsc::Receiver<Vec<St
             keep(drawn, &|| pen.drawing_since(telemetry));
         }
     }
-    let left = left_ink.recv_timeout(LEFT_INK_LIMIT).unwrap_or_default();
+    let left = ink_at_end
+        .recv_timeout(INK_AT_END_LIMIT)
+        .unwrap_or_default();
     keep(pen.last(&left), &|| None);
 }
 
-/// Saves what the screen looked like when the agent put caption `number` up, when the app it
-/// shows is one agents may see.
 fn picture_caption(session: u64, number: usize, photo: sessions::Photo) {
     let Some(log) = HUB.log(session) else {
         return;
@@ -246,7 +246,7 @@ fn wrap_up(ended: Option<Phase>, ending: Ending) {
         && let Some(telemetry) = capture::telemetry()
     {
         let (_, strokes) = telemetry.finish_session();
-        HUB.leave_ink(strokes);
+        HUB.send_ink_at_end(strokes);
     }
     std::thread::spawn(ax::restore_manual_accessibility);
     crate::runtime::spawn(control::stop());

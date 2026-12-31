@@ -37,13 +37,11 @@ impl Toolbar {
         Self::default()
     }
 
-    /// What goes before the title, like a back button.
     pub fn leading(mut self, leading: impl IntoElement) -> Self {
         self.leading = Some(leading.into_any_element());
         self
     }
 
-    /// The title of what's open, in place of the page's name.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self
@@ -54,7 +52,6 @@ impl Toolbar {
         self
     }
 
-    /// A logo right before `meta`.
     pub fn logo(mut self, logo: impl IntoElement) -> Self {
         self.logo = Some(logo.into_any_element());
         self

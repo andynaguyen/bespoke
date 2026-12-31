@@ -401,6 +401,7 @@ mod tests {
             said: Said {
                 t0: 0,
                 text: text.into(),
+                text_with_session_numbers: String::new(),
                 marks: marks
                     .iter()
                     .map(|(description, png)| SeenMark {

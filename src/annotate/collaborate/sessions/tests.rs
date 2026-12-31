@@ -1,3 +1,4 @@
+use super::super::compose::SeenMark;
 use super::*;
 use crate::annotate::model::RgbaFrame;
 
@@ -43,22 +44,14 @@ fn caption(number: usize, text: &str) -> Event {
 }
 
 fn replied(number: usize, text: &str, marks: &[SeenMark]) -> Event {
+    let said = Said {
+        text_with_session_numbers: text.into(),
+        marks: marks.to_vec(),
+        ..Said::default()
+    };
     Event::Replied {
         number,
-        reply: Reply::new(text, marks, false),
-    }
-}
-
-#[test]
-fn marks_keep_one_number_through_the_session() {
-    let marks = [mark(4), mark(5)];
-    for (said, saved) in [
-        ("Move this [1] to here. [2]", "Move this [4] to here. [5]"),
-        ("[2] and [1]", "[5] and [4]"),
-        ("Item [3] of [x] in [", "Item [3] of [x] in ["),
-        ("No marks", "No marks"),
-    ] {
-        assert_eq!(with_session_numbers(said, &marks), saved);
+        reply: Reply::new(&said, false),
     }
 }
 
@@ -74,12 +67,12 @@ fn a_session_reads_back_as_it_was_written() {
         Event::Ended { duration_ms: 9_000 },
         replied(2, "Collapse this [1]", &[mark(1)]),
     ] {
-        assert!(recorder.write(event).unwrap());
+        recorder.write(event).unwrap();
     }
     let sessions = list_in(tmp.path());
     assert_eq!(sessions, [recorder.saved]);
     let session = &sessions[0].session;
-    assert_eq!((session.duration_ms, session.marks()), (9_000, 1));
+    assert_eq!((session.duration_ms, session.marks()), (Some(9_000), 1));
     let replies: Vec<_> = session
         .steps
         .iter()
@@ -92,7 +85,8 @@ fn a_session_reads_back_as_it_was_written() {
 fn a_session_without_a_caption_or_a_word_leaves_no_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let mut recorder = recorder(tmp.path());
-    assert!(!recorder.write(Event::Ended { duration_ms: 10 }).unwrap());
+    recorder.write(Event::Ended { duration_ms: 10 }).unwrap();
+    assert!(!recorder.has_folder);
     assert!(list_in(tmp.path()).is_empty());
 }
 
@@ -134,10 +128,10 @@ fn a_failed_write_loses_nothing_said() {
     assert!(recorder.write(caption(1, "The total")).is_err());
     assert!(recorder.write(Event::Ended { duration_ms: 9 }).is_err());
     std::fs::remove_file(&sessions).unwrap();
-    assert!(recorder.write(replied(1, "Bigger", &[])).unwrap());
+    recorder.write(replied(1, "Bigger", &[])).unwrap();
     let saved = list_in(&sessions);
     let session = &saved[0].session;
-    assert_eq!(session.duration_ms, 9);
+    assert_eq!(session.duration_ms, Some(9));
     assert_eq!(session.steps[0].caption, "The total");
 }
 

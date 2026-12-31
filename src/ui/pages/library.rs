@@ -1,5 +1,3 @@
-//! The cards that Annotate's captures and Collaborate's sessions share.
-
 use std::path::PathBuf;
 
 use gpui::{

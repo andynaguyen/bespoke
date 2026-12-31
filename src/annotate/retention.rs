@@ -172,24 +172,22 @@ fn created_ms(dir: &Path, manifest: &Manifest) -> Option<u64> {
         .or_else(|| crate::annotate::handoff::created_ms_in_name(dir))
 }
 
-/// A kind of folder that ages under the policy.
 struct Kept {
     extension: &'static str,
     manifest: &'static str,
-    /// What goes to the Trash first.
-    media: &'static [&'static str],
+    trashed_first: &'static [&'static str],
 }
 
 const CAPTURES: Kept = Kept {
     extension: "scrawl",
     manifest: "scrawl.json",
-    media: &crate::annotate::handoff::HEAVY_MEDIA,
+    trashed_first: &crate::annotate::handoff::HEAVY_MEDIA,
 };
 
 const SESSIONS: Kept = Kept {
     extension: sessions::EXTENSION,
     manifest: sessions::MANIFEST,
-    media: &sessions::PIXELS,
+    trashed_first: &sessions::PIXELS,
 };
 
 fn plan(kept: &Kept, folder: &Path, policy: &Policy, now: SystemTime) -> Vec<Action> {
@@ -232,7 +230,7 @@ fn plan(kept: &Kept, folder: &Path, policy: &Policy, now: SystemTime) -> Vec<Act
         }
         if due(policy.media_days) {
             let items: Vec<PathBuf> = kept
-                .media
+                .trashed_first
                 .iter()
                 .map(|rel| dir.join(rel))
                 .filter(|p| p.exists())

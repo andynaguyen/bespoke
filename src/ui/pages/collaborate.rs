@@ -1,6 +1,3 @@
-//! Collaborate's sidebar page: the running session, the saved ones, how to set it up, and the
-//! apps agents may use.
-
 mod session;
 mod setup;
 
@@ -63,12 +60,10 @@ enum View {
     Session(Item),
 }
 
-/// A saved session with the paths of the pictures it still has.
 #[derive(Clone)]
 struct Item {
     saved: Arc<Saved>,
     thumbnail: Option<PathBuf>,
-    /// A list for each step.
     pictures: Vec<Vec<(Shot, PathBuf)>>,
 }
 
@@ -95,22 +90,18 @@ impl Item {
 pub struct CollaboratePage {
     tab: Tab,
     view: View,
-    /// Saved sessions, newest first. `None` until the first read.
     items: Option<Vec<Item>>,
     live: Option<Live>,
-    /// The session being written, or the one written last.
     newest: Option<Item>,
     access: Entity<AgentAccess>,
     control: cua::Status,
     apps: Option<Entity<AccessBoard>>,
-    /// Agent Access was off when the page opened, so the steps stay up once it's on.
-    setting_up: bool,
+    access_was_off: bool,
     copied: bool,
     levels: [f32; capsule::METER_BARS],
     scroll: ScrollHandle,
     /// The open session's pictures. Replacing or dropping this frees them.
     pictures: Entity<RetainAllImageCache>,
-    /// Pictures that a newer one took the place of, to free at the next render.
     replaced: Vec<PathBuf>,
     _load: Task<()>,
     _watch: Task<()>,
@@ -158,7 +149,7 @@ impl CollaboratePage {
             access,
             control: cua::status(),
             apps: None,
-            setting_up: agent_access::reach(cx) == McpReach::Off,
+            access_was_off: agent_access::reach(cx) == McpReach::Off,
             copied: false,
             levels: [0.; capsule::METER_BARS],
             scroll: ScrollHandle::new(),
@@ -202,7 +193,6 @@ impl CollaboratePage {
             (Some(new), Some(old)) => !Arc::ptr_eq(new, &old.saved),
             (new, old) => new.is_some() != old.is_some(),
         };
-        // The clock on screen moves every second, even when nothing else does.
         if live.is_none() && self.live.is_none() && !written {
             return;
         }
@@ -294,7 +284,7 @@ impl CollaboratePage {
     fn session_toolbar(&self, item: &Item, cx: &mut Context<Self>) -> Toolbar {
         let session = &item.saved.session;
         let mut meta = session.agent.clone();
-        if let Some(duration) = duration(session.duration_ms) {
+        if let Some(duration) = session.duration_ms.map(duration_label) {
             meta = format!("{meta} · {duration}");
         }
         let dir = item.saved.dir.clone();
@@ -396,9 +386,8 @@ impl CollaboratePage {
         )
     }
 
-    /// Whether to show the steps that connect an agent, in place of an empty library.
     fn needs_setup(&self, cx: &App) -> bool {
-        self.is_empty() && (self.setting_up || agent_access::reach(cx) == McpReach::Off)
+        self.is_empty() && (self.access_was_off || agent_access::reach(cx) == McpReach::Off)
     }
 
     fn is_empty(&self) -> bool {
@@ -453,7 +442,7 @@ impl CollaboratePage {
         let card = Card {
             picture: item.thumbnail.clone(),
             pictures: None,
-            pill: duration(session.duration_ms),
+            pill: session.duration_ms.map(duration_label),
             live: false,
             logo: Some(Logo::of(&session.agent).draw(&Colors::current(cx))),
             title: session.title.clone().into(),
@@ -522,7 +511,6 @@ impl CollaboratePage {
             .into_any_element()
     }
 
-    /// Shows a state of the page for a dev snapshot, with the sessions of the folder in `HOME`.
     #[cfg(debug_assertions)]
     pub fn dev_show(&mut self, state: &str, cx: &mut Context<Self>) {
         self.tab = if state == "apps" {
@@ -564,7 +552,7 @@ impl CollaboratePage {
             }
             ("empty" | "setup", _) => {
                 self.items = Some(Vec::new());
-                self.setting_up = state == "setup";
+                self.access_was_off = state == "setup";
             }
             _ => {}
         }
@@ -572,13 +560,11 @@ impl CollaboratePage {
     }
 }
 
-/// `None` for a session that never ended, because Bespoke quit during it.
-fn duration(ms: u64) -> Option<SharedString> {
+fn duration_label(ms: u64) -> SharedString {
     let seconds = ms.div_ceil(1_000) as i64;
     match seconds {
-        0 => None,
-        1..60 => Some(t_count("collaborate.seconds", seconds, &[])),
-        _ => Some(t_count("collaborate.minutes", (seconds + 30) / 60, &[])),
+        ..60 => t_count("collaborate.seconds", seconds, &[]),
+        _ => t_count("collaborate.minutes", (seconds + 30) / 60, &[]),
     }
 }
 

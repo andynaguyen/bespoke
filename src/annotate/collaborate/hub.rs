@@ -117,9 +117,7 @@ pub struct State {
     trouble: Option<String>,
     ears: Option<Ears>,
     log: Option<Log>,
-    /// Takes the ink that `wrap_up` finds when the session ends, for `watch_ink` to look at.
-    left_ink: Option<mpsc::Sender<Vec<Stroke>>>,
-    /// The session before this one, while its last words and ink can still arrive.
+    ink_at_end: Option<mpsc::Sender<Vec<Stroke>>>,
     previous: Option<Box<State>>,
 }
 
@@ -163,7 +161,6 @@ impl State {
             .filter(|state| state.session == session)
     }
 
-    /// Whether what they said or drew still counts: until a while after the end.
     fn takes_last_words(&self) -> bool {
         self.phase == Phase::Live || self.ended.is_some_and(|at| at.elapsed() < LAST_WORDS)
     }
@@ -200,7 +197,7 @@ impl State {
             .map(|caption| (caption.number, caption.text.clone()));
         self.write(|| sessions::Event::Replied {
             number: during.as_ref().map_or(0, |(number, _)| *number),
-            reply: Reply::new(&said.text, &said.marks, lost.is_some()),
+            reply: Reply::new(&said, lost.is_some()),
         });
         self.messages.push_back(Message {
             said,
@@ -232,7 +229,7 @@ impl State {
         self.ended = Some(Instant::now());
         self.permissions.stop_asking();
         self.speaking = false;
-        if self.left_ink.is_none() {
+        if self.ink_at_end.is_none() {
             self.drawing_since = None;
         }
         self.compose();
@@ -520,12 +517,10 @@ impl Hub {
         self.lock().of(session)?.log.clone()
     }
 
-    /// The number and target of the caption that was up at `ms`.
-    pub fn caption_at(&self, session: u64, ms: u64) -> Option<(usize, Option<Rect>)> {
+    pub fn caption_at(&self, session: u64, ms: u64) -> Option<Caption> {
         let mut current = self.lock();
         let captions = &current.of(session)?.captions;
-        let caption = captions.iter().rfind(|caption| caption.at <= ms)?;
-        Some((caption.number, caption.target))
+        captions.iter().rfind(|caption| caption.at <= ms).cloned()
     }
 
     pub fn target_of(&self, session: u64, number: usize) -> Option<Rect> {
@@ -534,17 +529,16 @@ impl Hub {
         captions.iter().find(|c| c.number == number)?.target
     }
 
-    /// Where the ink still down when `session` ends goes.
-    pub fn send_left_ink(&self, session: u64, to: mpsc::Sender<Vec<Stroke>>) {
-        self.update(session, |state| state.left_ink = Some(to));
+    pub fn on_end_send_ink(&self, session: u64, to: mpsc::Sender<Vec<Stroke>>) {
+        self.update(session, |state| state.ink_at_end = Some(to));
     }
 
-    pub fn leave_ink(&self, strokes: Vec<Stroke>) {
+    pub fn send_ink_at_end(&self, strokes: Vec<Stroke>) {
         let mut state = self.lock();
         let previous = state.previous.as_deref_mut();
         let to = previous
-            .and_then(|previous| previous.left_ink.take())
-            .or_else(|| state.left_ink.take());
+            .and_then(|previous| previous.ink_at_end.take())
+            .or_else(|| state.ink_at_end.take());
         if let Some(to) = to {
             let _ = to.send(strokes);
         }

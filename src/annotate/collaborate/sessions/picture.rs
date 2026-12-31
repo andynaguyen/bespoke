@@ -61,7 +61,6 @@ pub fn picture_caption(
     (!hidden).then(|| picture(photo.screen, display, area, ring, &[]))
 }
 
-/// Draws `ink` on a screenshot of `display` and cuts it to `area`, and to the ink outside it.
 fn picture(
     mut frame: RgbaFrame,
     display: Rect,
@@ -120,7 +119,6 @@ fn shrunk(frame: RgbaFrame) -> RgbaFrame {
     RgbaFrame::new(t_ms, width, height, small.into_raw())
 }
 
-/// Whether `window` is an app's window on `display`, and not a menu, a panel or a speck.
 fn shows(window: &RawWindow, display: Rect) -> bool {
     let [_, _, w, h] = window.bounds;
     window.layer == 0
@@ -130,7 +128,6 @@ fn shows(window: &RawWindow, display: Rect) -> bool {
         && meets(window.bounds, display)
 }
 
-/// The front window at `point`. `windows` is front to back.
 fn window_at(windows: &[RawWindow], display: Rect, point: [f64; 2]) -> Option<Rect> {
     windows
         .iter()
@@ -181,7 +178,6 @@ fn fraction(point: f64, start: f64, length: f64) -> f32 {
     ((point - start) / length).clamp(0.0, 1.0) as f32
 }
 
-/// `rect` as fractions of `shown`, cut to it. `None` when they don't meet.
 fn fractions_of(rect: Rect, shown: Rect) -> Option<PictureBox> {
     let span = |axis: usize| {
         let at = |point: f64| fraction(point, shown[axis], shown[axis + 2]);
@@ -192,13 +188,10 @@ fn fractions_of(rect: Rect, shown: Rect) -> Option<PictureBox> {
     Some([x, y, w, h])
 }
 
-/// Numbers a session's marks and takes a picture each time they draw. Marks share a picture while
-/// the caption stays up and the screen under the earlier ones stays the same.
 #[derive(Default)]
 pub struct PictureTaker {
     caption: usize,
     ink: Vec<(usize, Drawn)>,
-    /// The screen under each of `ink`, before the ink.
     under: Vec<RgbaFrame>,
     marks: usize,
 }
@@ -247,7 +240,9 @@ impl PictureTaker {
     }
 }
 
-/// Whether more than 2% of the pixels changed. A blinking caret or a hover color doesn't.
+const VISIBLE_CHANGE: u8 = 24;
+const MOST_CHANGED_PERCENT: usize = 2;
+
 fn differs(a: &RgbaFrame, b: &RgbaFrame) -> bool {
     if (a.width, a.height) != (b.width, b.height) {
         return true;
@@ -259,9 +254,14 @@ fn differs(a: &RgbaFrame, b: &RgbaFrame) -> bool {
         .iter()
         .zip(b.rgba.as_chunks::<4>().0);
     let changed = pixels
-        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .filter(|(a, b)| {
+            a.iter()
+                .zip(*b)
+                .any(|(a, b)| a.abs_diff(*b) > VISIBLE_CHANGE)
+        })
         .count();
-    changed * 50 > a.rgba.len() / 4
+    let pixels = a.rgba.len() / 4;
+    changed * 100 > pixels * MOST_CHANGED_PERCENT
 }
 
 #[cfg(test)]

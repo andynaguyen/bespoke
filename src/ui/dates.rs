@@ -111,7 +111,6 @@ pub fn time_label(time: DateTime<Local>) -> String {
     }
 }
 
-/// The short day and the time of a moment, given in milliseconds since 1970.
 pub fn moment_label(epoch_ms: u64) -> String {
     let Some(time) = Local.timestamp_millis_opt(epoch_ms as i64).single() else {
         return String::new();

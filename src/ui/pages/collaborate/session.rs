@@ -17,8 +17,7 @@ use crate::ui::theme::{Alpha, palette, radius};
 
 const COLUMNS: usize = 2;
 const RAIL_WIDTH: f32 = 210.;
-/// The width of a picture's frame for a height of 1.
-const FRAME: f32 = 1.6;
+const FRAME_ASPECT: f32 = 1.6;
 const ABOVE_AND_BELOW: Pixels = px(240.);
 const FRAME_RADIUS: Pixels = px(12.);
 
@@ -92,8 +91,7 @@ pub fn live(
             Some(frame(step, shot, path, pictures, cx))
         })
         .or_else(|| screen_capture_granted().then(|| blank(cx)));
-    // Leaves room below the picture for what the agent and the user say.
-    let picture_width = ((window_height - ABOVE_AND_BELOW) * FRAME).max(px(240.));
+    let picture_width = ((window_height - ABOVE_AND_BELOW) * FRAME_ASPECT).max(px(240.));
     let text = match &live.caption {
         Some((_, text)) => text.clone().into(),
         None => t_with("collaborate.waiting", &[("agent", &live.agent)]),
@@ -216,11 +214,10 @@ fn blank(cx: &App) -> Div {
         .border_1()
         .border_color(p.line)
         .bg(p.text.a(0.06));
-    frame.style().aspect_ratio = Some(FRAME);
+    frame.style().aspect_ratio = Some(FRAME_ASPECT);
     frame
 }
 
-/// One of a step's pictures with its ring and pins.
 fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -> Div {
     let p = palette(cx);
     let [x, y, w, h] = placed(shot);
@@ -275,13 +272,12 @@ fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -
     })
 }
 
-/// Where a picture sits in its frame when all of it shows, as fractions of the frame.
 fn placed(shot: &Shot) -> [f32; 4] {
     let aspect = shot.width.max(1) as f32 / shot.height.max(1) as f32;
-    let (w, h) = if aspect > FRAME {
-        (1., FRAME / aspect)
+    let (w, h) = if aspect > FRAME_ASPECT {
+        (1., FRAME_ASPECT / aspect)
     } else {
-        (aspect / FRAME, 1.)
+        (aspect / FRAME_ASPECT, 1.)
     };
     [(1. - w) / 2., (1. - h) / 2., w, h]
 }
@@ -368,7 +364,6 @@ fn answer(step: &Step, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// What they said, with a pin where they drew each mark.
 fn words(reply: &Reply, cx: &App) -> AnyElement {
     let line = div()
         .w_full()

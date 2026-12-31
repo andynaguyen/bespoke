@@ -350,7 +350,6 @@ fn recorded() -> (Hub, u64, flume::Receiver<sessions::Event>) {
     (hub, session, events)
 }
 
-/// The caption each reply was saved on, its text, and its marks.
 fn replies(events: &flume::Receiver<sessions::Event>) -> Vec<(usize, String, Vec<usize>)> {
     let replied = |event| match event {
         sessions::Event::Replied { number, reply } => Some((
@@ -401,17 +400,17 @@ fn a_sentence_and_its_mark_are_saved_on_the_caption_it_began_on() {
 #[test]
 fn ink_still_down_at_the_end_joins_the_last_words() {
     let (hub, session, events) = recorded();
-    let (left, left_ink) = mpsc::channel();
-    hub.send_left_ink(session, left);
+    let (left, ink_at_end) = mpsc::channel();
+    hub.on_end_send_ink(session, left);
     hub.hear(session, Heard::Began);
     hub.watch(session, Some(0));
     hub.finish(Ending::User);
     hub.hear(session, said(0, "Collapse this"));
     assert!(replies(&events).is_empty(), "the ink isn't read yet");
-    hub.leave_ink(Vec::new());
-    assert!(left_ink.try_recv().is_ok());
-    hub.drew(session, vec![mark(1, 0)], None);
-    assert_eq!(replies(&events), [(0, "Collapse this [1]".into(), vec![1])]);
+    hub.send_ink_at_end(Vec::new());
+    assert!(ink_at_end.try_recv().is_ok());
+    hub.drew(session, vec![mark(4, 0)], None);
+    assert_eq!(replies(&events), [(0, "Collapse this [4]".into(), vec![4])]);
 }
 
 #[test]

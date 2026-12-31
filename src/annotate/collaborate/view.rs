@@ -434,7 +434,6 @@ fn always(snapshot: &Snapshot) -> Option<SharedString> {
     Some(t_with("annotate.collaborate.canUse", &[("apps", &names)]))
 }
 
-/// The words being said, or what the session is waiting for.
 pub fn status(snapshot: &Snapshot) -> SharedString {
     line(snapshot, false, false).0
 }
