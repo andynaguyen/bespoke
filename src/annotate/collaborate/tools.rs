@@ -14,6 +14,7 @@ use crate::annotate::screens::Rect;
 pub(super) const CALL_LIMIT: Duration = Duration::from_secs(50);
 const DEFAULT_WAIT: u64 = 45;
 const MAX_WAIT: u64 = 45;
+const PICTURE_LIMIT: Duration = Duration::from_secs(1);
 const STALE: Duration = Duration::from_secs(8);
 
 pub fn list() -> Vec<Value> {
@@ -193,8 +194,14 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
         (None, None) => format!("Caption {number} is up."),
     };
     let wait = seconds(arguments, "wait").unwrap_or(Duration::ZERO);
+    // The agent may change the page as soon as this returns, so the picture comes first.
+    let pictured = tokio::time::timeout(
+        PICTURE_LIMIT,
+        crate::runtime::spawn_blocking(move || super::picture_caption(session, number)),
+    );
+    let (answered, _) = tokio::join!(answer(session, wait), pictured);
     let mut content = vec![text(report)];
-    content.extend(answer(session, wait).await);
+    content.extend(answered);
     Ok(content)
 }
 

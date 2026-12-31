@@ -14,6 +14,8 @@ pub struct Utterance {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeenMark {
+    /// Its number in the session, from 1.
+    pub number: usize,
     pub t0: u64,
     pub t1: u64,
     pub description: String,
@@ -176,6 +178,7 @@ mod tests {
 
     fn mark(t0: u64, t1: u64) -> SeenMark {
         SeenMark {
+            number: 0,
             t0,
             t1,
             description: "circled".into(),

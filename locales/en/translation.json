@@ -22,6 +22,7 @@
     "dictionary": "Dictionary",
     "debug": "Debug",
     "annotate": "Annotate",
+    "collaborate": "Collaborate",
     "mcp": "MCP",
     "update": {
       "available": "Update available"
@@ -901,9 +902,9 @@
         "forever": "Forever"
       },
       "notes": {
-        "week": "Video and audio go to the Trash after 7 days, the rest of each capture after 30 days.",
-        "month": "Video and audio go to the Trash after 30 days, the rest of each capture after 90 days.",
-        "forever": "Captures are never deleted.",
+        "week": "Video and audio go to the Trash after 7 days, the rest of each capture after 30 days. The pictures and the text of Collaborate sessions follow the same days.",
+        "month": "Video and audio go to the Trash after 30 days, the rest of each capture after 90 days. The pictures and the text of Collaborate sessions follow the same days.",
+        "forever": "Captures and Collaborate sessions are never deleted.",
         "custom": "The retention in config.json was set by hand."
       }
     },
@@ -1015,34 +1016,38 @@
       "fullScreen": "Full screen · Click to record"
     }
   },
-  "mcp": {
-    "access": {
-      "title": "Agent Access",
-      "off": "Coding agents read your captures from an MCP server on this Mac, on port {{port}}.",
-      "local": "Listening on 127.0.0.1, port {{port}}. Agents on this Mac connect directly, and remote machines connect through an SSH tunnel.",
-      "tailnet": "Listening on 127.0.0.1 and {{address}}, port {{port}}. Machines in your tailnet connect directly.",
-      "tailnetWaiting": "Listening on 127.0.0.1, port {{port}}. Tailscale isn't connected on this Mac. Bespoke listens on your tailnet once it connects.",
-      "failed": "The server didn't start: {{error}}",
-      "options": {
-        "off": "Off",
-        "local": "This Mac",
-        "tailnet": "Tailnet"
-      }
+  "collaborate": {
+    "tabs": {
+      "sessions": "Sessions",
+      "apps": "Allowed Apps"
     },
-    "agents": {
-      "title": "Add to an Agent",
-      "local": "Copies the setup with the token, so keep it private. For a machine you SSH into, also add the SSH line to its host entry in this Mac's ~/.ssh/config.",
-      "tailnet": "Copies the setup with the token, so keep it private. It works on this Mac and every machine in your tailnet.",
-      "claudeCode": "Claude Code",
-      "codex": "Codex",
-      "ssh": "SSH Line"
+    "folder": "Sessions Folder",
+    "back": "Back to sessions",
+    "live": "Live",
+    "seconds_one": "{{count}} sec",
+    "seconds_other": "{{count}} sec",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min",
+    "copyForAgent": "Copy for Agent",
+    "delete": "Move to Trash",
+    "deleteFailed": "Couldn't move the session to the Trash",
+    "noReply": "No reply",
+    "beforeFirst": "Before the first caption",
+    "untranscribed": "Bespoke couldn't transcribe this",
+    "waiting": "{{agent}} is getting ready…",
+    "prompt": "Show me what you built with Bespoke Collaborate.",
+    "empty": {
+      "title": "No sessions yet",
+      "description": "Ask your agent to show you what it built, then press Start on its invitation."
     },
-    "token": {
-      "title": "Token",
-      "description": "A new token cuts off every machine you added until you copy the new setup there.",
-      "renew": "New Token",
-      "renewed": "New token made. Copy the setup again for each machine.",
-      "failed": "Couldn't make a new token"
+    "setup": {
+      "title": "It shows. You talk and draw.",
+      "description": "An agent walks you through its work, and Bespoke saves the session.",
+      "access": "Turn on Agent Access",
+      "accessDescription": "Agents reach Bespoke through a server on this Mac.",
+      "agent": "Add Bespoke to your agent",
+      "agentDescription": "Copies the setup with the token, so keep it private.",
+      "ask": "Ask it to show you something"
     },
     "control": {
       "title": "Control Apps",
@@ -1074,6 +1079,36 @@
       "refused": "Can't be always allowed",
       "remove": "Remove",
       "noneLeft": "Every app here is on the board."
+    }
+  },
+  "mcp": {
+    "access": {
+      "title": "Agent Access",
+      "off": "Coding agents read your captures from an MCP server on this Mac, on port {{port}}.",
+      "local": "Listening on 127.0.0.1, port {{port}}. Agents on this Mac connect directly, and remote machines connect through an SSH tunnel.",
+      "tailnet": "Listening on 127.0.0.1 and {{address}}, port {{port}}. Machines in your tailnet connect directly.",
+      "tailnetWaiting": "Listening on 127.0.0.1, port {{port}}. Tailscale isn't connected on this Mac. Bespoke listens on your tailnet once it connects.",
+      "failed": "The server didn't start: {{error}}",
+      "options": {
+        "off": "Off",
+        "local": "This Mac",
+        "tailnet": "Tailnet"
+      }
+    },
+    "agents": {
+      "title": "Add to an Agent",
+      "local": "Copies the setup with the token, so keep it private. For a machine you SSH into, also add the SSH line to its host entry in this Mac's ~/.ssh/config.",
+      "tailnet": "Copies the setup with the token, so keep it private. It works on this Mac and every machine in your tailnet.",
+      "claudeCode": "Claude Code",
+      "codex": "Codex",
+      "ssh": "SSH Line"
+    },
+    "token": {
+      "title": "Token",
+      "description": "A new token cuts off every machine you added until you copy the new setup there.",
+      "renew": "New Token",
+      "renewed": "New token made. Copy the setup again for each machine.",
+      "failed": "Couldn't make a new token"
     },
     "copied": "Copied",
     "copyFailed": "Couldn't copy"

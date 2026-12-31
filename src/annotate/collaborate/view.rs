@@ -377,7 +377,7 @@ impl Bar {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Logo {
+pub enum Logo {
     Claude,
     OpenAi,
     Gemini,
@@ -385,7 +385,7 @@ enum Logo {
 }
 
 impl Logo {
-    fn of(agent: &str) -> Self {
+    pub fn of(agent: &str) -> Self {
         let agent = agent.to_lowercase();
         agent
             .split(|c: char| !c.is_alphanumeric())
@@ -398,7 +398,7 @@ impl Logo {
             .unwrap_or(Self::Unknown)
     }
 
-    fn draw(self, c: &Colors) -> AnyElement {
+    pub fn draw(self, c: &Colors) -> AnyElement {
         let size = px(15.);
         let (name, color) = match self {
             Self::Claude => ("agent-claude", gpui::rgb(CLAUDE_ORANGE).into()),
@@ -432,6 +432,11 @@ fn always(snapshot: &Snapshot) -> Option<SharedString> {
         names.push_str(&format!(" +{}", apps.len() - 2));
     }
     Some(t_with("annotate.collaborate.canUse", &[("apps", &names)]))
+}
+
+/// The words being said, or what the session is waiting for.
+pub fn status(snapshot: &Snapshot) -> SharedString {
+    line(snapshot, false, false).0
 }
 
 fn line(snapshot: &Snapshot, lingering: bool, using: bool) -> (SharedString, bool) {

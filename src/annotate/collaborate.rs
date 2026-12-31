@@ -8,26 +8,71 @@ mod find;
 mod hub;
 mod marks;
 mod permissions;
+pub mod sessions;
 pub mod tools;
 mod view;
 
 use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use gpui::SharedString;
+use tokio::sync::watch;
 
 use self::ears::{Ears, Heard};
-use self::hub::{Ending, Hub, Phase};
+use self::hub::{Ending, Hub, Phase, Snapshot};
 use self::permissions::Wanted;
-use crate::annotate::capture;
 use crate::annotate::model::{CaptureMode, TargetInfo};
+use crate::annotate::{capture, windows};
 use crate::app_handle::AppHandle;
 
+pub use self::view::Logo;
 #[cfg(debug_assertions)]
 pub use self::view::{dev_preview, window_handle};
 
 const TICK: Duration = Duration::from_millis(40);
 
 static HUB: LazyLock<Hub> = LazyLock::new(Hub::new);
+
+/// The running session, as the Collaborate page shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    pub title: String,
+    pub agent: String,
+    pub caption: Option<(usize, String)>,
+    pub status: SharedString,
+    pub begun: Option<Instant>,
+    pub hears: bool,
+    pub muted: bool,
+}
+
+pub fn live() -> Option<Live> {
+    let snapshot = HUB.snapshot();
+    (snapshot.phase == Phase::Live).then(|| Live {
+        status: view::status(&snapshot),
+        hears: snapshot.ready && !snapshot.muted,
+        title: snapshot.title,
+        agent: snapshot.agent,
+        caption: snapshot
+            .caption
+            .map(|caption| (caption.number, caption.text)),
+        begun: snapshot.begun,
+        muted: snapshot.muted,
+    })
+}
+
+/// Changes whenever `live`, `is_running` or `sessions::newest` may answer something new.
+pub fn changes() -> watch::Receiver<u64> {
+    HUB.revision.subscribe()
+}
+
+pub fn mute(muted: bool) {
+    HUB.mute(muted);
+}
+
+pub fn end_session() {
+    end(Ending::User);
+}
 
 pub fn allow_recording() -> bool {
     HUB.withdraw()
@@ -65,7 +110,7 @@ fn invite(title: &str, agent: &str, app: Option<String>, local: bool) -> Result<
     Ok(session)
 }
 
-fn is_running() -> bool {
+pub fn is_running() -> bool {
     HUB.lock().phase == Phase::Live
 }
 
@@ -84,6 +129,8 @@ fn accept(target: TargetInfo) {
         telemetry.finish_session();
         return;
     };
+    let Snapshot { title, agent, .. } = HUB.snapshot();
+    HUB.log_to(session, sessions::record(title, agent, target.clone()));
     let ears = Ears::open(source(), clock, move |heard| HUB.hear(session, heard));
     match ears {
         Ok(ears) => HUB.attach(session, ears),
@@ -110,20 +157,49 @@ fn watch_ink(session: u64, target: &TargetInfo) {
         return;
     };
     let mut pen = marks::Pen::default();
+    let mut taker = sessions::PictureTaker::default();
     loop {
         std::thread::sleep(TICK);
         if !HUB.watch(session, pen.drawing_since(telemetry)) {
             return;
         }
-        let marks: Vec<_> = pen
-            .finished(telemetry)
-            .iter()
-            .map(|mark| marks::look_at(mark, telemetry, target))
+        let drawn = pen.finished(telemetry);
+        let Some(first) = drawn.first().map(marks::Drawn::started_at) else {
+            continue;
+        };
+        let screen = sessions::screen(telemetry, target);
+        let numbers = taker.number(drawn.len());
+        let marks = numbers
+            .clone()
+            .zip(&drawn)
+            .map(|(number, mark)| marks::look_at(mark, number, screen.as_ref(), target))
             .collect();
-        if !marks.is_empty() {
-            HUB.drew(session, marks, pen.drawing_since(telemetry));
+        HUB.drew(session, marks, pen.drawing_since(telemetry));
+        if let (Some(screen), Some(log)) = (screen, HUB.log(session)) {
+            let (number, ring) = HUB.caption_at(session, first).unwrap_or_default();
+            let display = target.frame.rect();
+            let picture = taker.drew(number, ring, numbers.zip(drawn), screen, display);
+            let _ = log
+                .events
+                .send(sessions::Event::Pictured { number, picture });
         }
     }
+}
+
+/// Takes the picture of caption `number` as the agent left the screen.
+fn picture_caption(session: u64, number: usize) {
+    let (Some(telemetry), Some(log)) = (capture::telemetry(), HUB.log(session)) else {
+        return;
+    };
+    let Some(screen) = sessions::screen(telemetry, &log.display) else {
+        return;
+    };
+    let ring = HUB.lock().target_of(number);
+    let display = log.display.frame.rect();
+    let picture = sessions::picture(screen, display, &windows::raw_windows(), ring, &[]);
+    let _ = log
+        .events
+        .send(sessions::Event::Pictured { number, picture });
 }
 
 fn end(ending: Ending) {

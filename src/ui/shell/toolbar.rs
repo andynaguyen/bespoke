@@ -24,6 +24,8 @@ const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 
 #[derive(Default)]
 pub struct Toolbar {
+    leading: Option<AnyElement>,
+    title: Option<SharedString>,
     tabs: Option<AnyElement>,
     meta: Option<SharedString>,
     actions: Vec<AnyElement>,
@@ -32,6 +34,18 @@ pub struct Toolbar {
 impl Toolbar {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What goes before the title, like a back button.
+    pub fn leading(mut self, leading: impl IntoElement) -> Self {
+        self.leading = Some(leading.into_any_element());
+        self
+    }
+
+    /// The title of what's open, in place of the page's name.
+    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+        self.title = Some(title.into());
+        self
     }
 
     pub fn tabs(mut self, tabs: impl IntoElement) -> Self {
@@ -50,8 +64,9 @@ impl Toolbar {
     }
 }
 
-pub fn render(title: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
+pub fn render(page: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
     let p = palette(cx);
+    let name = div().text_px(15.).font_weight(FontWeight::BOLD);
     let control = |element: AnyElement| div().flex_none().occlude().child(element);
     div()
         .relative()
@@ -77,13 +92,11 @@ pub fn render(title: SharedString, toolbar: Toolbar, cx: &App) -> AnyElement {
                 .row_dir()
                 .items_center()
                 .gap_3()
-                .child(
-                    div()
-                        .flex_none()
-                        .text_px(15.)
-                        .font_weight(FontWeight::BOLD)
-                        .child(title),
-                )
+                .children(toolbar.leading.map(control))
+                .child(match toolbar.title {
+                    Some(title) => name.min_w_0().one_line().child(title),
+                    None => name.flex_none().child(page),
+                })
                 .children(toolbar.tabs.map(control))
                 .children(toolbar.meta.map(|meta| {
                     div()

@@ -1,7 +1,9 @@
 mod access_board;
+mod agent_access;
 pub mod annotate;
 mod app_board;
 pub mod captures;
+mod collaborate;
 mod debug;
 mod dictate;
 mod dictation_settings;
@@ -9,6 +11,7 @@ mod dictionary;
 mod history;
 mod keyword_field;
 mod language_picker;
+mod library;
 mod mcp;
 mod microphone_priority;
 mod models;
@@ -92,6 +95,7 @@ pub fn build(section: Section, window: &mut Window, cx: &mut App) -> PageHandle 
         Section::Stats => PageHandle::new(cx.new(stats::StatsPage::new)),
         Section::Models => PageHandle::new(cx.new(|cx| models::ModelsPage::new(window, cx))),
         Section::Annotate => PageHandle::new(cx.new(captures::Captures::new)),
+        Section::Collaborate => PageHandle::new(cx.new(collaborate::CollaboratePage::new)),
         Section::Mcp => PageHandle::new(cx.new(mcp::McpPage::new)),
         Section::Debug => PageHandle::new(cx.new(debug::DebugPage::new)),
     }
@@ -105,5 +109,9 @@ pub fn select_tab(page: &AnyView, tab: &str, window: &mut Window, cx: &mut App) 
         dictate.update(cx, |page, cx| page.select_tab(tab, window, cx));
     } else if let Ok(stats) = page.clone().downcast::<stats::StatsPage>() {
         stats.update(cx, |page, cx| page.select_tab(tab, cx));
+    }
+    #[cfg(debug_assertions)]
+    if let Ok(collaborate) = page.clone().downcast::<collaborate::CollaboratePage>() {
+        collaborate.update(cx, |page, cx| page.dev_show(tab, cx));
     }
 }

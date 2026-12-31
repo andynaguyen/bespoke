@@ -7,6 +7,7 @@ use tokio::sync::watch;
 use super::compose::{Composer, Now, Said, SeenMark};
 use super::ears::{Ears, Heard};
 use super::permissions::{Decision, Permissions, Question, Wanted};
+use super::sessions::{self, Log, Reply};
 use crate::annotate::screens::Rect;
 use crate::settings::AppRule;
 
@@ -114,6 +115,7 @@ pub struct State {
     ready: bool,
     trouble: Option<String>,
     ears: Option<Ears>,
+    log: Option<Log>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -134,6 +136,7 @@ pub struct Snapshot {
     pub trouble: Option<String>,
     pub unread: usize,
     pub agent_listens: bool,
+    pub begun: Option<Instant>,
 }
 
 impl State {
@@ -144,6 +147,11 @@ impl State {
     #[cfg(debug_assertions)]
     pub fn captions(&self) -> usize {
         self.captions.len()
+    }
+
+    pub fn target_of(&self, number: usize) -> Option<Rect> {
+        let caption = self.captions.iter().find(|c| c.number == number)?;
+        caption.target
     }
 
     fn ms(&self) -> u64 {
@@ -176,6 +184,10 @@ impl State {
             .iter()
             .rfind(|caption| caption.at <= said.t0)
             .map(|caption| (caption.number, caption.text.clone()));
+        self.write(|| sessions::Event::Replied {
+            number: during.as_ref().map_or(0, |(number, _)| *number),
+            reply: Reply::new(&said.text, &said.marks, lost.is_some()),
+        });
         self.messages.push_back(Message {
             said,
             during,
@@ -184,12 +196,23 @@ impl State {
         });
     }
 
+    fn write(&self, event: impl FnOnce() -> sessions::Event) {
+        if let Some(log) = &self.log {
+            let _ = log.events.send(event());
+        }
+    }
+
     fn deliver(&mut self) -> Vec<Message> {
         self.unanswered_words |= !self.messages.is_empty();
         self.messages.drain(..).collect()
     }
 
     fn finish(&mut self, ending: Ending) -> Option<Ears> {
+        if self.phase == Phase::Live {
+            self.write(|| sessions::Event::Ended {
+                duration_ms: self.ms(),
+            });
+        }
         self.phase = Phase::Idle;
         self.ending = Some(ending);
         self.ended = Some(Instant::now());
@@ -220,6 +243,7 @@ impl State {
             trouble: self.trouble.clone(),
             unread: self.messages.len(),
             agent_listens: self.waiting > 0,
+            begun: self.clock,
         }
     }
 }
@@ -427,6 +451,10 @@ impl Hub {
                 target,
             };
             number = Some(caption.number);
+            state.write(|| sessions::Event::Caption {
+                number: caption.number,
+                text: caption.text.clone(),
+            });
             state.captions.push(caption);
             state.unanswered_words = false;
         });
@@ -458,6 +486,25 @@ impl Hub {
         }
         drop(state);
         self.changed();
+    }
+
+    pub fn log_to(&self, session: u64, log: Option<Log>) {
+        self.update(session, |state| state.log = log);
+    }
+
+    pub fn log(&self, session: u64) -> Option<Log> {
+        let state = self.lock();
+        state.log.clone().filter(|_| state.is_live(session))
+    }
+
+    /// The number and target of the caption that was up at `ms`.
+    pub fn caption_at(&self, session: u64, ms: u64) -> Option<(usize, Option<Rect>)> {
+        let state = self.lock();
+        state
+            .captions
+            .iter()
+            .rfind(|caption| state.session == session && caption.at <= ms)
+            .map(|caption| (caption.number, caption.target))
     }
 
     pub fn attach(&self, session: u64, ears: Ears) {

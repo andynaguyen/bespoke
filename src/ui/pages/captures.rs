@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use crate::annotate::handoff::{KeyframeRow, LIBRARY_SIZE};
 use crate::annotate::thumbnail;
-use chrono::{Local, TimeZone};
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, Global, ObjectFit, RetainAllImageCache,
     ScrollHandle, SharedString, Task, div, img, prelude::*, px, rems,
@@ -20,9 +19,9 @@ use crate::ui::stores::{Export, ExportStore, SettingsStore};
 use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette, radius};
 
 use super::PageLayout;
+use super::library::{self, Card};
 
 const INSPECTOR_WIDTH: f32 = 360.;
-const COLUMNS: usize = 3;
 
 fn empty_hint(cx: &App) -> impl IntoElement {
     let hold = SettingsStore::get(cx).annotate_shortcut_activation
@@ -78,20 +77,6 @@ impl Item {
             rows,
             exportable: capture.movie().is_some(),
         }
-    }
-
-    fn when(&self) -> String {
-        let Some(time) = Local
-            .timestamp_millis_opt(self.created_at_ms as i64)
-            .single()
-        else {
-            return String::new();
-        };
-        format!(
-            "{} {}",
-            dates::day_label(time.date_naive()),
-            dates::time_label(time)
-        )
     }
 }
 
@@ -357,88 +342,20 @@ impl Captures {
     }
 
     fn card(&self, index: usize, item: &Item, cx: &mut Context<Self>) -> AnyElement {
-        let p = palette(cx);
         let open = item.clone();
-        div()
-            .id(("capture-card", index))
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .p(px(8.))
-            .rounded(radius::CARD)
-            .bg(p.card)
-            .border_1()
-            .border_color(p.line)
-            .cursor_pointer()
-            .hover(|s| s.bg(p.text.a(if p.is_dark { 0.1 } else { 0.06 })))
-            .keyboard_focus(cx)
+        let mut details = vec![dates::moment_label(item.created_at_ms).into()];
+        if item.marks > 0 {
+            details.push(t_count("annotate.capsule.marks", item.marks as i64, &[]));
+        }
+        let card = Card {
+            picture: item.thumbnail.clone(),
+            pill: Some(item.duration.clone()),
+            title: item.title.clone(),
+            details,
+            ..Card::default()
+        };
+        library::card(("capture-card", index), card, cx)
             .on_click(cx.listener(move |this, _, _, cx| this.open_item(open.clone(), cx)))
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .h(px(132.))
-                    .rounded(px(10.))
-                    .overflow_hidden()
-                    .bg(p.text.a(0.06))
-                    .children(item.thumbnail.clone().map(|path| {
-                        img(path)
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .into_any_element()
-                    }))
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom(px(8.))
-                            .right(px(8.))
-                            .h(px(22.))
-                            .px(px(8.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .bg(gpui::rgba(0x16161ab8))
-                            .border_1()
-                            .border_color(gpui::white().a(0.2))
-                            .text_px(11.)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(gpui::white())
-                            .child(item.duration.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .px(px(4.))
-                    .pt(px(9.))
-                    .pb(px(2.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_px(13.)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate()
-                            .child(item.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .row_dir()
-                            .gap_2()
-                            .text_px(11.5)
-                            .text_color(p.mid_gray)
-                            .child(item.when())
-                            .when(item.marks > 0, |el| {
-                                el.child(t_count("annotate.capsule.marks", item.marks as i64, &[]))
-                            }),
-                    ),
-            )
             .into_any_element()
     }
 
@@ -463,34 +380,12 @@ impl Captures {
                 .child(empty_hint(cx))
                 .into_any_element();
         }
-        let rows: Vec<AnyElement> = items
-            .chunks(COLUMNS)
+        let cards = items
+            .iter()
             .enumerate()
-            .map(|(row, chunk)| {
-                let mut cards: Vec<AnyElement> = chunk
-                    .iter()
-                    .enumerate()
-                    .map(|(column, item)| self.card(row * COLUMNS + column, item, cx))
-                    .collect();
-                while cards.len() < COLUMNS {
-                    cards.push(div().flex_1().into_any_element());
-                }
-                div()
-                    .w_full()
-                    .flex()
-                    .row_dir()
-                    .gap(px(14.))
-                    .children(cards)
-                    .into_any_element()
-            })
+            .map(|(index, item)| self.card(index, item, cx))
             .collect();
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .children(rows)
-            .into_any_element()
+        library::grid(cards).into_any_element()
     }
 
     fn render_stage(&self, item: &Item, cx: &mut Context<Self>) -> AnyElement {

@@ -9,6 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::annotate::capture::annotate_log;
+use crate::annotate::collaborate::sessions;
 
 pub const PINNED: &str = ".pinned";
 pub const MEDIA_CLEANED: &str = ".media-cleaned";
@@ -171,17 +172,37 @@ fn created_ms(dir: &Path, manifest: &Manifest) -> Option<u64> {
         .or_else(|| crate::annotate::handoff::created_ms_in_name(dir))
 }
 
-pub fn plan(captures: &Path, policy: &Policy, now: SystemTime) -> Vec<Action> {
+/// A kind of folder that ages under the policy.
+struct Kept {
+    extension: &'static str,
+    manifest: &'static str,
+    /// What goes to the Trash first.
+    media: &'static [&'static str],
+}
+
+const CAPTURES: Kept = Kept {
+    extension: "scrawl",
+    manifest: "scrawl.json",
+    media: &crate::annotate::handoff::HEAVY_MEDIA,
+};
+
+const SESSIONS: Kept = Kept {
+    extension: sessions::EXTENSION,
+    manifest: sessions::MANIFEST,
+    media: &sessions::PIXELS,
+};
+
+fn plan(kept: &Kept, folder: &Path, policy: &Policy, now: SystemTime) -> Vec<Action> {
     let now_ms = now
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    let Ok(entries) = std::fs::read_dir(captures) else {
+    let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
     let mut bundles: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|ext| ext == "scrawl") && p.is_dir())
+        .filter(|p| p.extension().is_some_and(|ext| ext == kept.extension) && p.is_dir())
         .collect();
     bundles.sort();
     let mut actions = Vec::new();
@@ -189,7 +210,7 @@ pub fn plan(captures: &Path, policy: &Policy, now: SystemTime) -> Vec<Action> {
         if dir.join(PINNED).exists() || is_claimed(&dir) {
             continue;
         }
-        let manifest: Manifest = std::fs::read(dir.join("scrawl.json"))
+        let manifest: Manifest = std::fs::read(dir.join(kept.manifest))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
@@ -210,7 +231,8 @@ pub fn plan(captures: &Path, policy: &Policy, now: SystemTime) -> Vec<Action> {
             continue;
         }
         if due(policy.media_days) {
-            let items: Vec<PathBuf> = crate::annotate::handoff::HEAVY_MEDIA
+            let items: Vec<PathBuf> = kept
+                .media
                 .iter()
                 .map(|rel| dir.join(rel))
                 .filter(|p| p.exists())
@@ -352,17 +374,17 @@ pub fn apply(actions: &[Action], policy: &Policy, trasher: Trasher) -> Report {
     report
 }
 
-fn sweep_leftovers(captures: &Path, now: SystemTime) {
-    let path = captures.join(".trash-staging");
+fn sweep_leftovers(folder: &Path, now: SystemTime) {
+    let path = folder.join(".trash-staging");
     if modified_ago(&path, now).is_some_and(|ago| ago > Duration::from_secs(6 * 3600)) {
         let _ = std::fs::remove_dir_all(&path);
     }
 }
 
-fn run_pass(captures: &Path, policy: &Policy) -> Vec<Action> {
+fn run_pass(kept: &Kept, folder: &Path, policy: &Policy) -> Vec<Action> {
     let now = SystemTime::now();
-    let actions = plan(captures, policy, now);
-    sweep_leftovers(captures, now);
+    let actions = plan(kept, folder, policy, now);
+    sweep_leftovers(folder, now);
     let report = apply(&actions, policy, &trash);
     if report != Report::default() {
         annotate_log(format!(
@@ -427,7 +449,10 @@ fn worker(jobs: &flume::Receiver<()>) {
                 continue;
             }
             let policy = Policy::load();
-            let actions = run_pass(&captures, &policy);
+            let actions = run_pass(&CAPTURES, &captures, &policy);
+            if let Some(folder) = sessions::folder() {
+                run_pass(&SESSIONS, &folder, &policy);
+            }
             annotate_log(format!(
                 "retention: pass over {} ({} action(s), policy {:?}/{:?} days), {} now",
                 captures.display(),
@@ -475,7 +500,7 @@ mod tests {
     }
 
     fn planned(captures: &Path, policy: &Policy) -> Vec<Action> {
-        plan(captures, policy, later())
+        plan(&CAPTURES, captures, policy, later())
     }
 
     #[test]
@@ -556,7 +581,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let arrived = bundle(tmp.path(), "scrawl-arrived", 40.0);
         let today = later() - Duration::from_secs(24 * 3600);
-        assert!(plan(tmp.path(), &Policy::default(), today).is_empty());
+        assert!(plan(&CAPTURES, tmp.path(), &Policy::default(), today).is_empty());
         assert_eq!(
             planned(tmp.path(), &Policy::default()),
             vec![Action::TrashBundle(arrived)]
@@ -608,7 +633,35 @@ mod tests {
             "the manifest is left as it was"
         );
         let next_week = later() + Duration::from_secs(2 * 24 * 3600);
-        assert!(plan(&captures, &Policy::default(), next_week).is_empty());
+        assert!(plan(&CAPTURES, &captures, &Policy::default(), next_week).is_empty());
+    }
+
+    #[test]
+    fn sessions_lose_their_pictures_before_their_words() {
+        let tmp = tempfile::tempdir().unwrap();
+        let session = |name: &str, days: f64| {
+            let dir = tmp.path().join(format!("{name}.session"));
+            std::fs::create_dir_all(dir.join("pictures")).unwrap();
+            std::fs::write(dir.join("thumbnail.png"), "png").unwrap();
+            let created = ms(later()) - (days * DAY_MS as f64) as u64;
+            let manifest = serde_json::json!({"createdAtMs": created});
+            std::fs::write(dir.join("session.json"), manifest.to_string()).unwrap();
+            dir
+        };
+        session("fresh", 3.0);
+        let old = session("old", 8.0);
+        let ancient = session("ancient", 31.0);
+        bundle(tmp.path(), "scrawl-elsewhere", 40.0);
+        assert_eq!(
+            plan(&SESSIONS, tmp.path(), &Policy::default(), later()),
+            vec![
+                Action::TrashBundle(ancient),
+                Action::TrashMedia {
+                    items: vec![old.join("pictures"), old.join("thumbnail.png")],
+                    bundle: old,
+                },
+            ]
+        );
     }
 
     #[test]

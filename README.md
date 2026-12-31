@@ -71,6 +71,15 @@ Annotate is [Scrawl](https://github.com/kitlangton/scrawl) inside Bespoke. It re
 
 The Annotate page lists your captures. Settings > Annotate holds both shortcuts and how long Bespoke keeps captures, and Settings > Sound the microphone. The MCP page turns on Agent Access, an MCP server that lets Claude Code and Codex read your captures, and shows the setup to copy.
 
+### Collaborate
+
+In a Collaborate session, a coding agent shows you what it built with captions on your screen, and you answer by talking and drawing. The Collaborate page sets it up in three steps: turn on Agent Access, add Bespoke to Claude Code or Codex, and ask the agent to show you something. Press Start on the agent's invitation to begin.
+
+- The page shows a running session as it happens, with Mute and End.
+- Bespoke saves every session: each caption, a picture of the window it was about, and what you said and drew. **Copy for Agent** copies your answers as text, with the paths of the pictures you drew on.
+- Pictures go to the Trash after 7 days and text after 30, by default. **Keep Recordings** in Settings > Annotate > History changes both. Pictures need the Screen Recording permission.
+- **Allowed Apps** holds Control Apps, which lets an agent see, click and type in your apps during a session, and the apps it may use.
+
 ### Command line
 
 A second `bespoke` launch sends its flags to the running app, so you can bind these to other tools:

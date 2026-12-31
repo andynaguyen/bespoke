@@ -9,6 +9,7 @@ use gpui::{
 };
 use gpui_component::scroll::ScrollableElement;
 
+use crate::annotate::collaborate;
 use crate::app_handle::AppEvent;
 use crate::i18n::{t, t_with};
 use crate::managers::transcription::ModelStateEvent;
@@ -46,6 +47,7 @@ pub enum Section {
     Stats,
     Models,
     Annotate,
+    Collaborate,
     Mcp,
     Debug,
 }
@@ -54,6 +56,7 @@ impl Section {
     pub const PRIMARY: &[Section] = &[
         Section::Dictate,
         Section::Annotate,
+        Section::Collaborate,
         Section::Dictionary,
         Section::Stats,
         Section::Mcp,
@@ -67,6 +70,7 @@ impl Section {
             Section::Stats => "sidebar.stats",
             Section::Models => "sidebar.models",
             Section::Annotate => "sidebar.annotate",
+            Section::Collaborate => "sidebar.collaborate",
             Section::Mcp => "sidebar.mcp",
             Section::Debug => "sidebar.debug",
         }
@@ -79,6 +83,7 @@ impl Section {
             Section::Stats => "nav-chart-no-axes-column",
             Section::Models => "nav-cpu",
             Section::Annotate => "nav-pen-line",
+            Section::Collaborate => "nav-messages-square",
             Section::Mcp => "nav-bot",
             Section::Debug => "nav-flask-conical",
         }
@@ -107,6 +112,7 @@ pub struct MainWindow {
     _whats_new: Entity<WhatsNewGate>,
     dialog: Option<OpenDialog>,
     previous_focus: Option<FocusHandle>,
+    collaborating: bool,
 }
 
 impl MainWindow {
@@ -123,6 +129,22 @@ impl MainWindow {
         .detach();
         cx.observe_window_activation(window, Self::hand_keys_to_open_dialog)
             .detach();
+        cx.spawn(async move |this, cx| {
+            let mut changes = collaborate::changes();
+            while changes.changed().await.is_ok() {
+                let updated = this.update(cx, |this, cx| {
+                    let collaborating = collaborate::is_running();
+                    if this.collaborating != collaborating {
+                        this.collaborating = collaborating;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
 
         let step = initial_onboarding_step(cx);
         #[cfg(debug_assertions)]
@@ -149,6 +171,7 @@ impl MainWindow {
             _whats_new: cx.new(|cx| WhatsNewGate::new(window, cx)),
             dialog: None,
             previous_focus: None,
+            collaborating: collaborate::is_running(),
         };
         this.enter_step(step, window, cx);
         this
@@ -288,6 +311,7 @@ impl MainWindow {
             "stats" => Section::Stats,
             "models" => Section::Models,
             "annotate" => Section::Annotate,
+            "sessions" => Section::Collaborate,
             "mcp" => Section::Mcp,
             "debug" => Section::Debug,
             "settings" => {

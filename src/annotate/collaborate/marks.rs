@@ -3,7 +3,7 @@ use std::sync::PoisonError;
 use super::ax;
 use super::compose::SeenMark;
 use crate::annotate::autocrop::cut;
-use crate::annotate::capture::{SharedCaptureTelemetry, is_real_ink, screenshot};
+use crate::annotate::capture::{SharedCaptureTelemetry, is_real_ink};
 use crate::annotate::export::pixels;
 use crate::annotate::model::{Mark, RgbaFrame, Shape, Stroke, TargetInfo};
 use crate::annotate::render::{draw_ink, encode_png};
@@ -22,6 +22,33 @@ pub struct Pen {
 pub struct Drawn {
     mark: Mark,
     strokes: Vec<Stroke>,
+}
+
+impl Drawn {
+    pub fn started_at(&self) -> u64 {
+        self.mark.t0
+    }
+
+    /// The box around it, in global points.
+    pub fn region(&self, display: Rect) -> Rect {
+        on_screen(self.mark.box_norm, display)
+    }
+
+    #[cfg(test)]
+    pub fn circle([x0, y0, x1, y1]: [f32; 4]) -> Self {
+        let points: Vec<[f32; 2]> = (0..=40)
+            .map(|i| {
+                let angle = i as f32 / 40.0 * std::f32::consts::TAU;
+                [
+                    (x0 + x1 + (x1 - x0) * angle.cos()) / 2.0,
+                    (y0 + y1 + (y1 - y0) * angle.sin()) / 2.0,
+                ]
+            })
+            .collect();
+        let strokes = vec![tests::stroke(0, &points)];
+        let mark = marks_of(&strokes).remove(0);
+        Self { mark, strokes }
+    }
 }
 
 impl Pen {
@@ -78,13 +105,19 @@ fn live_ink(telemetry: &SharedCaptureTelemetry) -> Option<u64> {
         .map(|ink| ink.t0)
 }
 
-pub fn look_at(drawn: &Drawn, telemetry: &SharedCaptureTelemetry, target: &TargetInfo) -> SeenMark {
+pub fn look_at(
+    drawn: &Drawn,
+    number: usize,
+    screen: Option<&RgbaFrame>,
+    target: &TargetInfo,
+) -> SeenMark {
     let mark = &drawn.mark;
     SeenMark {
+        number,
         t0: mark.t0,
         t1: mark.t1,
         description: describe(mark, target.frame.rect(), ax::describe_in, ax::describe_at),
-        png: picture(drawn, telemetry, target),
+        png: screen.and_then(|screen| picture(drawn, screen.clone(), target)),
     }
 }
 
@@ -130,21 +163,8 @@ fn on_screen([x0, y0, x1, y1]: [f32; 4], [x, y, w, h]: Rect) -> Rect {
     ]
 }
 
-fn picture(
-    drawn: &Drawn,
-    telemetry: &SharedCaptureTelemetry,
-    target: &TargetInfo,
-) -> Option<Vec<u8>> {
-    if !crate::annotate::capture::screen_capture_granted() {
-        return None;
-    }
-    let excluded = telemetry
-        .excluded_window_ids
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    let mut frame = screenshot(target, &excluded)?;
-    draw(&mut frame, &drawn.strokes);
+fn picture(drawn: &Drawn, mut frame: RgbaFrame, target: &TargetInfo) -> Option<Vec<u8>> {
+    draw(&mut frame, drawn);
     let per_point = f64::from(frame.width) / target.frame.width.max(1.0);
     let crop = crop_box(
         drawn.mark.box_norm,
@@ -156,9 +176,9 @@ fn picture(
         .ok()
 }
 
-fn draw(frame: &mut RgbaFrame, strokes: &[Stroke]) {
+pub fn draw(frame: &mut RgbaFrame, drawn: &Drawn) {
     let (w, h) = (frame.width as f32, frame.height as f32);
-    for stroke in strokes {
+    for stroke in &drawn.strokes {
         draw_ink(frame, &pixels(stroke, usize::MAX, w, h), stroke.pin, 1.0);
     }
 }
@@ -178,13 +198,13 @@ fn crop_box([x0, y0, x1, y1]: [f32; 4], size: [f64; 2], per_point: f64) -> [u32;
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::annotate::model::{SCALE, TargetFrame};
 
     const SCREEN: Rect = [100.0, 0.0, 1_000.0, 500.0];
 
-    fn stroke(t0: u64, points: &[[f32; 2]]) -> Stroke {
+    pub fn stroke(t0: u64, points: &[[f32; 2]]) -> Stroke {
         let mut pts = Vec::new();
         for (i, [x, y]) in points.iter().enumerate() {
             pts.extend([

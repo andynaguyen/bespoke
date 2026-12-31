@@ -263,7 +263,7 @@ pub async fn call(name: &str, arguments: &Value, local: bool) -> Option<Result<V
 async fn run(tool: &Tool, arguments: &Value) -> Result<Vec<Value>> {
     let Some((binary, state)) = cua::ready() else {
         bail!(
-            "Control Apps is off. The user can turn it on, on Bespoke's MCP page. Until then, ask \
+            "Control Apps is off. The user can turn it on, on Bespoke's Collaborate page. Until then, ask \
              them to click."
         );
     };

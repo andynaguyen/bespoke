@@ -113,6 +113,11 @@ pub trait Typography: Styled + Sized {
     fn leading_relaxed(self) -> Self {
         self.line_height(relative(1.625))
     }
+    /// Cuts text to one line with an ellipsis, inside a flex row too. GPUI's `truncate()` keeps
+    /// its first measurement, which a row takes before it knows the text's width.
+    fn one_line(self) -> Self {
+        self.overflow_hidden().line_clamp(1).text_ellipsis()
+    }
     fn text_px(self, size: f32) -> Self {
         self.text_size(px(size))
     }
