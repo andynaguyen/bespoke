@@ -195,18 +195,13 @@ fn watch_ink(session: u64, target: &TargetInfo, ink_at_end: &mpsc::Receiver<Vec<
         let numbers = taker.number(drawn.len());
         let first = drawn.first().map(marks::Drawn::started_at);
         let caption = first.and_then(|first| HUB.caption_at(session, first));
-        let (number, pointed) = caption.map_or((0, None), |c| (c.number, c.pointed()));
-        let screen = photo.as_ref().map(|photo| {
-            let mut screen = photo.screen.clone();
-            if let Some(pointed) = &pointed {
-                pointed.draw(&mut screen, target.frame.rect());
-            }
-            screen
-        });
+        let number = caption.map_or(0, |caption| caption.number);
+        let pointed = HUB.still_pointed_at(session, number);
+        let screen = photo.as_ref().map(|photo| &photo.screen);
         let marks = numbers
             .clone()
             .zip(&drawn)
-            .map(|(number, mark)| marks::look_at(mark, number, screen.as_ref(), target))
+            .map(|(number, mark)| marks::look_at(mark, number, screen, pointed, target))
             .collect();
         HUB.drew(session, marks, drawing_since());
         if let (Some(photo), Some(log)) = (photo, HUB.log(session)) {

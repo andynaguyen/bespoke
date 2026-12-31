@@ -64,7 +64,8 @@ impl AgentColorRow {
     }
 
     fn is_typing(&self, window: &Window, cx: &Context<Self>) -> bool {
-        self.hex.read(cx).focus_handle(cx).is_focused(window)
+        // The field keeps its focus while the color panel has the keys.
+        window.is_window_active() && self.hex.read(cx).focus_handle(cx).is_focused(window)
     }
 
     fn typed(&self, cx: &Context<Self>) -> Option<AgentColor> {
@@ -92,11 +93,15 @@ impl AgentColorRow {
         }
     }
 
+    pub fn close_panel(&mut self) {
+        self.panel = None;
+    }
+
     fn open_panel(&mut self, cx: &mut Context<Self>) {
         let color = current(cx);
         if let Some(panel) = &self.panel {
             panel.show_color(color);
-            panel.bring_forward(cx);
+            panel.bring_forward();
             return;
         }
         let picked = self.picked.clone();

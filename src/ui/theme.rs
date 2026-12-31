@@ -1,6 +1,6 @@
 use gpui::{App, Global, Hsla, Pixels, Rgba, Window, WindowAppearance, px, rgb, rgba};
 
-use crate::settings::Theme as ThemeSetting;
+use crate::settings::{AgentColor, Theme as ThemeSetting};
 
 pub const REM: Pixels = px(15.);
 
@@ -10,6 +10,15 @@ pub const ACCENT: u32 = 0x3b5cf6;
 
 fn hex(value: u32) -> Hsla {
     rgb(value).into()
+}
+
+pub fn agent(color: AgentColor) -> Hsla {
+    hex(color.rgb())
+}
+
+pub fn agent_edge(color: AgentColor) -> Hsla {
+    let (edge, opacity) = color.edge();
+    agent(edge).a(opacity)
 }
 
 #[derive(Clone, Copy, Debug)]

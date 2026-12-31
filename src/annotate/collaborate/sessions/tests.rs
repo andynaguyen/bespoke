@@ -15,6 +15,7 @@ fn picture_of(size: u32, marks: &[usize]) -> Picture {
     Picture {
         frame: RgbaFrame::new(0, size, size, vec![200; bytes]),
         ring: None,
+        ring_color: AgentColor::default(),
         pins: marks
             .iter()
             .map(|&mark| Pin {

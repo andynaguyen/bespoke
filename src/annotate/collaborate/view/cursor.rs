@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
-use gpui::{Div, FontWeight, div, prelude::*, px, rgb};
+use gpui::{Div, FontWeight, div, prelude::*, px};
 
 use super::super::hub::{CURSOR_GLIDE, Cursor, ScreenPoint};
 use crate::settings::AgentColor;
 use crate::ui::capsule;
 use crate::ui::components::icon;
-use crate::ui::theme::Alpha;
+use crate::ui::theme::{Alpha, agent};
 
 const SIZE: f32 = 26.;
 const TIP_AS_PART_OF_ICON: [f32; 2] = [4. / 24., 3. / 24.];
@@ -29,6 +29,10 @@ pub struct Clock {
 }
 
 impl Clock {
+    pub fn reduce_motion(self) -> bool {
+        self.reduce_motion
+    }
+
     pub fn now() -> Self {
         Self {
             now: Instant::now(),
@@ -158,7 +162,7 @@ impl AgentCursor {
                 .size(px(ring.size))
                 .rounded_full()
                 .border_2()
-                .border_color(gpui::Hsla::from(rgb(color.rgb())).a(ring.opacity))
+                .border_color(agent(color).a(ring.opacity))
         });
         let cursor = pointer(name, self.at(clock), self.to, stage, opacity, color);
         Some(div().absolute().inset_0().children(ring).child(cursor))
@@ -175,8 +179,7 @@ pub fn pointer(
     opacity: f32,
     color: AgentColor,
 ) -> Div {
-    let contrast: gpui::Hsla = rgb(color.contrast().rgb()).into();
-    let color = rgb(color.rgb());
+    let (contrast, color) = (agent(color.contrast()), agent(color));
     let arrow = |name: &str| {
         icon(name)
             .absolute()

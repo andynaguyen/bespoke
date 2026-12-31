@@ -9,6 +9,7 @@ use crate::annotate::collaborate::outline::Pointed;
 use crate::annotate::model::{RgbaFrame, TargetInfo};
 use crate::annotate::screens::{Rect, clamp_to, contains};
 use crate::annotate::windows::{RawWindow, raw_windows};
+use crate::settings::AgentColor;
 
 const SMALLEST_WINDOW: [f64; 2] = [160.0, 120.0];
 const INK_MARGIN: f64 = 24.0;
@@ -18,6 +19,7 @@ pub struct Picture {
     pub frame: RgbaFrame,
     /// Where the page draws the caption's ring. `None` for ink, which is on the picture already.
     pub ring: Option<PictureBox>,
+    pub ring_color: AgentColor,
     pub pins: Vec<Pin>,
 }
 
@@ -72,7 +74,7 @@ fn picture(
 ) -> Picture {
     let boxes: Vec<Rect> = ink.iter().map(|(_, drawn)| drawn.region(display)).collect();
     if let Some(pointed) = pointed {
-        pointed.draw(&mut frame, display);
+        pointed.draw(&mut frame, display, area);
     }
     for (_, drawn) in ink {
         marks::draw(&mut frame, drawn);
@@ -105,6 +107,7 @@ fn picture(
         ring: pointed
             .filter(|pointed| !pointed.highlight.outline.is_ink())
             .and_then(|pointed| fractions_of(pointed.element, shown)),
+        ring_color: pointed.map_or_else(AgentColor::default, |pointed| pointed.highlight.color),
         frame: shrunk(cut(&frame, pixels)),
     }
 }
@@ -348,6 +351,22 @@ mod tests {
         let shown = captioned(&windows, Some(circled)).expect("a picture");
         assert_eq!(size(&shown), (400, 300));
         assert_eq!(shown.ring, None);
+        let is_ink = |pixel: &&[u8; 4]| pixel[..3] == [0x3b, 0x5c, 0xf6];
+        let ink = shown.frame.rgba.as_chunks::<4>().0.iter().filter(is_ink);
+        assert!(ink.count() > 500);
+    }
+
+    #[test]
+    fn an_underline_at_the_windows_edge_stays_on_the_picture() {
+        let windows = [window(APP, 0, [300.0, 100.0, 400.0, 300.0])];
+        let underlined = Pointed {
+            element: [400.0, 360.0, 200.0, 40.0],
+            highlight: Highlight {
+                outline: Outline::Underline,
+                ..Highlight::default()
+            },
+        };
+        let shown = captioned(&windows, Some(underlined)).expect("a picture");
         let is_ink = |pixel: &&[u8; 4]| pixel[..3] == [0x3b, 0x5c, 0xf6];
         let ink = shown.frame.rgba.as_chunks::<4>().0.iter().filter(is_ink);
         assert!(ink.count() > 500);

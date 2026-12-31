@@ -415,6 +415,21 @@ fn a_sentence_and_its_mark_are_saved_on_the_caption_it_began_on() {
 }
 
 #[test]
+fn only_the_caption_on_screen_still_points_at_something() {
+    let (hub, session, _events) = recorded();
+    let show = |text| {
+        let element = Some([10., 10., 80., 20.]);
+        hub.caption(session, text, None, Highlight::default(), element)
+            .unwrap();
+    };
+    show("The total");
+    assert!(hub.still_pointed_at(session, 1).is_some());
+    show("The discount");
+    assert!(hub.still_pointed_at(session, 1).is_none());
+    assert!(hub.still_pointed_at(session, 2).is_some());
+}
+
+#[test]
 fn ink_still_down_at_the_end_joins_the_last_words() {
     let (hub, session, events) = recorded();
     let (left, ink_at_end) = mpsc::channel();

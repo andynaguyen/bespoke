@@ -2,14 +2,14 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Context, Entity, FontWeight, Hsla, SharedString,
-    Task, Window, WindowHandle, canvas, div, prelude::*, px,
+    Animation, AnimationExt, AnyElement, App, Context, Entity, FontWeight, SharedString, Task,
+    Window, WindowHandle, canvas, div, prelude::*, px,
 };
 
 use super::super::agent_color;
 use super::super::control::shows_cursor;
-use super::super::hub::Snapshot;
-use super::super::outline::{EDGE_SIZE, Highlight, INK_SIZE, Outline, RING_PAD, drawn};
+use super::super::hub::{Caption, Snapshot};
+use super::super::outline::{EDGE_SIZE, INK_SIZE, Outline, RING_PAD, drawn};
 use super::cursor::{AgentCursor, Clock, FADE, REDRAW_TO_FADE_AFTER, pointer};
 use super::{AGENT_CHARS, Display, float_click_through, open_window};
 use crate::annotate::capsule::EDGE_GAP;
@@ -20,7 +20,7 @@ use crate::ui::capsule::{self, Colors};
 use crate::ui::components::measure_tracker;
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
 use crate::ui::ink;
-use crate::ui::theme::Alpha;
+use crate::ui::theme::{Alpha, agent, agent_edge};
 
 const CARD_RADIUS: f32 = 16.;
 const RING_RADIUS: f32 = 10.;
@@ -92,6 +92,7 @@ pub struct Stage {
     moved: Option<Instant>,
     cursor: Option<AgentCursor>,
     cursor_color: AgentColor,
+    ink_started: Option<Instant>,
     shows_pen: bool,
     fade_cursor: Task<()>,
 }
@@ -114,6 +115,7 @@ impl Stage {
             moved: None,
             cursor: None,
             cursor_color: AgentColor::default(),
+            ink_started: None,
             shows_pen: false,
             fade_cursor: Task::ready(()),
         }
@@ -128,6 +130,7 @@ impl Stage {
         }
         let cursor = AgentCursor::follow(self.cursor.as_ref(), new, self.origin, Clock::now());
         self.cursor = Some(cursor);
+        self.shows_pen = false;
         self.cursor_color = agent_color();
         self.fade_cursor = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REDRAW_TO_FADE_AFTER).await;
@@ -137,7 +140,6 @@ impl Stage {
     }
 
     pub fn apply(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
-        self.follow_cursor(&snapshot, cx);
         let number = |s: &Snapshot| s.caption.as_ref().map(|caption| caption.number);
         if number(&snapshot) != number(&self.snapshot) {
             self.from = number(&self.snapshot).map(|_| self.layout());
@@ -146,15 +148,17 @@ impl Stage {
             self.caption_size = AppHandle::try_global()
                 .map(|app| get_settings(app).collaborate_caption_size)
                 .unwrap_or_default();
-            let draws = snapshot
-                .caption
-                .as_ref()
-                .is_some_and(|caption| caption.has_ink());
-            self.shows_pen = draws && shows_cursor();
+            self.ink_started = None;
+        }
+        let has_ink = snapshot.caption.as_ref().is_some_and(Caption::has_ink);
+        if has_ink && self.ink_started.is_none() {
+            self.ink_started = Some(Instant::now());
+            self.shows_pen = shows_cursor();
             if self.shows_pen {
                 self.cursor = None;
             }
         }
+        self.follow_cursor(&snapshot, cx);
         if snapshot.caption != self.snapshot.caption {
             cx.notify();
         }
@@ -216,6 +220,7 @@ impl Stage {
 
 struct Drawing {
     path: Vec<[f32; 2]>,
+    is_done: bool,
     pen: Option<Pen>,
 }
 
@@ -228,10 +233,14 @@ struct Pen {
 impl Stage {
     fn drawing(&self, outline: Outline, clock: Clock) -> Option<Drawing> {
         let path = outline.path(self.to.ring?, self.visible_area);
-        let started = self.moved?;
+        let started = self.ink_started?;
         let rests_at = *path.last()?;
-        if crate::ui::platform::reduce_motion() {
-            return Some(Drawing { path, pen: None });
+        if clock.reduce_motion() {
+            return Some(Drawing {
+                path,
+                is_done: true,
+                pen: None,
+            });
         }
         let time = outline.draw_time();
         let t = clock.part_done(started, time);
@@ -242,35 +251,17 @@ impl Stage {
             rests_at,
             opacity,
         };
+        let pen = Some(pen).filter(|pen| self.shows_pen && pen.opacity > 0.);
         Some(Drawing {
             path,
-            pen: Some(pen).filter(|pen| self.shows_pen && pen.opacity > 0.),
+            is_done: t >= 1. && clock.part_done(started + time, FADE) >= 1.,
+            pen,
         })
     }
-
-    fn is_drawing(&self) -> bool {
-        let caption = self.snapshot.caption.as_ref();
-        caption
-            .filter(|caption| caption.has_ink())
-            .zip(self.moved)
-            .is_some_and(|(caption, at)| {
-                at.elapsed() < caption.highlight.outline.draw_time() + FADE
-            })
-            && !crate::ui::platform::reduce_motion()
-    }
 }
 
-fn hsla(color: AgentColor) -> Hsla {
-    gpui::rgb(color.rgb()).into()
-}
-
-fn edge_of(highlight: Highlight) -> Hsla {
-    let (color, opacity) = highlight.edge();
-    hsla(color).a(opacity)
-}
-
-fn painted(path: Vec<[f32; 2]>, highlight: Highlight) -> gpui::Div {
-    let (edge, color) = (edge_of(highlight), hsla(highlight.color));
+fn painted(path: Vec<[f32; 2]>, color: AgentColor) -> gpui::Div {
+    let (edge, color) = (agent_edge(color), agent(color));
     let paint = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -334,7 +325,27 @@ fn place(
             && y + h <= ay + ah - GAP
             && !touches([x, y, w, h], bar)
     })
-    .unwrap_or(docked)
+    .unwrap_or_else(|| {
+        let far_side = if bar_at_top {
+            ay + ah - GAP - h
+        } else {
+            ay + GAP
+        };
+        let path = outline.path(ring, area);
+        let covers_ink = |&[x, y]: &[f32; 2]| {
+            let edge = EDGE_SIZE / 2.;
+            let card = [x - edge, y - edge, w + EDGE_SIZE, h + EDGE_SIZE];
+            path.iter().any(|&[x, y]| touches([x, y, 0., 0.], card))
+        };
+        [
+            docked,
+            [docked[0], far_side],
+            [docked[0], ay + (ah - h) / 2.],
+        ]
+        .into_iter()
+        .find(|at| !covers_ink(at))
+        .unwrap_or(docked)
+    })
 }
 
 impl Render for Stage {
@@ -343,8 +354,10 @@ impl Render for Stage {
         let c = Colors::current(cx);
         let clock = Clock::now();
         let cursor = self.cursor.as_ref();
+        let highlight = self.snapshot.caption.as_ref().map(|c| c.highlight);
+        let drawing = highlight.and_then(|highlight| self.drawing(highlight.outline, clock));
         if self.progress() < 1.
-            || self.is_drawing()
+            || drawing.as_ref().is_some_and(|drawing| !drawing.is_done)
             || cursor.is_some_and(|cursor| cursor.is_moving(clock))
         {
             window.request_animation_frame();
@@ -416,7 +429,6 @@ impl Render for Stage {
                 |bounds| Some([f32::from(bounds.size.width), f32::from(bounds.size.height)]),
             ));
         let color = caption.highlight.color;
-        let drawing = self.drawing(caption.highlight.outline, clock);
         let pen = drawing.as_ref().and_then(|drawing| drawing.pen.as_ref());
         let pen = pen.map(|pen| pointer(name, pen.at, pen.rests_at, self.size, pen.opacity, color));
         // An edge around the colored line, so the ring shows on any page. No shadow: GPUI
@@ -431,17 +443,17 @@ impl Render for Stage {
                 .h(px(h + 2. * RING_PAD))
                 .rounded(px(RING_RADIUS))
                 .border_1()
-                .border_color(edge_of(caption.highlight))
+                .border_color(agent_edge(color))
                 .child(
                     div()
                         .size_full()
                         .rounded(px(RING_RADIUS - 1.))
                         .border_2()
-                        .border_color(hsla(color)),
+                        .border_color(agent(color)),
                 )
         });
         let mark: Option<AnyElement> = match drawing {
-            Some(Drawing { path, .. }) => Some(painted(path, caption.highlight).into_any_element()),
+            Some(Drawing { path, .. }) => Some(painted(path, color).into_any_element()),
             None => ring.map(|ring| fade(ring, "ring").into_any_element()),
         };
         div()
@@ -496,6 +508,21 @@ mod tests {
             let [x, y] = place(CARD, Some(element), outline, AREA, false);
             let card = [x, y, CARD[0], CARD[1]];
             assert!(!touches(card, outline.reach(element, AREA)), "{outline:?}");
+        }
+        let too_big_to_sit_beside = [100., 50., 1_000., 600.];
+        for (outline, bar_at_top) in [
+            (Outline::Circle, false),
+            (Outline::Circle, true),
+            (Outline::Underline, false),
+            (Outline::Underline, true),
+        ] {
+            let [x, y] = place(CARD, Some(too_big_to_sit_beside), outline, AREA, bar_at_top);
+            let card = [x, y, CARD[0], CARD[1]];
+            let path = outline.path(too_big_to_sit_beside, AREA);
+            assert!(
+                !path.iter().any(|&[x, y]| touches([x, y, 0., 0.], card)),
+                "{outline:?} at {card:?}"
+            );
         }
     }
 

@@ -1,6 +1,6 @@
 use std::ptr::NonNull;
 
-use gpui::App;
+use gpui::{App, ForegroundExecutor};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -15,6 +15,7 @@ use crate::settings::AgentColor;
 pub struct ColorPanel {
     panel: Retained<NSColorPanel>,
     observer: Retained<ProtocolObject<dyn NSObjectProtocol>>,
+    main_thread: ForegroundExecutor,
 }
 
 impl ColorPanel {
@@ -46,15 +47,19 @@ impl ColorPanel {
                 &block,
             )
         };
-        let this = Self { panel, observer };
-        this.bring_forward(cx);
+        let this = Self {
+            panel,
+            observer,
+            main_thread: cx.foreground_executor().clone(),
+        };
+        this.bring_forward();
         Some(this)
     }
 
     /// Runs on the next main-thread turn, as in `show_window`.
-    pub fn bring_forward(&self, cx: &App) {
+    pub fn bring_forward(&self) {
         let panel = self.panel.clone();
-        cx.foreground_executor()
+        self.main_thread
             .spawn(async move { panel.makeKeyAndOrderFront(None) })
             .detach();
     }
@@ -69,7 +74,10 @@ impl Drop for ColorPanel {
         let observer: &ProtocolObject<dyn NSObjectProtocol> = &self.observer;
         // SAFETY: `observer` is what `addObserverForName` returned.
         unsafe { NSNotificationCenter::defaultCenter().removeObserver(observer.as_ref()) };
-        self.panel.orderOut(None);
+        let panel = self.panel.clone();
+        self.main_thread
+            .spawn(async move { panel.orderOut(None) })
+            .detach();
     }
 }
 

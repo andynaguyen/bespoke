@@ -304,6 +304,12 @@ impl AgentColor {
             Self::BLACK
         }
     }
+
+    /// The color and opacity of the edge around a line of this color, so it shows on any page.
+    pub fn edge(self) -> (Self, f32) {
+        let edge = self.contrast();
+        (edge, if edge == Self::WHITE { 0.7 } else { 0.3 })
+    }
 }
 
 impl Default for AgentColor {

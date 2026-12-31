@@ -14,6 +14,7 @@ use crate::annotate::bundle::now_epoch_ms;
 use crate::annotate::model::TargetInfo;
 use crate::annotate::render::encode_png;
 use crate::annotate::{handoff, retention, thumbnail};
+use crate::settings::AgentColor;
 
 pub const EXTENSION: &str = "session";
 pub const MANIFEST: &str = "session.json";
@@ -57,6 +58,7 @@ pub struct Shot {
     pub height: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring: Option<PictureBox>,
+    pub ring_color: AgentColor,
     pub pins: Vec<Pin>,
 }
 
@@ -463,6 +465,7 @@ impl Recorder {
             width: picture.frame.width,
             height: picture.frame.height,
             ring: picture.ring,
+            ring_color: picture.ring_color,
             pins: picture.pins.clone(),
         };
         let path = self.saved.dir.join(PICTURES).join(&shot.file);

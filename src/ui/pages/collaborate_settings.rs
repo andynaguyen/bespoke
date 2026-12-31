@@ -245,6 +245,10 @@ impl CollaborateSettings {
         this
     }
 
+    pub fn close_color_panel(&self, cx: &mut App) {
+        self.agent_color.update(cx, |row, _| row.close_panel());
+    }
+
     fn measure(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let usage = crate::runtime::spawn_blocking(sessions::usage).await.ok();

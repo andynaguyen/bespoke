@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 
 use super::ax;
 use super::compose::SeenMark;
+use super::outline::Pointed;
 use crate::annotate::autocrop::cut;
 use crate::annotate::capture::{SharedCaptureTelemetry, is_real_ink};
 use crate::annotate::export::pixels;
@@ -123,6 +124,7 @@ pub fn look_at(
     drawn: &Drawn,
     number: usize,
     screen: Option<&RgbaFrame>,
+    pointed: Option<Pointed>,
     target: &TargetInfo,
 ) -> SeenMark {
     let mark = &drawn.mark;
@@ -131,7 +133,7 @@ pub fn look_at(
         t0: mark.t0,
         t1: mark.t1,
         description: describe(mark, target.frame.rect(), ax::describe_in, ax::describe_at),
-        png: screen.and_then(|screen| picture(drawn, screen.clone(), target)),
+        png: screen.and_then(|screen| picture(drawn, screen.clone(), pointed, target)),
     }
 }
 
@@ -177,7 +179,16 @@ fn on_screen([x0, y0, x1, y1]: [f32; 4], [x, y, w, h]: Rect) -> Rect {
     ]
 }
 
-fn picture(drawn: &Drawn, mut frame: RgbaFrame, target: &TargetInfo) -> Option<Vec<u8>> {
+fn picture(
+    drawn: &Drawn,
+    mut frame: RgbaFrame,
+    pointed: Option<Pointed>,
+    target: &TargetInfo,
+) -> Option<Vec<u8>> {
+    if let Some(pointed) = pointed {
+        let display = target.frame.rect();
+        pointed.draw(&mut frame, display, display);
+    }
     draw(&mut frame, drawn);
     let per_point = f64::from(frame.width) / target.frame.width.max(1.0);
     let crop = crop_box(

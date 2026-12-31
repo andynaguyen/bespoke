@@ -62,8 +62,12 @@ impl Outline {
         })
     }
 
-    /// The pen's path around or under `element`, kept inside `area`. Empty for a ring.
+    /// The pen's path around or under the part of `element` in `area`, kept inside `area`. Empty
+    /// for a ring, and when no part of `element` is in `area`.
     pub fn path(self, element: Box, area: Box) -> Path {
+        let Some(element) = clip(element, area) else {
+            return Path::new();
+        };
         let mut path = match self {
             Self::Ring => Vec::new(),
             Self::Circle => circle(element),
@@ -82,7 +86,8 @@ impl Outline {
     /// The box around `element` and what is drawn at it.
     pub fn reach(self, element: Box, area: Box) -> Box {
         let [x, y, w, h] = element;
-        if !self.is_ink() {
+        let path = self.path(element, area);
+        if path.is_empty() {
             return [
                 x - RING_PAD,
                 y - RING_PAD,
@@ -90,12 +95,19 @@ impl Outline {
                 h + 2. * RING_PAD,
             ];
         }
-        let [x0, y0, x1, y1] = bounds(&self.path(element, area));
+        let [x0, y0, x1, y1] = bounds(&path);
         let edge = EDGE_SIZE / 2.;
         let (left, top) = (x.min(x0 - edge), y.min(y0 - edge));
         let (right, bottom) = ((x + w).max(x1 + edge), (y + h).max(y1 + edge));
         [left, top, right - left, bottom - top]
     }
+}
+
+fn clip([x, y, w, h]: Box, area: Box) -> Option<Box> {
+    let (left, top) = (x.max(area[0]), y.max(area[1]));
+    let right = (x + w).min(area[0] + area[2]);
+    let bottom = (y + h).min(area[1] + area[3]);
+    (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
 }
 
 fn steps(length: f32) -> impl Iterator<Item = f32> {
@@ -165,15 +177,6 @@ pub struct Highlight {
     pub color: AgentColor,
 }
 
-impl Highlight {
-    /// The color and opacity of the edge around the colored line, so it shows on any page.
-    pub fn edge(self) -> (AgentColor, f32) {
-        let edge = self.color.contrast();
-        let opacity = if edge == AgentColor::WHITE { 0.7 } else { 0.3 };
-        (edge, opacity)
-    }
-}
-
 /// The element a caption is about, in global points, and how the caption marks it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pointed {
@@ -182,21 +185,21 @@ pub struct Pointed {
 }
 
 impl Pointed {
-    /// Draws the agent's ink on a picture of `display`. A ring isn't ink, so it draws nothing.
-    pub fn draw(&self, frame: &mut RgbaFrame, display: Rect) {
+    /// Draws the agent's ink on a picture of `display`, inside `area` of it. A ring isn't ink, so
+    /// it draws nothing.
+    pub fn draw(&self, frame: &mut RgbaFrame, display: Rect, area: Rect) {
         let Highlight { outline, color } = self.highlight;
-        let (edge, edge_opacity) = self.highlight.edge();
+        let (edge, edge_opacity) = color.edge();
         let with_opacity = |AgentColor([red, green, blue]): AgentColor, opacity: f32| {
             [red, green, blue, (opacity * 255.) as u8]
         };
-        let [x, y, w, h] = self.element;
-        let element = [x - display[0], y - display[1], w, h].map(|side| side as f32);
-        let area = [0., 0., display[2] as f32, display[3] as f32];
+        let on_display =
+            |[x, y, w, h]: Rect| [x - display[0], y - display[1], w, h].map(|side| side as f32);
         let scale = [
-            frame.width as f32 / area[2].max(1.),
-            frame.height as f32 / area[3].max(1.),
+            frame.width as f32 / (display[2] as f32).max(1.),
+            frame.height as f32 / (display[3] as f32).max(1.),
         ];
-        let path = outline.path(element, area);
+        let path = outline.path(on_display(self.element), on_display(area));
         let path: Path = path
             .iter()
             .map(|[x, y]| [x * scale[0], y * scale[1]])
@@ -270,6 +273,18 @@ mod tests {
     }
 
     #[test]
+    fn a_path_is_only_as_long_as_the_screen_needs() {
+        for outline in [Outline::Circle, Outline::Underline] {
+            for side in [1e9, f32::INFINITY] {
+                let path = outline.path([10., 10., side, 40.], AREA);
+                assert!(path.len() < 3_000, "{outline:?}: {} points", path.len());
+            }
+            let elsewhere = outline.path([1_700., 100., 200., 40.], AREA);
+            assert!(elsewhere.is_empty(), "{outline:?} on another display");
+        }
+    }
+
+    #[test]
     fn a_path_is_drawn_by_length() {
         let path = [[0., 0.], [10., 0.], [10., 30.]];
         assert_eq!(drawn(&path, 0.), [[0., 0.], [0., 0.]]);
@@ -297,10 +312,10 @@ mod tests {
                 color: AgentColor([255, 149, 0]),
             },
         };
-        pointed.draw(&mut frame, display);
+        pointed.draw(&mut frame, display, display);
         assert!(frame.rgba.iter().all(|&byte| byte == 0), "a ring");
         pointed.highlight.outline = Outline::Underline;
-        pointed.draw(&mut frame, display);
+        pointed.draw(&mut frame, display, display);
         let under_the_middle = (112 * 400 + 180) * 4;
         assert_eq!(
             frame.rgba[under_the_middle..under_the_middle + 4],

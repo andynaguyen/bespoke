@@ -177,6 +177,10 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
     if query.is_empty() && query.role.is_some() {
         bail!("`role` narrows `text`. Pass `text` or `id` with it.");
     }
+    if target.get("mark").is_some_and(|mark| !mark.is_null()) && query.is_empty() && rect.is_none()
+    {
+        bail!("`mark` needs an element. Pass its `id`, `text` or `rect` with it.");
+    }
     let live = {
         let state = HUB.lock();
         (state.phase == Phase::Live).then(|| (state.session, state.app.clone()))
