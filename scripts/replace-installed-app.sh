@@ -5,7 +5,8 @@ APP_NAME="Bespoke"
 NEW_APP="$1"
 INSTALLED_APP="/Applications/$APP_NAME.app"
 
-if [[ ! -x "$NEW_APP/Contents/MacOS/bespoke" || "$NEW_APP" -ef "$INSTALLED_APP" ]]; then
+NEW_BINARY="$NEW_APP/Contents/MacOS/bespoke"
+if [[ ! -f "$NEW_BINARY" || ! -x "$NEW_BINARY" || "$NEW_APP" -ef "$INSTALLED_APP" ]]; then
   echo "Not a new copy of $APP_NAME: $NEW_APP" >&2
   exit 1
 fi

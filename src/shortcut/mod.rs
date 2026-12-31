@@ -684,10 +684,15 @@ pub fn delete_post_process_prompt(app: AppHandle, id: String) -> Result<(), Stri
     })
 }
 
+pub struct FetchedModels {
+    pub base_url: String,
+    pub models: Vec<String>,
+}
+
 pub async fn fetch_post_process_models(
     app: AppHandle,
     provider_id: String,
-) -> Result<Vec<String>, String> {
+) -> Result<FetchedModels, String> {
     let settings = settings::get_settings(&app);
 
     let provider = settings
@@ -707,7 +712,10 @@ pub async fn fetch_post_process_models(
         ));
     }
 
-    crate::llm_client::fetch_models(provider, api_key).await
+    Ok(FetchedModels {
+        base_url: provider.base_url.clone(),
+        models: crate::llm_client::fetch_models(provider, api_key).await?,
+    })
 }
 
 pub fn set_post_process_selected_prompt(app: AppHandle, id: String) -> Result<(), String> {
