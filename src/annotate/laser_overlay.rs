@@ -770,9 +770,7 @@ mod tests {
     /// `setFragmentBytes` aborts in the driver past 4 KB.
     const SET_BYTES_LIMIT: usize = 4096;
 
-    /// The variant with ink and without the early clear in `OverlayPipelines`, correct for any
-    /// frame.
-    const GENERAL: usize = 2;
+    const INK_WITHOUT_EARLY_CLEAR: usize = 2;
 
     /// Which shader an offscreen frame runs through.
     #[derive(Clone, Copy)]
@@ -795,7 +793,7 @@ mod tests {
         let pipelines = OverlayPipelines::new(&device).expect("pipelines");
         let pipeline = match shader {
             Shader::Picked => pipelines.for_frame(uniforms),
-            Shader::General => &pipelines.0[GENERAL],
+            Shader::General => &pipelines.0[INK_WITHOUT_EARLY_CLEAR],
         };
         let [w, h] = uniforms.resolution.map(|v| v as u64);
         let descriptor = metal::TextureDescriptor::new();
@@ -1188,7 +1186,7 @@ mod tests {
             return;
         };
         let pipelines = OverlayPipelines::new(&device).expect("pipelines");
-        let general = &pipelines.0[GENERAL];
+        let general = &pipelines.0[INK_WITHOUT_EARLY_CLEAR];
         let (width, height) = (5120.0, 2160.0);
         let descriptor = metal::TextureDescriptor::new();
         descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);

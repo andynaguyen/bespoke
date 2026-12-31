@@ -16,8 +16,7 @@ struct SpeechChoice {
 }
 
 /// Apple's speech assets are installed per app: `AssetInventory` reserves the locale for this
-/// bundle id and downloads the model if the Mac doesn't have it. Bespoke runs
-/// `scrawl-helper speech-model --install` when Annotate starts, before any capture needs it.
+/// bundle id and downloads the model if the Mac doesn't have it.
 enum SpeechModel {
   static func choose() async -> SpeechChoice? {
     if SpeechTranscriber.isAvailable,

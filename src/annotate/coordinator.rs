@@ -251,7 +251,7 @@ impl Coordinator {
 
     pub fn paste_latest(&mut self, cx: &mut Context<Self>) {
         // Without Accessibility macOS drops the posted ⌘V (it can be turned off after it was
-        // granted); open Settings instead.
+        // granted).
         if !crate::ui::platform::accessibility_granted() {
             annotate_log("Paste shortcut without Accessibility; asking for it");
             self.gate.defer(vec![
@@ -1731,8 +1731,6 @@ pub fn activity(cx: &App) -> Activity {
     }
 }
 
-/// Starts Annotate in Bespoke's app, with the record and cancel combos the key tap matches
-/// first.
 pub fn start(shortcuts: Shortcuts, cx: &mut App) {
     annotate_log(format!("start pid={}", std::process::id()));
     cx.on_window_closed(|cx| cx.defer(macos::hand_back_keys))

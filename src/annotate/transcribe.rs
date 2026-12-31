@@ -50,7 +50,6 @@ pub fn transcribe(wav: Option<&Path>, audio: Option<&[f32]>) -> TranscriptData {
     transcript
 }
 
-/// Transcribes a capture's `audio.wav` with the model picked on the Models page.
 pub fn run(wav: &Path) -> Result<TranscriptData> {
     with_selected_model(AppHandle::global(), wav)
 }

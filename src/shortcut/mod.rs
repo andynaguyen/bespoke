@@ -571,8 +571,7 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
     Ok(())
 }
 
-/// Clears the picked model too, because another server has other models.
-pub fn change_post_process_base_url_setting(
+pub fn change_post_process_base_url_and_clear_model(
     app: AppHandle,
     provider_id: String,
     base_url: String,

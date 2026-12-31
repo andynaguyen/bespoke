@@ -1,7 +1,7 @@
 //! Apple's on-device speech model. A fresh Mac doesn't have it, and each app has to reserve it
 //! for itself (`AssetInventory`, attributed to `scrawl-helper`), so Bespoke checks and installs
 //! it in the background when Annotate starts (`scrawl-helper speech-model --install`) instead of
-//! during the first capture. The Models page shows how that's going (`apple_speech::status`).
+//! during the first capture.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};

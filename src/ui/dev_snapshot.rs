@@ -75,8 +75,7 @@ pub fn start(cx: &mut App) {
             let (rest, key) = page.split_once('!').unwrap_or((page.as_str(), ""));
             let (target, tabs) = rest.split_once('#').unwrap_or((rest, ""));
             let _ = cx.update(|cx| navigate(target, cx));
-            // A locked or covered screen stops GPUI's display link, so draw by hand. Three passes
-            // pick up images that finish loading.
+            // A locked or covered screen stops GPUI's display link, so draw by hand.
             for _ in 0..3 {
                 wait(cx, 400).await;
                 force_draw(cx);

@@ -83,7 +83,6 @@ const CAUSE_REACH: f32 = 40.0;
 const CONTENT_REACH: f32 = 360.0;
 const CONTENT_EXTRA: f32 = 160.0;
 
-/// Cropping is on unless `config.json` has `"autocrop": false`.
 pub fn enabled() -> bool {
     let config = crate::annotate::handoff::default_config_path()
         .map(|path| crate::annotate::handoff::load_config_from(&path))

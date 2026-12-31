@@ -1780,8 +1780,7 @@ fn select_transcribe_backend(setting: TranscribeAcceleratorSetting) -> Backend {
     }
 }
 
-/// Resolve the user's persisted GPU identity to a device handle. Registry
-/// indices and handles are process-local, so settings store a key based on the
+/// Registry indices and handles are process-local, so settings store a key based on the
 /// backend's stable `device_id` (falling back to name for backends such as
 /// Metal that do not report one).
 fn resolve_gpu_device(

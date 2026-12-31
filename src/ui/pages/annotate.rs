@@ -44,8 +44,6 @@ fn permission_key(permission: Permission) -> &'static str {
     }
 }
 
-/// Opens Settings at System, where the permission rows are, and names the permissions that
-/// held back a recording.
 pub fn show_missing_permissions(missing: &[Permission], cx: &mut App) {
     crate::ui::show_settings(SettingsSection::System, cx);
     let names = missing
@@ -73,8 +71,6 @@ fn retention_id(preset: Retention) -> &'static str {
     }
 }
 
-/// `hint` with the record shortcut drawn as a keycap in place of `placeholder`. The caller sets
-/// the text size.
 pub(super) fn record_shortcut_hint(
     hint: SharedString,
     placeholder: &str,
@@ -102,9 +98,6 @@ pub(super) fn record_shortcut_hint(
     })
 }
 
-/// How a hint names the record shortcut: Scrawl's short label (⌥⇧S)
-/// for a key combination, or Bespoke's label (Left Option + m8) for anything else, so it
-/// matches the binding the shortcut row shows.
 fn record_shortcut_label(settings: &AppSettings) -> String {
     let Some(binding) = settings.bindings.get(crate::annotate::RECORD_BINDING) else {
         return crate::annotate::capture::ShortcutConfig::default_record().label;

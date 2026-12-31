@@ -194,8 +194,6 @@ pub fn annotate_log(msg: impl AsRef<str>) {
 
 static TELEMETRY: OnceLock<Arc<SharedCaptureTelemetry>> = OnceLock::new();
 
-/// Keeps the telemetry `coordinator::start` made, for `press_record`, `press_paste`,
-/// `pause_shortcuts` and `set_shortcuts`.
 pub(crate) fn set_telemetry(telemetry: Arc<SharedCaptureTelemetry>) {
     let _ = TELEMETRY.set(telemetry);
 }
@@ -205,14 +203,12 @@ pub(crate) fn telemetry() -> Option<&'static Arc<SharedCaptureTelemetry>> {
     TELEMETRY.get()
 }
 
-/// Reports a press of Bespoke's record shortcut. Does nothing before Annotate starts.
 pub fn press_record() {
     if let Some(telemetry) = TELEMETRY.get() {
         telemetry.emit_capture_shortcut();
     }
 }
 
-/// Reports a press of Bespoke's paste shortcut. Does nothing before Annotate starts.
 pub fn press_paste() {
     if let Some(telemetry) = TELEMETRY.get() {
         telemetry.emit_paste_shortcut();
@@ -226,8 +222,6 @@ pub fn pause_shortcuts(paused: bool) {
     }
 }
 
-/// Sets the record and cancel combos the key tap matches. Does nothing before Annotate
-/// starts, which takes the first ones from `coordinator::start`.
 pub fn set_shortcuts(shortcuts: Shortcuts) {
     if let Some(telemetry) = TELEMETRY.get() {
         telemetry.set_shortcuts(shortcuts);
@@ -576,7 +570,6 @@ impl Drop for ScreenCaptureSession {
     }
 }
 
-/// Where a drag began: time, x and y as fractions of the target, and the target then.
 type DragStart = (u64, f32, f32, TargetFrame);
 /// A ⇧-press waiting for its release: time, x and y in screen points, and the target then.
 type ShiftPress = (u64, f64, f64, TargetFrame);
@@ -854,8 +847,6 @@ impl SharedCaptureTelemetry {
         annotate_log(format!("session clicks from {clicks}, keys from {keys}"));
     }
 
-    /// Leaves an ink overlay's window out of the recording and lets clicks on it count as the
-    /// app's under it. `reset_for_session` clears the first of these.
     pub fn add_ink_window(&self, id: u32) {
         for ids in [&*self.excluded_window_ids, &self.passthrough_window_ids] {
             ids.lock()

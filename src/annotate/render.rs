@@ -875,7 +875,6 @@ fn sample_bilinear(
     }
 }
 
-/// Draws `src` over `rect`, whose edges must fall on whole pixels.
 fn blit_scaled(dst: &mut RgbaFrame, src: &RgbaFrame, rect: [f32; 4]) {
     let [x, y, w, h] = rect;
     if src.width == 0 || src.height == 0 || w <= 0.0 || h <= 0.0 {

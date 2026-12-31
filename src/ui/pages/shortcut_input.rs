@@ -231,8 +231,7 @@ impl ShortcutInput {
             self.current = event.hotkey_string;
             cx.notify();
         } else if !event.is_key_down && event.key.is_some() {
-            // The main key was released: commit the keyed combo. Never fall
-            // back to a modifier-only capture here (cjpais/Handy#1578).
+            // Never fall back to a modifier-only capture here (cjpais/Handy#1578).
             let keys = if self.keyed.is_empty() {
                 event.hotkey_string
             } else {
@@ -259,7 +258,6 @@ impl ShortcutInput {
         if !self.recording {
             return;
         }
-        // The key tap records a click with a modifier.
         let m = &event.modifiers;
         let plain_left =
             event.button == MouseButton::Left && !(m.control || m.alt || m.shift || m.platform);

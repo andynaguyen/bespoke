@@ -414,14 +414,9 @@ fn run_event_tap(
 
     let _ = init_tx.send(Ok(TapRunLoop(run_loop.clone())));
 
-    // Park in the run loop: no periodic wakeups, no watchdog. Never poll
-    // CGEventTapIsEnabled here: that RPC leaks kernel IPC vouchers until macOS
-    // panics with "Cannot grow ipc space beyond IVAC_ENTRIES_MAX"
-    // (cjpais/Handy#1827). Tap recovery is event-driven in event_tap_callback;
-    // shutdown goes through TapRunLoop::stop. Guarded by `running` in case the
-    // loop returns without a stop request; bail out if the tap's port died
-    // (e.g. the accessibility permission was revoked) so we don't spin on a
-    // dead source.
+    // Never poll CGEventTapIsEnabled here: that RPC leaks kernel IPC vouchers until macOS
+    // panics with "Cannot grow ipc space beyond IVAC_ENTRIES_MAX" (cjpais/Handy#1827).
+    // Revoking Accessibility kills the tap's port, and the run loop then returns at once.
     while running.load(std::sync::atomic::Ordering::SeqCst) {
         CFRunLoop::run();
 

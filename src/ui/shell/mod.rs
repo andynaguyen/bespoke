@@ -96,7 +96,6 @@ enum OnboardingStep {
 pub const TITLEBAR_HEIGHT: f32 = 28.;
 
 pub struct MainWindow {
-    /// The onboarding screen, or `None` once onboarding is done.
     onboarding: Option<AnyView>,
     preview: Option<AnyView>,
     section: Section,

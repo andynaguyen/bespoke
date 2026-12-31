@@ -15,21 +15,23 @@ use super::hub::{Ending, Phase, Snapshot};
 use super::permissions::{Decision, Question};
 use super::{HUB, control};
 use crate::annotate::audio::MIC_LEVEL_EVENT;
-use crate::annotate::capsule::capsule_origin;
+use crate::annotate::capsule::capsule_window_origin;
 use crate::annotate::capture::{self, annotate_log, shorten};
 use crate::annotate::laser_overlay::MetalLaserOverlay;
 use crate::annotate::screens::{self, Rect};
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::{t, t_count, t_with};
 use crate::settings::{OverlayPosition, get_settings};
-use crate::ui::capsule::{self, ChipKind, Colors, PAD_BOTTOM, PAD_TOP, PAD_X, POLL};
+use crate::ui::capsule::{
+    self, ChipKind, Colors, POINTER_POLL, SHADOW_PAD_BOTTOM, SHADOW_PAD_TOP, SHADOW_PAD_X,
+};
 use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
 use crate::ui::platform::capsule::{self as native, CapsuleWindow};
 use crate::ui::platform::{open_panel, panel_options};
 
 const BAR_W: f32 = 900.;
-const BAR_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
+const BAR_H: f32 = capsule::HEIGHT + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM;
 const LINE_W: f32 = 340.;
 const LINE_CHARS: usize = 50;
 const WORDS_LINGER: Duration = Duration::from_millis(1_800);
@@ -174,7 +176,7 @@ impl Bar {
         };
         self.at_top = get_settings(AppHandle::global()).overlay_position == OverlayPosition::Top;
         let size = [f64::from(BAR_W), f64::from(BAR_H)];
-        if let Some(origin) = capsule_origin(pointer, size, self.at_top) {
+        if let Some(origin) = capsule_window_origin(pointer, size, self.at_top) {
             window.move_to(origin, cx);
         }
     }
@@ -186,7 +188,7 @@ impl Bar {
         capsule::spot(cx).update(cx, |spot, cx| spot.set_annotate_showing(true, cx));
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(POLL).await;
+                cx.background_executor().timer(POINTER_POLL).await;
                 if this.update(cx, |this, cx| this.tick(cx)).is_err() {
                     break;
                 }
@@ -445,9 +447,9 @@ impl Render for Bar {
             .size_full()
             .flex()
             .justify_center()
-            .px(px(PAD_X))
-            .pt(px(PAD_TOP))
-            .pb(px(PAD_BOTTOM))
+            .px(px(SHADOW_PAD_X))
+            .pt(px(SHADOW_PAD_TOP))
+            .pb(px(SHADOW_PAD_BOTTOM))
             .when(self.at_top, |el| el.items_start())
             .when(!self.at_top, |el| el.items_end())
             .child(

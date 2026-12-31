@@ -128,7 +128,7 @@ impl SecureInputWarning {
 
     fn set_status(&mut self, status: SecureInputStatus, cx: &mut Context<Self>) {
         self.status = status;
-        if !self.status.impacted() {
+        if !self.status.shortcuts_impaired() {
             self.dismissed = false;
         }
         cx.notify();
@@ -157,7 +157,7 @@ impl SecureInputWarning {
 
 impl Render for SecureInputWarning {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.status.impacted() || self.dismissed {
+        if !self.status.shortcuts_impaired() || self.dismissed {
             return div().into_any_element();
         }
         let p = palette(cx);

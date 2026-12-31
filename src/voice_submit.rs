@@ -120,7 +120,6 @@ impl VoiceSubmit {
             && self.revision.load(Ordering::Acquire) == revision
     }
 
-    /// The keyword of `session` and whether its model streams, while that session is armed.
     pub fn session_settings(&self, session: u64) -> Option<(String, bool)> {
         self.session
             .lock()

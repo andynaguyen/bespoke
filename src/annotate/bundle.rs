@@ -158,7 +158,6 @@ pub struct SourceExtras {
     pub timings: StageTimings,
 }
 
-/// The movie's frames at `times`. Takes the ones already in `decoded` instead of decoding them again.
 fn movie_keyframes(
     movie: &Path,
     offset_ms: u64,

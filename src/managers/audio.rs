@@ -28,7 +28,6 @@ pub enum RecordingState {
     Stopping,
 }
 
-/// The microphones to look for, best first. An empty list means the system default.
 fn desired_microphones(settings: &AppSettings) -> Vec<String> {
     if let Some(clamshell_microphone) = &settings.clamshell_microphone {
         let clamshell_started = Instant::now();

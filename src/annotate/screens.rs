@@ -23,7 +23,6 @@ pub fn flip(r: Rect, primary_h: f64) -> Rect {
     [r[0], primary_h - r[1] - r[3], r[2], r[3]]
 }
 
-/// A global rect as an AppKit window frame.
 pub fn to_appkit(rect: Rect, mtm: objc2::MainThreadMarker) -> Option<objc2_foundation::NSRect> {
     use objc2_foundation::{NSPoint, NSRect, NSSize};
     let primary = objc2_app_kit::NSScreen::screens(mtm).firstObject()?;

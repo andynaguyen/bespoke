@@ -1778,10 +1778,8 @@ impl ModelManager {
             match result {
                 Ok(_) => break None,
                 Err(hf_hub::api::tokio::ApiError::Cancelled) if cancel_token.is_cancelled() => {
-                    // User cancelled. hf-hub leaves the partially downloaded
-                    // `.sync.part` in the shared cache, so a later attempt resumes
-                    // instead of restarting. The guard resets is_downloading and
-                    // removes the cancel flag.
+                    // hf-hub leaves the partially downloaded `.sync.part` in the shared
+                    // cache, so a later attempt resumes instead of restarting.
                     info!("HF download cancelled for: {}", model_id);
                     return Ok(());
                 }

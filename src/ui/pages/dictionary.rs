@@ -998,8 +998,6 @@ impl Render for DictionaryPage {
     }
 }
 
-/// Makes `el` remove an entry on click. It shows while the pointer is on `group` or it has
-/// keyboard focus. Round its corners first, because the focus ring follows them.
 fn remove_control(
     el: Stateful<Div>,
     group: SharedString,

@@ -204,7 +204,6 @@ pub fn open_main_window(show: bool, cx: &mut App) {
     }
 }
 
-/// Hides the main window, and the Dock icon with it when the menu bar icon shows.
 pub fn hide_main_window(window: &mut gpui::Window, cx: &mut App) {
     hover_card::hide(cx);
     platform::hide_window(window, cx);

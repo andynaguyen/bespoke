@@ -1,6 +1,4 @@
-//! What a capture needs from macOS. Screen Recording, Microphone and Accessibility are required.
-//! Until they're on, the shortcut starts nothing, and Settings > System opens once the keys are up
-//! (`Gate`). A Screen Recording grant may only reach a running app after it
+//! A Screen Recording grant may only reach a running app after it
 //! relaunches, so it counts once a fresh helper says it's granted and this process can capture.
 
 use std::collections::BTreeMap;
@@ -143,8 +141,6 @@ pub fn open_permission_settings(permission: Permission) {
     let _ = crate::annotate::handoff::open_path(std::path::Path::new(&url));
 }
 
-/// Logs the grants when they differ from the last ones logged. Settings reads them every 1.5 s,
-/// so logging each read would bury the rest of `annotate.log`.
 fn log_change(grants: &Grants) {
     static LAST: std::sync::Mutex<Option<Grants>> = std::sync::Mutex::new(None);
     let mut last = LAST

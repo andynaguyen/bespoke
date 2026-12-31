@@ -26,7 +26,6 @@ pub fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     ns_view(window)?.window()
 }
 
-/// A transparent panel at `bounds` with no title bar. It opens hidden.
 pub fn panel_options(bounds: Bounds<Pixels>) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -44,7 +43,6 @@ pub fn panel_options(bounds: Bounds<Pixels>) -> WindowOptions {
     }
 }
 
-/// Opens a window that never takes the keys and has no shadow.
 pub fn open_panel<V: Render>(
     options: WindowOptions,
     view: Entity<V>,
@@ -56,9 +54,8 @@ pub fn open_panel<V: Render>(
     })
 }
 
-/// Hides a window without destroying it, so its views keep their state. The native call runs
-/// on the next main-thread turn: AppKit notifies GPUI synchronously when key status changes,
-/// and GPUI cannot handle that while the caller holds the app.
+/// The native call runs on the next main-thread turn: AppKit notifies GPUI synchronously when
+/// key status changes, and GPUI cannot handle that while the caller holds the app.
 pub fn hide_window(window: &Window, cx: &App) {
     if let Some(ns_window) = ns_window(window) {
         cx.foreground_executor()
@@ -67,7 +64,6 @@ pub fn hide_window(window: &Window, cx: &App) {
     }
 }
 
-/// Shows a hidden window and gives it focus, on the next main-thread turn.
 pub fn show_window(window: &Window, cx: &gpui::App) {
     let ns_window = ns_window(window);
     cx.foreground_executor()

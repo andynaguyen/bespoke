@@ -16,7 +16,8 @@ use crate::overlay::MIC_LEVEL_EVENT;
 use crate::settings::OverlayPosition;
 use crate::settings::get_settings;
 use crate::ui::capsule::{
-    self, ChipKind, Colors, Fold, MORPH, PAD_BOTTOM, PAD_TOP, PAD_X, POLL, Tween, ease, ease_morph,
+    self, ChipKind, Colors, Fold, MORPH, POINTER_POLL, SHADOW_PAD_BOTTOM, SHADOW_PAD_TOP,
+    SHADOW_PAD_X, Tween, ease, ease_morph,
 };
 use crate::ui::clay::keycap;
 use crate::ui::components::{bounds_tracker, icon, measure_tracker, width_tracker};
@@ -71,7 +72,10 @@ fn window_size(state: OverlayState) -> Size<Pixels> {
     } else {
         COMPACT_AREA
     };
-    size(px(w + 2. * PAD_X), px(h + PAD_TOP + PAD_BOTTOM))
+    size(
+        px(w + 2. * SHADOW_PAD_X),
+        px(h + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM),
+    )
 }
 
 struct OverlayWindow {
@@ -118,9 +122,10 @@ fn placement(
     };
     let x = (screen.width as f32 - f32::from(size.width)) / 2.;
     let y = match position {
-        OverlayPosition::Top => TOP_OFFSET - PAD_TOP,
+        OverlayPosition::Top => TOP_OFFSET - SHADOW_PAD_TOP,
         OverlayPosition::Bottom => {
-            screen.visible_bottom as f32 - f32::from(size.height) - BOTTOM_OFFSET + PAD_BOTTOM
+            screen.visible_bottom as f32 - f32::from(size.height) - BOTTOM_OFFSET
+                + SHADOW_PAD_BOTTOM
         }
     };
     let display = cx
@@ -516,7 +521,7 @@ impl RecordingOverlay {
         } else if self.pointer_poll.is_none() {
             self.pointer_poll = Some(cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(POLL).await;
+                    cx.background_executor().timer(POINTER_POLL).await;
                     if this.update(cx, |this, cx| this.check_pointer(cx)).is_err() {
                         break;
                     }
@@ -921,9 +926,9 @@ impl Render for RecordingOverlay {
             .size_full()
             .flex()
             .justify_center()
-            .px(px(PAD_X))
-            .pt(px(PAD_TOP))
-            .pb(px(PAD_BOTTOM));
+            .px(px(SHADOW_PAD_X))
+            .pt(px(SHADOW_PAD_TOP))
+            .pb(px(SHADOW_PAD_BOTTOM));
         if !self.visible {
             return stage;
         }

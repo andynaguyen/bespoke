@@ -23,8 +23,7 @@ pub struct SecureInputStatus {
 }
 
 impl SecureInputStatus {
-    /// Whether shortcuts work worse than usual, so the tray and the banner warn.
-    pub fn impacted(&self) -> bool {
+    pub fn shortcuts_impaired(&self) -> bool {
         self.recorder_blocked
             || (self.sustained
                 && (!self.degraded_bindings.is_empty() || !self.uncovered_bindings.is_empty()))
@@ -91,7 +90,7 @@ pub fn init(app: &AppHandle) {
 }
 
 pub fn tray_warning_active(app: &AppHandle) -> bool {
-    app.try_state::<SecureInputState>().is_some() && status(app).impacted()
+    app.try_state::<SecureInputState>().is_some() && status(app).shortcuts_impaired()
 }
 
 /// Best-effort culprit lookup via the IORegistry session property.

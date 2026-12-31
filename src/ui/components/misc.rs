@@ -122,7 +122,6 @@ pub fn reset_button(
         .child(icon("reset").size(px(20.)))
 }
 
-/// The small x that closes a dialog or removes an item.
 pub fn x_button(
     id: impl Into<ElementId>,
     icon_size: impl Into<gpui::Length> + Clone,
@@ -141,7 +140,6 @@ pub fn x_button(
         .child(icon("x").size(icon_size))
 }
 
-/// The heading over a group of settings or a list.
 pub fn group_title(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
     div()
         .text_px(11.)
@@ -222,7 +220,6 @@ pub fn width_tracker<T: 'static>(
     measure_tracker(entity, slot, |bounds| bounds.size.width)
 }
 
-/// [`width_tracker`] for whatever `measure` reads from the parent's bounds.
 pub fn measure_tracker<T: 'static, M: PartialEq + 'static>(
     entity: WeakEntity<T>,
     slot: impl FnOnce(&mut T) -> &mut M + 'static,

@@ -108,7 +108,6 @@ fn footer_button(
         .child(icon(icon_name).size(px(18.)).flex_none())
 }
 
-/// A row of the sidebar, in the main window and in Settings. The caller adds the label.
 pub fn nav_row(id: SharedString, icon: Icon, active: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
     let p = palette(cx);
     div()

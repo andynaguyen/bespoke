@@ -160,7 +160,6 @@ pub struct HotkeyEvent {
     pub state: HotkeyState,
 }
 
-/// Event a `KeyboardListener` sends for each key, modifier or mouse button change
 #[derive(Debug, Clone, Copy)]
 pub struct KeyEvent {
     pub modifiers: Modifiers,

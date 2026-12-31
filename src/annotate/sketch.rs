@@ -1160,9 +1160,10 @@ mod tests {
         points
     }
 
-    /// 120 points a turn.
+    const POINTS_PER_TURN: f32 = 120.0;
+
     fn ellipse(c: [f32; 2], r: [f32; 2], from: f32, to: f32) -> Vec<[f32; 2]> {
-        let n = ((to - from) / (2.0 * PI) * 120.0).round() as usize;
+        let n = ((to - from) / (2.0 * PI) * POINTS_PER_TURN).round() as usize;
         (0..=n)
             .map(|k| {
                 let a = from + (to - from) * k as f32 / n as f32;

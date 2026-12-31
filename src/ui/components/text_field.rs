@@ -13,7 +13,6 @@ enum Variant {
     Compact,
 }
 
-/// Redraws the view when the text in `input` changes.
 pub fn notify_on_change<T: 'static>(
     input: &Entity<InputState>,
     cx: &mut Context<T>,

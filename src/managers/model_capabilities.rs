@@ -3,8 +3,6 @@ use std::path::Path;
 
 use super::gguf_meta::{self, GgufError, GgufMetadata};
 
-/// The `general.architecture` names transcribe-cpp loads, one for each arch under its `src/arch/`.
-/// Keep this in sync with transcribe-cpp: a cached model with any other arch stays hidden.
 pub const KNOWN_ARCHES: &[&str] = &[
     "whisper",
     "parakeet",

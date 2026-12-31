@@ -1065,7 +1065,6 @@ mod tests {
                 "Well, I think, that's right",
             ),
             ("en", "Uhm, so it works", "so it works"),
-            // A stutter goes, but the longer word that starts the same way stays.
             (
                 "en",
                 "Check data doc doc doc doc documentation.",
@@ -1073,7 +1072,6 @@ mod tests {
             ),
             ("en", "No NO no NO no", "No"),
             ("en", "no no is fine", "no no is fine"),
-            // "um" is a filler in English and a word in Portuguese.
             ("en-US", "um I think this works", "I think this works"),
             ("pt", "um gato bonito", "um gato bonito"),
         ] {

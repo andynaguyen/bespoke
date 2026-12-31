@@ -131,7 +131,6 @@ struct Candidate {
     cursor: Option<[f32; 2]>,
 }
 
-/// Maps `items` on up to six threads, keeping their order.
 fn par_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
     std::thread::scope(|scope| {
         let workers: Vec<_> = items
@@ -169,6 +168,7 @@ const GROUP_MS: u64 = 20_000;
 const GROUP_STROKES: usize = 12;
 const COVERAGE_WORDS: f32 = 100.0;
 const COVERAGE_MS: f32 = 35_000.0;
+const BELOW_EVERY_OTHER_CANDIDATE: f32 = 100.0;
 
 fn group_marks(
     frames: &[&RgbaFrame],
@@ -503,10 +503,9 @@ pub fn select_keyframes(
                     score.max(40.0 + 40.0 * diff) + if strong { 6.0 } else { 1.0 },
                     format!("said “{cue}” as the screen changed"),
                 ),
-                // Every other candidate scores 40 or more, so these rank last.
                 None => (
                     nearest_frame(&frames, word.t0 + 150),
-                    score - 100.0,
+                    score - BELOW_EVERY_OTHER_CANDIDATE,
                     format!("said “{cue}”"),
                 ),
             };

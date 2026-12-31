@@ -1490,7 +1490,7 @@ pub fn post_synthetic_click(screen_x: f64, screen_y: f64) {
 }
 
 /// 120 Hz poller of modifier flags and mouse buttons, neither of which needs a permission, so
-/// Shift ink (`⇧` + move) works across all apps (including Karabiner's virtual HID). Every 500 ms it also keeps the key tap in step with Accessibility.
+/// Shift ink (`⇧` + move) works across all apps (including Karabiner's virtual HID).
 /// Key codes are never polled: reading them is Input Monitoring's.
 fn run_global_hid_poller(telemetry: Arc<SharedCaptureTelemetry>) {
     let mut prev_shift_ink = false;

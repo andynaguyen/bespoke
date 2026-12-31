@@ -15,7 +15,9 @@ use gpui::{
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::t;
 use crate::settings::{OverlayPosition, get_settings};
-use crate::ui::capsule::{self, ChipKind, Colors, Fold, PAD_BOTTOM, PAD_TOP, PAD_X, POLL};
+use crate::ui::capsule::{
+    self, ChipKind, Colors, Fold, POINTER_POLL, SHADOW_PAD_BOTTOM, SHADOW_PAD_TOP, SHADOW_PAD_X,
+};
 use crate::ui::clay::keycap;
 use crate::ui::components::{bounds_tracker, icon};
 use crate::ui::event_bus::event_bus;
@@ -24,7 +26,7 @@ use crate::ui::platform::{open_panel, panel_options};
 use crate::ui::theme::{Alpha, mix};
 
 const WINDOW_W: f32 = 720.;
-const WINDOW_H: f32 = capsule::HEIGHT + PAD_TOP + PAD_BOTTOM;
+const WINDOW_H: f32 = capsule::HEIGHT + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM;
 pub(super) const EDGE_GAP: f64 = 12.;
 const PASTE_DRAG: f64 = 24.;
 
@@ -150,17 +152,19 @@ pub struct AnnotateCapsule {
     _subscription: Subscription,
 }
 
-/// Where the capsule's window goes on the screen under `point`, counting the window's shadow
-/// padding: at the top (upstream's `pill_origin`) or above the Dock.
-pub(super) fn capsule_origin(point: [f64; 2], size: [f64; 2], at_top: bool) -> Option<[f64; 2]> {
+pub(super) fn capsule_window_origin(
+    point: [f64; 2],
+    size: [f64; 2],
+    at_top: bool,
+) -> Option<[f64; 2]> {
     let screens = crate::annotate::screens::current();
     let screen = &screens[crate::annotate::screens::index_at(&screens, point)?];
     Some(if at_top {
         let [x, y] = crate::annotate::screens::pill_origin(screen, size[0], EDGE_GAP);
-        [x, y - f64::from(PAD_TOP)]
+        [x, y - f64::from(SHADOW_PAD_TOP)]
     } else {
         let [x, y] = crate::annotate::screens::pill_origin_bottom(screen, size, EDGE_GAP);
-        [x, y + f64::from(PAD_BOTTOM)]
+        [x, y + f64::from(SHADOW_PAD_BOTTOM)]
     })
 }
 
@@ -271,7 +275,7 @@ impl AnnotateCapsule {
         let at_top = get_settings(AppHandle::global()).overlay_position == OverlayPosition::Top;
         self.at_top = at_top;
         let size = [f64::from(WINDOW_W), f64::from(WINDOW_H)];
-        if let Some(origin) = capsule_origin(anchor, size, at_top) {
+        if let Some(origin) = capsule_window_origin(anchor, size, at_top) {
             window.move_to(origin, cx);
         }
     }
@@ -301,7 +305,7 @@ impl AnnotateCapsule {
         }
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(POLL).await;
+                cx.background_executor().timer(POINTER_POLL).await;
                 if this.update(cx, |this, cx| this.check_pointer(cx)).is_err() {
                     break;
                 }
@@ -633,9 +637,9 @@ impl Render for AnnotateCapsule {
             .size_full()
             .flex()
             .justify_center()
-            .px(px(PAD_X))
-            .pt(px(PAD_TOP))
-            .pb(px(PAD_BOTTOM))
+            .px(px(SHADOW_PAD_X))
+            .pt(px(SHADOW_PAD_TOP))
+            .pb(px(SHADOW_PAD_BOTTOM))
             .when(at_top, |el| el.items_start())
             .when(!at_top, |el| el.items_end());
         let Some(snapshot) = self.snapshot.clone().filter(|s| s.pres != Pres::Hidden) else {

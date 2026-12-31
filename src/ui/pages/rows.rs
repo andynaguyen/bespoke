@@ -25,7 +25,6 @@ pub fn set(
     SettingsStore::global(cx).update(cx, |store, cx| store.update(key, apply, command, cx));
 }
 
-/// Changes a setting that needs no other work, in the UI's copy and on disk.
 pub fn save(
     cx: &mut App,
     key: &'static str,
@@ -76,8 +75,6 @@ pub fn dropdown(
         .into_any_element()
 }
 
-/// A dropdown that sets an enum, from each value and its label. List every variant, because one
-/// left out shows as unselected.
 fn choice<T: Copy + PartialEq + 'static>(
     key: &'static str,
     title: &str,

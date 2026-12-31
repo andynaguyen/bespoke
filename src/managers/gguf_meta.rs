@@ -1,5 +1,4 @@
-//! This is intentionally not a full GGUF library — it reads what Bespoke needs to
-//! show the capabilities of a model file on disk. Format reference: GGUF v2/v3,
+//! Format reference: GGUF v2/v3,
 //! little-endian. v1 (32-bit lengths) is not supported; every transcribe-cpp
 //! model is v3.
 
@@ -31,8 +30,7 @@ pub enum GgufValue {
     Bool(bool),
     String(String),
     Array(Vec<GgufValue>),
-    /// A number Bespoke doesn't read.
-    Other,
+    UnreadNumber,
 }
 
 impl GgufValue {
@@ -187,7 +185,7 @@ fn read_value(cur: &mut ByteCursor, value_type: u32) -> Result<GgufValue, GgufEr
         }
         _ => {
             skip_value(cur, value_type)?;
-            GgufValue::Other
+            GgufValue::UnreadNumber
         }
     })
 }
@@ -303,7 +301,7 @@ pub(crate) mod test_support {
                     }
                 }
             }
-            GgufValue::Other => unimplemented!("the test builder writes no numbers"),
+            GgufValue::UnreadNumber => unimplemented!("the test builder writes no numbers"),
         }
     }
 

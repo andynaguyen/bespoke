@@ -86,8 +86,6 @@ fn initialize_shortcuts(app: AppHandle) {
     log::info!("Shortcuts initialized successfully");
 }
 
-/// Sets up pasting and the global shortcuts on a thread of their own. Each does nothing when it's
-/// already set up.
 pub fn initialize_input() {
     let app = AppHandle::global().clone();
     std::thread::spawn(move || {

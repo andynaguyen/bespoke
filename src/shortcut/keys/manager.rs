@@ -69,9 +69,6 @@ impl ManagerState {
     }
 }
 
-/// Wraps a `KeyboardListener` and filters events against
-/// registered hotkeys, emitting `HotkeyEvent`s when matches occur.
-///
 /// Registered hotkeys are blocked from reaching other applications.
 pub struct HotkeyManager {
     state: Arc<Mutex<ManagerState>>,

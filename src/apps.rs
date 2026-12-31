@@ -1,4 +1,3 @@
-/// An app and the name to show for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppInfo {
     pub bundle_id: String,
@@ -56,7 +55,6 @@ pub fn icon_png(bundle_id: &str, pixels: f64) -> Option<Vec<u8>> {
     png(&cg_image)
 }
 
-/// `image` as PNG data.
 pub fn png(image: &objc2_core_graphics::CGImage) -> Option<Vec<u8>> {
     use objc2::AnyThread;
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};

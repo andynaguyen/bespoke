@@ -359,7 +359,6 @@ impl SettingsStore {
     }
 }
 
-/// Runs a shortcut command on a blocking thread.
 async fn run_blocking(
     command: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {

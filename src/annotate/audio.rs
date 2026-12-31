@@ -74,7 +74,7 @@ impl AudioRecorder {
 /// the microphone so the system's indicator turns off.
 fn record(stopped: &mpsc::Receiver<()>) -> Result<Heard> {
     let app = AppHandle::try_global().context("Bespoke isn't running")?;
-    let mut microphone = open(app, None)?;
+    let mut microphone = open_preferred_or_default(app, None)?;
     let started = microphone
         .start(VadPolicy::Disabled)
         .map_err(|e| anyhow!("Could not start the microphone: {e}"));
@@ -210,7 +210,7 @@ impl OpenMicrophone {
     pub fn open(listener: impl Fn(&[f32]) + Send + Sync + 'static) -> Result<Self> {
         let app = AppHandle::try_global().context("Bespoke isn't running")?;
         let listener: Listener = Arc::new(listener);
-        let microphone = Self(open(app, Some(&listener))?);
+        let microphone = Self(open_preferred_or_default(app, Some(&listener))?);
         microphone.listen()?;
         Ok(microphone)
     }
@@ -241,9 +241,7 @@ impl Drop for OpenMicrophone {
     }
 }
 
-/// Opens the microphone picked on the Sound page, or the system default when there is none or it
-/// won't open.
-fn open(app: &AppHandle, listener: Option<&Listener>) -> Result<Microphone> {
+fn open_preferred_or_default(app: &AppHandle, listener: Option<&Listener>) -> Result<Microphone> {
     let settings = get_settings(app);
     let channel = settings.selected_channel;
     if let Some((name, device)) = crate::managers::audio::preferred_input_device(&settings) {

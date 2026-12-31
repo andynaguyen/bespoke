@@ -184,8 +184,6 @@ fn embed_release_notes() {
     write_out("release_notes.rs", &out);
 }
 
-/// A `(name, include_bytes!(path))` line for each file under `root`, named `prefix` plus its path
-/// in `root`.
 fn embedded_files(root: &Path, prefix: &str) -> String {
     let mut files = Vec::new();
     collect_files(root, &mut files);
@@ -336,7 +334,6 @@ fn build_apple_intelligence_bridge() {
     }
 }
 
-/// Runs `xcrun` and returns the path it prints.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn xcrun(args: &[&str]) -> String {
     let output = std::process::Command::new("xcrun")
@@ -351,7 +348,7 @@ fn xcrun(args: &[&str]) -> String {
 
 /// Whether the active developer directory is the standalone Command Line Tools. Their SDK has
 /// FoundationModels, but their `swiftc` lacks the FoundationModelsMacros plugin that
-/// `apple_intelligence.swift` needs. Returns false on an error.
+/// `apple_intelligence.swift` needs.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn is_command_line_tools_only() -> bool {
     use std::process::Command;

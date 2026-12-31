@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Quits Bespoke, replaces /Applications/Bespoke.app with the app at $1 and opens it.
 set -euo pipefail
 
 APP_NAME="Bespoke"
