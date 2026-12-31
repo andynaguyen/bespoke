@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 
 use super::find::{self, Query};
 use super::hub::{Ending, Message, Phase};
+use super::outline::{Highlight, Outline};
 use super::permissions::Wanted;
-use super::{HUB, ax, control};
+use super::{HUB, agent_color, ax, control};
 use crate::annotate::screens::Rect;
 
 /// MCP clients give up on a call after about a minute.
@@ -46,7 +47,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "show",
             "Show caption",
-            "Put up one caption, replacing the last one, with a ring around the element it's about. Returns what the user has said or drawn since your last call. With `wait`, gives them that long to answer first.",
+            "Put up one caption, replacing the last one, with a mark on the element it's about. Returns what the user has said or drawn since your last call. With `wait`, gives them that long to answer first.",
             json!({
                 "type": "object",
                 "properties": {
@@ -61,6 +62,10 @@ pub fn list() -> Vec<Value> {
                             "rect": {
                                 "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
                                 "description": "Where it is, as [x, y, width, height] in screen points from the top left of the main display. For when the element can't be found. In a page: x = screenX + rect.left, y = screenY + outerHeight - innerHeight + rect.top. Add the width of a browser sidebar to x."
+                            },
+                            "mark": {
+                                "type": "string", "enum": Outline::NAMES,
+                                "description": "How to mark it, in your color. `ring` (default) puts a box around it. `circle` draws around it by hand, for the one thing to look at, like a wrong total. `underline` draws a line under it, for words."
                             }
                         }
                     },
@@ -126,6 +131,10 @@ fn started() -> String {
         "They pressed Start. They read your captions and can't hear you. Put up the first \
                    one with `show`."
             .to_owned();
+    out.push_str(&format!(
+        " Your cursor and marks are {}, and their ink is red.",
+        agent_color()
+    ));
     if !crate::ui::platform::microphone_granted() {
         out.push_str(
             " Bespoke has no Microphone permission yet, so their words may not reach you.",
@@ -156,6 +165,10 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
     let step = string(arguments, "step");
     let target = arguments.get("target").unwrap_or(&Value::Null);
     let rect = rect(target)?;
+    let highlight = Highlight {
+        outline: outline(target)?,
+        color: agent_color(),
+    };
     let query = Query {
         id: string(target, "id").map(|id| id.trim_start_matches('#').to_owned()),
         text: string(target, "text"),
@@ -181,7 +194,7 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
         Some(Ok(found)) => found.frame.or(rect),
         _ => rect,
     };
-    let Some(number) = HUB.caption(session, &caption, step, ring) else {
+    let Some(number) = HUB.caption(session, &caption, step, highlight, ring) else {
         return over().await;
     };
     let report = match (found, rect) {
@@ -193,7 +206,7 @@ async fn show(arguments: &Value) -> Result<Vec<Value>> {
             format!("Caption {number} is up, beside the rect you gave. {why}")
         }
         (Some(Err(why)), None) => {
-            format!("Caption {number} is up without a ring. {why}")
+            format!("Caption {number} is up without a mark. {why}")
         }
         (None, Some(_)) => format!("Caption {number} is up, beside the rect you gave."),
         (None, None) => format!("Caption {number} is up."),
@@ -397,6 +410,16 @@ fn rect(target: &Value) -> Result<Option<Rect>> {
     }
 }
 
+fn outline(target: &Value) -> Result<Outline> {
+    let Some(value) = target.get("mark").filter(|value| !value.is_null()) else {
+        return Ok(Outline::default());
+    };
+    value
+        .as_str()
+        .and_then(Outline::named)
+        .ok_or_else(|| anyhow!("`mark` is one of {}.", Outline::NAMES.join(", ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::compose::{Said, SeenMark};
@@ -471,6 +494,20 @@ mod tests {
         );
         assert!(rect(&json!({"rect": [1, 2, 3]})).is_err());
         assert!(rect(&json!({"rect": [1, 2, 0, 4]})).is_err());
+    }
+
+    #[test]
+    fn a_target_has_a_ring_unless_it_asks_for_ink() {
+        assert_eq!(outline(&Value::Null).unwrap(), Outline::Ring);
+        assert_eq!(outline(&json!({"id": "total"})).unwrap(), Outline::Ring);
+        assert_eq!(
+            outline(&json!({"mark": "circle"})).unwrap(),
+            Outline::Circle
+        );
+        for wrong in [json!("arrow"), json!(1)] {
+            let error = outline(&json!({"mark": wrong})).unwrap_err().to_string();
+            assert_eq!(error, "`mark` is one of ring, circle, underline.");
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ use tokio::sync::watch;
 
 use super::compose::{Composer, Now, Said, SeenMark};
 use super::ears::{Ears, Heard};
+use super::outline::{Highlight, Pointed};
 use super::permissions::{Decision, Permissions, Question, Wanted};
 use super::sessions::{self, Log, Reply};
 use crate::annotate::model::Stroke;
@@ -40,7 +41,21 @@ pub struct Caption {
     pub step: Option<String>,
     pub text: String,
     pub at: u64,
+    pub highlight: Highlight,
     pub target: Option<Rect>,
+}
+
+impl Caption {
+    pub fn has_ink(&self) -> bool {
+        self.target.is_some() && self.highlight.outline.is_ink()
+    }
+
+    pub fn pointed(&self) -> Option<Pointed> {
+        self.target.map(|element| Pointed {
+            element,
+            highlight: self.highlight,
+        })
+    }
 }
 
 pub type ScreenPoint = [f64; 2];
@@ -470,6 +485,7 @@ impl Hub {
         session: u64,
         text: &str,
         step: Option<String>,
+        highlight: Highlight,
         target: Option<Rect>,
     ) -> Option<usize> {
         let mut number = None;
@@ -479,6 +495,7 @@ impl Hub {
                 step,
                 text: text.into(),
                 at: state.ms(),
+                highlight,
                 target,
             };
             number = Some(caption.number);
@@ -546,10 +563,10 @@ impl Hub {
         captions.iter().rfind(|caption| caption.at <= ms).cloned()
     }
 
-    pub fn target_of(&self, session: u64, number: usize) -> Option<Rect> {
+    pub fn pointed_at(&self, session: u64, number: usize) -> Option<Pointed> {
         let mut current = self.lock();
         let captions = &current.of(session)?.captions;
-        captions.iter().find(|c| c.number == number)?.target
+        captions.iter().find(|c| c.number == number)?.pointed()
     }
 
     pub fn on_end_send_ink(&self, session: u64, to: mpsc::Sender<Vec<Stroke>>) {

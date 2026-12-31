@@ -13,6 +13,7 @@ use crate::ui::components::{
 use crate::ui::stores::SettingsStore;
 
 use super::agent_access::{self, AgentAccess};
+use super::agent_color::AgentColorRow;
 use super::annotate::icon_button;
 use super::app_rules::AppRules;
 use super::rows;
@@ -202,6 +203,7 @@ pub struct CollaborateSettings {
     start_shortcut: Entity<ShortcutInput>,
     mute_shortcut: Entity<ShortcutInput>,
     end_shortcut: Entity<ShortcutInput>,
+    agent_color: Entity<AgentColorRow>,
     access: Entity<AgentAccess>,
     rules: Entity<AppRules>,
     control: cua::Status,
@@ -232,6 +234,7 @@ impl CollaborateSettings {
             start_shortcut: cx.new(|cx| ShortcutInput::new(shortcuts::START, cx)),
             mute_shortcut: cx.new(|cx| ShortcutInput::new(shortcuts::MUTE, cx)),
             end_shortcut: cx.new(|cx| ShortcutInput::new(shortcuts::END, cx)),
+            agent_color: cx.new(|cx| AgentColorRow::new(window, cx)),
             access,
             rules: cx.new(|cx| AppRules::new(window, cx)),
             control: cua::status(),
@@ -338,6 +341,7 @@ impl CollaborateSettings {
                 SettingsGroup::new()
                     .title(t("collaborate.groups.onScreen"))
                     .child(show_cursor_row(&s, cx))
+                    .child(self.agent_color.clone())
                     .child(caption_size_row(&s))
                     .into_any_element(),
             ],

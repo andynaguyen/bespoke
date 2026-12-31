@@ -1,9 +1,10 @@
 use std::time::{Duration, Instant};
 
-use gpui::{Div, FontWeight, div, prelude::*, px};
+use gpui::{Div, FontWeight, div, prelude::*, px, rgb};
 
 use super::super::hub::{CURSOR_GLIDE, Cursor, ScreenPoint};
-use crate::ui::capsule::{self, Colors};
+use crate::settings::AgentColor;
+use crate::ui::capsule;
 use crate::ui::components::icon;
 use crate::ui::theme::Alpha;
 
@@ -11,7 +12,7 @@ const SIZE: f32 = 26.;
 const TIP_AS_PART_OF_ICON: [f32; 2] = [4. / 24., 3. / 24.];
 const ENTERS_FROM: f32 = 48.;
 const LINGER: Duration = Duration::from_secs(4);
-const FADE: Duration = Duration::from_millis(250);
+pub const FADE: Duration = Duration::from_millis(250);
 const INTO_THE_FADE: Duration = Duration::from_millis(20);
 pub const REDRAW_TO_FADE_AFTER: Duration = LINGER.saturating_add(INTO_THE_FADE);
 const PULSE: Duration = Duration::from_millis(450);
@@ -35,7 +36,7 @@ impl Clock {
         }
     }
 
-    fn part_done(self, start: Instant, duration: Duration) -> f32 {
+    pub fn part_done(self, start: Instant, duration: Duration) -> f32 {
         let run = self.now.saturating_duration_since(start);
         (run.as_secs_f32() / duration.as_secs_f32()).min(1.)
     }
@@ -51,6 +52,15 @@ struct Ring {
 struct NameSide {
     right: bool,
     below: bool,
+}
+
+impl NameSide {
+    fn of([x, y]: StagePoint, [stage_w, stage_h]: [f32; 2]) -> Self {
+        Self {
+            right: x + LONGEST_NAME_WIDTH <= stage_w,
+            below: y + NAME_DEPTH <= stage_h,
+        }
+    }
 }
 
 pub struct AgentCursor {
@@ -127,15 +137,13 @@ impl AgentCursor {
         self.glide(clock) < 1. || self.click_ring(clock).is_some() || (opacity > 0. && opacity < 1.)
     }
 
-    fn name_side(&self, [stage_w, stage_h]: [f32; 2]) -> NameSide {
-        let [x, y] = self.to;
-        NameSide {
-            right: x + LONGEST_NAME_WIDTH <= stage_w,
-            below: y + NAME_DEPTH <= stage_h,
-        }
-    }
-
-    pub fn draw(&self, name: String, stage: [f32; 2], clock: Clock, c: &Colors) -> Option<Div> {
+    pub fn draw(
+        &self,
+        name: String,
+        stage: [f32; 2],
+        clock: Clock,
+        color: AgentColor,
+    ) -> Option<Div> {
         let opacity = self.opacity(clock);
         let on_stage = (0..2).all(|i| (0. ..=stage[i]).contains(&self.to[i]));
         if opacity <= 0. || !on_stage {
@@ -150,49 +158,63 @@ impl AgentCursor {
                 .size(px(ring.size))
                 .rounded_full()
                 .border_2()
-                .border_color(c.accent.a(ring.opacity))
+                .border_color(gpui::Hsla::from(rgb(color.rgb())).a(ring.opacity))
         });
-        let arrow = |name: &str| {
-            icon(name)
-                .absolute()
-                .left(px(-SIZE * TIP_AS_PART_OF_ICON[0]))
-                .top(px(-SIZE * TIP_AS_PART_OF_ICON[1]))
-                .size(px(SIZE))
-        };
-        let side = self.name_side(stage);
-        let name = div()
-            .absolute()
-            .map(|el| match side.right {
-                true => el.left(px(SIZE * 0.62)),
-                false => el.right(px(SIZE * 0.2)),
-            })
-            .map(|el| match side.below {
-                true => el.top(px(SIZE * 0.78)),
-                false => el.bottom(px(SIZE * 0.2)),
-            })
-            .px(px(7.))
-            .rounded(px(9.))
-            .border_1()
-            .border_color(gpui::white().a(0.7))
-            .bg(c.accent)
-            .text_size(px(11.))
-            .line_height(px(16.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(gpui::white())
-            .whitespace_nowrap()
-            .child(name);
-        let [x, y] = self.at(clock);
-        let cursor = div()
-            .absolute()
-            .left(px(x))
-            .top(px(y))
-            .size_0()
-            .opacity(opacity)
-            .child(arrow("agent-cursor-outline").text_color(gpui::white()))
-            .child(arrow("agent-cursor").text_color(c.accent))
-            .child(name);
+        let cursor = pointer(name, self.at(clock), self.to, stage, opacity, color);
         Some(div().absolute().inset_0().children(ring).child(cursor))
     }
+}
+
+/// The agent's arrow and name with its tip at `[x, y]`. The name takes the side that fits at
+/// `rests_at`, so it doesn't switch on the way there.
+pub fn pointer(
+    name: String,
+    [x, y]: StagePoint,
+    rests_at: StagePoint,
+    stage: [f32; 2],
+    opacity: f32,
+    color: AgentColor,
+) -> Div {
+    let contrast: gpui::Hsla = rgb(color.contrast().rgb()).into();
+    let color = rgb(color.rgb());
+    let arrow = |name: &str| {
+        icon(name)
+            .absolute()
+            .left(px(-SIZE * TIP_AS_PART_OF_ICON[0]))
+            .top(px(-SIZE * TIP_AS_PART_OF_ICON[1]))
+            .size(px(SIZE))
+    };
+    let side = NameSide::of(rests_at, stage);
+    let name = div()
+        .absolute()
+        .map(|el| match side.right {
+            true => el.left(px(SIZE * 0.62)),
+            false => el.right(px(SIZE * 0.2)),
+        })
+        .map(|el| match side.below {
+            true => el.top(px(SIZE * 0.78)),
+            false => el.bottom(px(SIZE * 0.2)),
+        })
+        .px(px(7.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(contrast.a(0.7))
+        .bg(color)
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(contrast)
+        .whitespace_nowrap()
+        .child(name);
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .size_0()
+        .opacity(opacity)
+        .child(arrow("agent-cursor-outline").text_color(contrast))
+        .child(arrow("agent-cursor").text_color(color))
+        .child(name)
 }
 
 #[cfg(test)]
@@ -283,11 +305,7 @@ mod tests {
 
     #[test]
     fn a_name_keeps_to_the_screen() {
-        let start = Instant::now();
-        let side = |at| {
-            AgentCursor::follow(None, &moved_to(at, start), [0., 0.], after(start, 0))
-                .name_side([1_200., 760.])
-        };
+        let side = |at| NameSide::of(at, [1_200., 760.]);
         let fits = |right, below| NameSide { right, below };
         assert_eq!(side([600., 300.]), fits(true, true));
         assert_eq!(side([1_190., 300.]), fits(false, true));

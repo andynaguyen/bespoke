@@ -13,6 +13,7 @@ use crate::annotate::collaborate::sessions::{Reply, Shot, Step};
 use crate::i18n::{t, t_with};
 use crate::ui::capsule::{self, Colors};
 use crate::ui::components::{RowDirection, Typography};
+use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{Alpha, palette, radius};
 
 const COLUMNS: usize = 2;
@@ -219,8 +220,8 @@ fn blank(cx: &App) -> Div {
 }
 
 fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -> Div {
-    let p = palette(cx);
     let [x, y, w, h] = placed(shot);
+    let agent: gpui::Hsla = gpui::rgb(SettingsStore::get(cx).collaborate_agent_color.rgb()).into();
     let ring = shot.ring.map(|[x, y, w, h]| {
         div()
             .absolute()
@@ -230,8 +231,8 @@ fn frame(step: &Step, shot: &Shot, path: &Path, pictures: &Pictures, cx: &App) -
             .h(relative(h))
             .rounded(px(6.))
             .border_2()
-            .border_color(p.accent)
-            .bg(p.accent.a(0.08))
+            .border_color(agent)
+            .bg(agent.a(0.08))
     });
     let pins = shot.pins.iter().map(|at| {
         div()

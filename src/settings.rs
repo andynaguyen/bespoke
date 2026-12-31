@@ -277,6 +277,76 @@ impl SentencePause {
     }
 }
 
+/// The color of an agent's cursor and marks in a Collaborate session, saved as `#RRGGBB`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(try_from = "String", into = "String")]
+pub struct AgentColor(pub [u8; 3]);
+
+impl AgentColor {
+    pub const WHITE: Self = Self([255; 3]);
+    pub const BLACK: Self = Self([0; 3]);
+
+    pub fn rgb(self) -> u32 {
+        let [red, green, blue] = self.0;
+        u32::from_be_bytes([0, red, green, blue])
+    }
+
+    /// Black or white, whichever reads on this color. White needs a contrast of at least 3:1,
+    /// which WCAG asks of large text and graphics.
+    pub fn contrast(self) -> Self {
+        const LIGHTEST_UNDER_WHITE: f32 = 0.3;
+        let linear = |channel: u8| (f32::from(channel) / 255.).powf(2.2);
+        let [red, green, blue] = self.0.map(linear);
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        if luminance <= LIGHTEST_UNDER_WHITE {
+            Self::WHITE
+        } else {
+            Self::BLACK
+        }
+    }
+}
+
+impl Default for AgentColor {
+    fn default() -> Self {
+        let [_, red, green, blue] = crate::ui::theme::ACCENT.to_be_bytes();
+        Self([red, green, blue])
+    }
+}
+
+impl std::fmt::Display for AgentColor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "#{:06X}", self.rgb())
+    }
+}
+
+impl std::str::FromStr for AgentColor {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let hex = text.trim().trim_start_matches('#');
+        if hex.len() != 6 || !hex.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+            return Err(format!("{text:?} is not a color like #3B5CF6"));
+        }
+        let rgb = u32::from_str_radix(hex, 16).map_err(|error| error.to_string())?;
+        let [_, red, green, blue] = rgb.to_be_bytes();
+        Ok(Self([red, green, blue]))
+    }
+}
+
+impl TryFrom<String> for AgentColor {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        text.parse()
+    }
+}
+
+impl From<AgentColor> for String {
+    fn from(color: AgentColor) -> Self {
+        color.to_string()
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CaptionSize {
@@ -514,6 +584,7 @@ pub struct AppSettings {
     pub collaborate_pause: SentencePause,
     pub collaborate_start_muted: bool,
     pub collaborate_show_cursor: bool,
+    pub collaborate_agent_color: AgentColor,
     pub collaborate_caption_size: CaptionSize,
     pub collaborate_save_sessions: bool,
     pub collaborate_keep_sessions: KeepSessions,
@@ -771,6 +842,7 @@ pub fn get_default_settings() -> AppSettings {
         collaborate_pause: SentencePause::default(),
         collaborate_start_muted: false,
         collaborate_show_cursor: true,
+        collaborate_agent_color: AgentColor::default(),
         collaborate_caption_size: CaptionSize::default(),
         collaborate_save_sessions: true,
         collaborate_keep_sessions: KeepSessions::default(),
@@ -1078,6 +1150,30 @@ mod tests {
         add_missing_bindings(&mut bindings);
         assert_eq!(bindings[MUTE].current_binding, "");
         assert_eq!(bindings[START].current_binding, "option+shift+c");
+    }
+
+    #[test]
+    fn an_agent_color_is_saved_as_hex() {
+        let color = AgentColor([0xff, 0x95, 0x00]);
+        assert_eq!(serde_json::json!(color), "#FF9500");
+        for text in ["#ff9500", "FF9500", " #FF9500 "] {
+            assert_eq!(text.parse(), Ok(color), "{text:?}");
+        }
+        for text in ["", "#fff", "#ff95000", "#+f9500", "orange", "#ff95é"] {
+            assert!(text.parse::<AgentColor>().is_err(), "{text:?}");
+        }
+        let stored = serde_json::json!({ "collaborate_agent_color": "orange" });
+        let settings = salvage_settings(&stored);
+        assert_eq!(settings.collaborate_agent_color, AgentColor::default());
+    }
+
+    #[test]
+    fn text_reads_on_any_agent_color() {
+        let (white, black) = (AgentColor::WHITE, AgentColor::BLACK);
+        assert_eq!(AgentColor::default().contrast(), white);
+        assert_eq!(black.contrast(), white);
+        assert_eq!(AgentColor([0xff, 0xe0, 0x20]).contrast(), black);
+        assert_eq!(white.contrast(), black);
     }
 
     #[test]

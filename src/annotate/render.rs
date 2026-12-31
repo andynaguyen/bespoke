@@ -2,7 +2,7 @@ use crate::annotate::model::*;
 use crate::annotate::sketch::{freehand_outline, slice_laser_window, smooth_laser_points};
 use std::path::Path;
 
-type Color = [u8; 4];
+pub type Color = [u8; 4];
 const RED: Color = [255, 59, 48, 255];
 const WHITE: Color = [255, 255, 255, 255];
 
@@ -291,11 +291,12 @@ pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>,
         draw_pin(frame, first, number, scale, alpha);
         return;
     }
-    let outline = freehand_outline(
-        points_px,
-        (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h),
-    );
-    polygon(frame, &outline, opacity(RED, alpha));
+    let size = (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h);
+    draw_line(frame, points_px, size, opacity(RED, alpha));
+}
+
+pub fn draw_line(frame: &mut RgbaFrame, points_px: &[[f32; 2]], size: f32, color: Color) {
+    polygon(frame, &freehand_outline(points_px, size), color);
 }
 
 pub fn annotate_keyframe_marks_in_place(

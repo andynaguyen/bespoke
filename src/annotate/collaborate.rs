@@ -7,6 +7,7 @@ mod ears;
 mod find;
 mod hub;
 mod marks;
+mod outline;
 mod permissions;
 pub mod sessions;
 pub mod shortcuts;
@@ -26,7 +27,7 @@ use self::permissions::Wanted;
 use crate::annotate::capture;
 use crate::annotate::model::{CaptureMode, Stroke, TargetInfo};
 use crate::app_handle::AppHandle;
-use crate::settings::{SentencePause, get_settings};
+use crate::settings::{AgentColor, SentencePause, get_settings};
 
 pub use self::view::Logo;
 #[cfg(debug_assertions)]
@@ -192,19 +193,25 @@ fn watch_ink(session: u64, target: &TargetInfo, ink_at_end: &mpsc::Receiver<Vec<
             .then(|| sessions::photograph(telemetry, target))
             .flatten();
         let numbers = taker.number(drawn.len());
-        let screen = photo.as_ref().map(|photo| &photo.screen);
+        let first = drawn.first().map(marks::Drawn::started_at);
+        let caption = first.and_then(|first| HUB.caption_at(session, first));
+        let (number, pointed) = caption.map_or((0, None), |c| (c.number, c.pointed()));
+        let screen = photo.as_ref().map(|photo| {
+            let mut screen = photo.screen.clone();
+            if let Some(pointed) = &pointed {
+                pointed.draw(&mut screen, target.frame.rect());
+            }
+            screen
+        });
         let marks = numbers
             .clone()
             .zip(&drawn)
-            .map(|(number, mark)| marks::look_at(mark, number, screen, target))
+            .map(|(number, mark)| marks::look_at(mark, number, screen.as_ref(), target))
             .collect();
         HUB.drew(session, marks, drawing_since());
-        let first = drawn.first().map(marks::Drawn::started_at);
-        if let (Some(first), Some(photo), Some(log)) = (first, photo, HUB.log(session)) {
-            let caption = HUB.caption_at(session, first);
-            let (number, ring) = caption.map_or((0, None), |c| (c.number, c.target));
+        if let (Some(photo), Some(log)) = (photo, HUB.log(session)) {
             let ink = numbers.zip(drawn);
-            let picture = taker.drew(number, ring, ink, photo, target.frame.rect());
+            let picture = taker.drew(number, pointed, ink, photo, target.frame.rect());
             log.send(sessions::Event::Pictured { number, picture });
         }
     };
@@ -224,6 +231,12 @@ fn watch_ink(session: u64, target: &TargetInfo, ink_at_end: &mpsc::Receiver<Vec<
     keep(pen.last(&left), &|| None);
 }
 
+fn agent_color() -> AgentColor {
+    AppHandle::try_global().map_or_else(AgentColor::default, |app| {
+        get_settings(app).collaborate_agent_color
+    })
+}
+
 fn picture_caption(session: u64, number: usize, photo: sessions::Photo) {
     let Some(log) = HUB.log(session) else {
         return;
@@ -231,9 +244,9 @@ fn picture_caption(session: u64, number: usize, photo: sessions::Photo) {
     let app = HUB.lock().app.clone();
     let app = ax::running_app(app.as_deref()).ok().map(|app| app.pid);
     let never = |pid| ax::app_with(pid).is_some_and(|app| control::is_blocked(&app));
-    let ring = HUB.target_of(session, number);
+    let pointed = HUB.pointed_at(session, number);
     let display = log.display.frame.rect();
-    if let Some(picture) = sessions::picture_caption(photo, display, ring, app, never) {
+    if let Some(picture) = sessions::picture_caption(photo, display, pointed, app, never) {
         log.send(sessions::Event::Pictured { number, picture });
     }
 }

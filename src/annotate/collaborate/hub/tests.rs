@@ -56,7 +56,13 @@ fn an_invitation_belongs_to_one_agent() {
 async fn words_reach_a_waiting_agent_with_the_caption_they_answer() {
     let (hub, session) = live();
     assert_eq!(
-        hub.caption(session, "The discount field", None, None),
+        hub.caption(
+            session,
+            "The discount field",
+            None,
+            Highlight::default(),
+            None
+        ),
         Some(1)
     );
     let (messages, ()) = tokio::join!(
@@ -79,12 +85,12 @@ async fn words_reach_a_waiting_agent_with_the_caption_they_answer() {
 #[tokio::test]
 async fn a_sentence_belongs_to_the_caption_that_was_up_when_it_began() {
     let (hub, session) = live();
-    hub.caption(session, "First", None, None);
+    hub.caption(session, "First", None, Highlight::default(), None);
     tokio::time::sleep(Duration::from_millis(5)).await;
     let t0 = hub.lock().ms();
     hub.hear(session, Heard::Began);
     tokio::time::sleep(Duration::from_millis(5)).await;
-    hub.caption(session, "Second", None, None);
+    hub.caption(session, "Second", None, Highlight::default(), None);
     hub.hear(
         session,
         Heard::Said(Utterance {
@@ -133,8 +139,8 @@ async fn ending_wakes_the_agent_and_keeps_unread_messages() {
 #[test]
 fn an_older_caption_cannot_be_moved() {
     let (hub, session) = live();
-    hub.caption(session, "First", None, None);
-    hub.caption(session, "Second", None, None);
+    hub.caption(session, "First", None, Highlight::default(), None);
+    hub.caption(session, "Second", None, Highlight::default(), None);
     assert!(!hub.place(session, 1, None));
     assert!(hub.place(session, 2, Some([1.0, 2.0, 3.0, 4.0])));
     let caption = hub.snapshot().caption.unwrap();
@@ -214,7 +220,13 @@ async fn words_delivered_by_a_caption_stop_queued_actions_too() {
     let objection = || hub.objection(session, &safari, Use::Act);
     assert_eq!(objection(), None);
 
-    hub.caption(session, "I'll press Pay now", None, None);
+    hub.caption(
+        session,
+        "I'll press Pay now",
+        None,
+        Highlight::default(),
+        None,
+    );
     hub.hear(session, Heard::Began);
     assert_eq!(objection(), Some(Objection::UserFirst), "mid-sentence");
     assert_eq!(
@@ -234,7 +246,7 @@ async fn words_delivered_by_a_caption_stop_queued_actions_too() {
         Some(Objection::UserFirst),
         "read, not answered"
     );
-    hub.caption(session, "Okay, I won't.", None, None);
+    hub.caption(session, "Okay, I won't.", None, Highlight::default(), None);
     assert_eq!(objection(), None);
 
     hub.revoke("com.apple.Safari");
@@ -307,7 +319,10 @@ async fn an_old_call_cannot_touch_the_next_session() {
     hub.invite("Again", "Claude", None, Vec::new()).unwrap();
     let session = hub.begin(Instant::now(), false, |_| None).unwrap();
     say(&hub, session, "Hello.");
-    assert_eq!(hub.caption(old, "Stale", None, None), None);
+    assert_eq!(
+        hub.caption(old, "Stale", None, Highlight::default(), None),
+        None
+    );
     assert!(hub.next_messages(old, soon(10), soon(10)).await.is_empty());
     assert_eq!(hub.snapshot().unread, 1);
 }
@@ -383,11 +398,13 @@ fn said(t0: u64, text: &str) -> Heard {
 #[test]
 fn a_sentence_and_its_mark_are_saved_on_the_caption_it_began_on() {
     let (hub, session, events) = recorded();
-    hub.caption(session, "The total", None, None).unwrap();
+    hub.caption(session, "The total", None, Highlight::default(), None)
+        .unwrap();
     let began = hub.lock().ms();
     hub.hear(session, Heard::Began);
     std::thread::sleep(Duration::from_millis(5));
-    hub.caption(session, "The discount", None, None).unwrap();
+    hub.caption(session, "The discount", None, Highlight::default(), None)
+        .unwrap();
     hub.drew(session, vec![mark(1, began)], None);
     hub.hear(session, Heard::Ended);
     hub.hear(session, said(began, "Make it bigger"));

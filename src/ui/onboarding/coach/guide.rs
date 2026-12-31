@@ -2,11 +2,11 @@ use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, FillOptions, FillRule, PathBuilder, PathStyle, Pixels, Point, Window, canvas, div,
-    point, prelude::*, px, relative, rgb,
+    AnyElement, PathBuilder, Pixels, Point, Window, canvas, div, point, prelude::*, px, relative,
+    rgb,
 };
 
-use crate::annotate::sketch::freehand_outline;
+use crate::ui::ink;
 use crate::ui::popup::{Placement, PopupWindow, Spec, anchor};
 use crate::ui::theme::{Alpha, palette};
 
@@ -111,18 +111,6 @@ fn paint(path: PathBuilder, color: gpui::Hsla, window: &mut Window) {
     }
 }
 
-fn paint_ink(points: &[[f32; 2]], origin: Point<Pixels>, opacity: f32, window: &mut Window) {
-    let outline = freehand_outline(points, INK_SIZE);
-    if outline.len() < 3 {
-        return;
-    }
-    // The outline overlaps itself where the circle closes, and the default rule cuts that out.
-    let solid = FillOptions::default().with_fill_rule(FillRule::NonZero);
-    let path = PathBuilder::fill().with_style(PathStyle::Fill(solid));
-    let ink: gpui::Hsla = rgb(INK).into();
-    paint(polygon(&outline, origin, path), ink.a(opacity), window);
-}
-
 fn paint_pointer(tip: Point<Pixels>, opacity: f32, window: &mut Window) {
     const ARROW: [[f32; 2]; 7] = [
         [0., 0.],
@@ -165,7 +153,8 @@ fn demo(clock: Clock, window: &mut Window, cx: &gpui::App) -> AnyElement {
                 |_, _, _| {},
                 move |bounds, _, window, _| {
                     if pose.drawn > 0. {
-                        paint_ink(&path, bounds.origin, pose.opacity, window);
+                        let color = gpui::Hsla::from(rgb(INK)).a(pose.opacity);
+                        ink::paint(&path, bounds.origin, INK_SIZE, color, window);
                     }
                     let tip = bounds.origin + point(px(tip[0]), px(tip[1]));
                     paint_pointer(tip, pose.opacity, window);

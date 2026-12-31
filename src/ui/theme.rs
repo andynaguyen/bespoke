@@ -6,6 +6,8 @@ pub const REM: Pixels = px(15.);
 
 pub const MONO_FONT: &str = "Menlo";
 
+pub const ACCENT: u32 = 0x3b5cf6;
+
 fn hex(value: u32) -> Hsla {
     rgb(value).into()
 }
@@ -43,7 +45,7 @@ impl Palette {
             card: rgba(0x0000000a).into(),
             clay: background,
             line: rgba(0x00000017).into(),
-            accent: hex(0x3b5cf6),
+            accent: hex(ACCENT),
             accent_contrast: hex(0xffffff),
             data: hex(0x2f6360),
             ink: hex(0xff3b30),
@@ -66,7 +68,7 @@ impl Palette {
             card: rgba(0xffffff0f).into(),
             clay: mix(background, hex(0xf5f5f7), 0.16),
             line: rgba(0xffffff17).into(),
-            accent: hex(0x3b5cf6),
+            accent: hex(ACCENT),
             accent_contrast: hex(0xffffff),
             data: hex(0x6fb3aa),
             ink: hex(0xff3b30),
