@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::i18n::{t, t_with};
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, KeepSessions};
 use crate::ui::clay::keycap;
 use crate::ui::components::{
     Button, ButtonSize, ButtonVariant, Dropdown, DropdownOption, RowDirection, SettingContainer,
@@ -221,6 +221,16 @@ impl AnnotateSettings {
                 retention_id(preset)
             )),
             None => t("annotate.retention.notes.custom"),
+        };
+        let sessions_follow =
+            SettingsStore::get(cx).collaborate_keep_sessions == KeepSessions::LikeCaptures;
+        let description = if sessions_follow {
+            SharedString::from(format!(
+                "{description} {}",
+                t("annotate.retention.sessions")
+            ))
+        } else {
+            description
         };
         let entity = cx.entity().downgrade();
         SettingContainer::new(t("annotate.retention.title"))

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::annotate::capture::annotate_log;
 use crate::annotate::collaborate::sessions;
+use crate::app_handle::AppHandle;
+use crate::settings::{KeepSessions, get_settings};
 
 pub const PINNED: &str = ".pinned";
 pub const MEDIA_CLEANED: &str = ".media-cleaned";
@@ -77,6 +79,19 @@ impl Policy {
             "retention",
             serde_json::to_value(self)?,
         )
+    }
+}
+
+fn sessions_policy(keep: KeepSessions, captures: Policy) -> Policy {
+    let whole_session = |days| Policy {
+        media_days: days,
+        bundle_days: days,
+    };
+    match keep {
+        KeepSessions::LikeCaptures => captures,
+        KeepSessions::Week => whole_session(Some(7)),
+        KeepSessions::Month => whole_session(Some(30)),
+        KeepSessions::Forever => whole_session(None),
     }
 }
 
@@ -449,7 +464,10 @@ fn worker(jobs: &flume::Receiver<()>) {
             let policy = Policy::load();
             let actions = run_pass(&CAPTURES, &captures, &policy);
             if let Some(folder) = sessions::folder() {
-                run_pass(&SESSIONS, &folder, &policy);
+                let keep = AppHandle::try_global()
+                    .map(|app| get_settings(app).collaborate_keep_sessions)
+                    .unwrap_or_default();
+                run_pass(&SESSIONS, &folder, &sessions_policy(keep, policy));
             }
             annotate_log(format!(
                 "retention: pass over {} ({} action(s), policy {:?}/{:?} days), {} now",
@@ -468,6 +486,18 @@ fn worker(jobs: &flume::Receiver<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sessions_follow_captures_until_they_get_their_own_time() {
+        let captures = Preset::Month.policy();
+        let days = |keep| {
+            let policy = sessions_policy(keep, captures);
+            (policy.media_days, policy.bundle_days)
+        };
+        assert_eq!(days(KeepSessions::LikeCaptures), (Some(30), Some(90)));
+        assert_eq!(days(KeepSessions::Week), (Some(7), Some(7)));
+        assert_eq!(days(KeepSessions::Forever), (None, None));
+    }
 
     fn later() -> SystemTime {
         SystemTime::now() + Duration::from_secs(25 * 3600)

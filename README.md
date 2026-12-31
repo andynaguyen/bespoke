@@ -76,8 +76,10 @@ The Annotate page lists your captures. Settings > Annotate holds both shortcuts 
 In a Collaborate session, a coding agent shows you what it built with captions on your screen, and you answer by talking and drawing. The Collaborate page sets it up in three steps: turn on Agent Access, add Bespoke to Claude Code or Codex, and ask the agent to show you something. Press Start on the agent's invitation to begin.
 
 - The page shows a running session as it happens, with Mute and End.
-- Bespoke saves every session: each caption, a picture of the window it was about, and what you said and drew. **Copy for Agent** copies your answers as text, with the paths of the pictures you drew on.
-- Pictures go to the Trash after 7 days and text after 30, by default. **Keep Recordings** in Settings > Annotate > History changes both. Pictures need the Screen Recording permission.
+- In Settings > Collaborate > Session, **Start Shortcut** accepts an invitation (⌥⇧C), **Mute Shortcut** mutes you (⌥⇧M), and **End Shortcut** ends the session once you set one. Each works only while it applies, so other apps get those keys the rest of the time.
+- The same page sets how long a pause sends your sentence (0.75, 1.5 or 3 seconds), whether you start muted, the caption size, and whether the agent's cursor shows.
+- Bespoke saves every session unless you turn off **Save Sessions** in Settings > Collaborate > History: each caption, a picture of the window it was about, and what you said and drew. **Copy for Agent** copies your answers as text, with the paths of the pictures you drew on.
+- Pictures go to the Trash after 7 days and text after 30, by default. They follow **Keep Recordings** in Settings > Annotate > History until you pick a time for **Keep Sessions** in Settings > Collaborate > History. Pictures need the Screen Recording permission.
 - **Control Apps**, in Settings > Collaborate > Access, lets an agent see, click and type in your apps during a session. **App Rules** below it sets which apps it may use: ask first, always or never.
 
 ### Command line

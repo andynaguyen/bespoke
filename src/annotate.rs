@@ -89,6 +89,7 @@ pub fn start(app: &AppHandle, cx: &mut App) {
     crate::annotate::coordinator::start(shortcuts(&get_settings(app)), cx);
     mcp::sync(app);
     cua::sync(app);
+    collaborate::shortcuts::follow_sessions(app);
 }
 
 /// Opens Bespoke's settings from one of Annotate's "Settings" buttons. With `missing`, the

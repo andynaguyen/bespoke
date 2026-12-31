@@ -8,7 +8,7 @@ fn live() -> (Hub, u64) {
         hub.invite("Discounts", "Claude", None, Vec::new()),
         Ok(Some(1))
     );
-    let session = hub.begin(Instant::now(), |_| None).unwrap();
+    let session = hub.begin(Instant::now(), false, |_| None).unwrap();
     (hub, session)
 }
 
@@ -45,7 +45,7 @@ fn an_invitation_belongs_to_one_agent() {
     assert!(hub.invite("Billing", "Codex", None, Vec::new()).is_err());
     assert_eq!(hub.finish(Ending::Declined), Some(Phase::Invited));
     assert_eq!(hub.finish(Ending::User), None);
-    assert!(hub.begin(Instant::now(), |_| None).is_none());
+    assert!(hub.begin(Instant::now(), false, |_| None).is_none());
     assert_eq!(
         hub.invite("Billing", "Codex", None, Vec::new()),
         Ok(Some(2))
@@ -148,7 +148,7 @@ async fn an_invitation_is_answered() {
     hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
     assert_eq!(hub.answer(1, soon(10)).await, Phase::Invited);
     let (phase, _) = tokio::join!(hub.answer(1, soon(5_000)), async {
-        hub.begin(Instant::now(), |_| None)
+        hub.begin(Instant::now(), false, |_| None)
     });
     assert_eq!(phase, Phase::Live);
 }
@@ -178,7 +178,7 @@ async fn an_app_needs_a_yes_each_session() {
     hub.finish(Ending::User);
     assert_eq!(hub.permit(session, &safari, now()).await, Permit::Over);
     assert_eq!(hub.invite("Again", "Claude", None, Vec::new()), Ok(Some(2)));
-    let next = hub.begin(now(), |_| None).unwrap();
+    let next = hub.begin(now(), false, |_| None).unwrap();
     assert_eq!(hub.permit(next, &safari, now()).await, Permit::Waiting);
 }
 
@@ -305,7 +305,7 @@ async fn an_old_call_cannot_touch_the_next_session() {
     let (hub, old) = live();
     hub.finish(Ending::User);
     hub.invite("Again", "Claude", None, Vec::new()).unwrap();
-    let session = hub.begin(Instant::now(), |_| None).unwrap();
+    let session = hub.begin(Instant::now(), false, |_| None).unwrap();
     say(&hub, session, "Hello.");
     assert_eq!(hub.caption(old, "Stale", None, None), None);
     assert!(hub.next_messages(old, soon(10), soon(10)).await.is_empty());
@@ -346,7 +346,7 @@ fn recorded() -> (Hub, u64, flume::Receiver<sessions::Event>) {
     let hub = Hub::new();
     hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
     let (log, events) = Log::for_test();
-    let session = hub.begin(Instant::now(), |_| Some(log)).unwrap();
+    let session = hub.begin(Instant::now(), false, |_| Some(log)).unwrap();
     (hub, session, events)
 }
 
@@ -442,4 +442,18 @@ fn a_sentence_that_was_not_transcribed_is_saved_as_one() {
         |event| matches!(event, sessions::Event::Replied { reply, .. } if reply.untranscribed),
     );
     assert!(lost);
+}
+
+#[test]
+fn the_mute_shortcut_only_works_in_a_live_session() {
+    let hub = Hub::new();
+    hub.toggle_mute();
+    assert!(!hub.snapshot().muted);
+    hub.invite("Discounts", "Claude", None, Vec::new()).unwrap();
+    hub.toggle_mute();
+    assert!(!hub.snapshot().muted, "an invitation hears nothing yet");
+    hub.begin(Instant::now(), true, |_| None).unwrap();
+    assert!(hub.snapshot().muted, "the session starts muted");
+    hub.toggle_mute();
+    assert!(!hub.snapshot().muted);
 }

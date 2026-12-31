@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -13,12 +13,12 @@ use crate::app_handle::AppHandle;
 use crate::audio_toolkit::vad::{SmoothedVad, frames_for_duration_ms};
 use crate::audio_toolkit::{EarshotVad, VoiceActivityDetector};
 use crate::managers::audio::AudioRecordingManager;
+use crate::settings::SentencePause;
 
 const SAMPLES_PER_MS: usize = 16;
 const VAD_THRESHOLD: f32 = 0.5;
 const ONSET_MS: u64 = 60;
 const PREFILL_MS: u64 = 450;
-const PAUSE_MS: u64 = 750;
 const LULL_MS: usize = 220;
 const TAIL_MS: usize = 300;
 const MIN_VOICED_MS: usize = 160;
@@ -49,6 +49,7 @@ pub enum Source {
 /// The open ears of one session. Dropping it closes the microphone.
 pub struct Ears {
     muted: Arc<AtomicBool>,
+    pause_ms: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
 }
 
@@ -63,10 +64,13 @@ impl Ears {
     pub fn open(
         source: Source,
         clock: Instant,
+        muted: bool,
+        pause: SentencePause,
         hear: impl Fn(Heard) + Send + Sync + 'static,
     ) -> Result<Self> {
         let ears = Self {
-            muted: Arc::default(),
+            muted: Arc::new(AtomicBool::new(muted)),
+            pause_ms: Arc::new(AtomicU64::new(pause.ms())),
             stopped: Arc::default(),
         };
         let hear: Arc<dyn Fn(Heard) + Send + Sync> = Arc::new(hear);
@@ -79,11 +83,13 @@ impl Ears {
                 transcribe_all(&queue, clock, |event| answer(event), transcribe::sentence);
             })?;
         let (muted, stopped) = (Arc::clone(&ears.muted), Arc::clone(&ears.stopped));
+        let pause_ms = Arc::clone(&ears.pause_ms);
         std::thread::Builder::new()
             .name("collaborate-ears".into())
             .spawn(move || {
                 let listener = Listener {
                     muted,
+                    pause_ms,
                     stopped,
                     clock,
                     jobs,
@@ -101,10 +107,16 @@ impl Ears {
     pub fn mute(&self, muted: bool) {
         self.muted.store(muted, Ordering::Release);
     }
+
+    /// Changes how long a silence ends a sentence, from the next word on.
+    pub fn set_pause(&self, pause: SentencePause) {
+        self.pause_ms.store(pause.ms(), Ordering::Release);
+    }
 }
 
 struct Listener {
     muted: Arc<AtomicBool>,
+    pause_ms: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
     clock: Instant,
     jobs: mpsc::Sender<Job>,
@@ -138,6 +150,7 @@ impl Listener {
         let mut partial_at = Instant::now();
         let mut lull_sent = false;
         while !self.stopped.load(Ordering::Acquire) {
+            segmenter.set_pause(self.pause_ms.load(Ordering::Acquire));
             let deaf = self.muted.load(Ordering::Acquire) || dictating();
             if deaf || microphone.as_ref().is_some_and(OpenMicrophone::lost) {
                 microphone = None;
@@ -232,7 +245,7 @@ fn detector() -> Box<dyn VoiceActivityDetector> {
     Box::new(SmoothedVad::new(
         Box::new(vad),
         frames_for_duration_ms(PREFILL_MS, frame),
-        frames_for_duration_ms(PAUSE_MS, frame),
+        frames_for_duration_ms(SentencePause::default().ms(), frame),
         frames_for_duration_ms(ONSET_MS, frame),
     ))
 }
@@ -275,6 +288,11 @@ impl Segmenter {
             sentence: None,
             next_id: 0,
         }
+    }
+
+    fn set_pause(&mut self, ms: u64) {
+        let frames = frames_for_duration_ms(ms, self.vad.frame_samples());
+        self.vad.set_hangover_frames(frames);
     }
 
     fn current(&self) -> Option<&Sentence> {
@@ -464,6 +482,25 @@ mod tests {
         assert_eq!(sentence.samples.len(), 31 * 256);
         assert_eq!(sentence.voiced_end, 21 * 256);
         assert!(segmenter.current().is_none());
+    }
+
+    #[test]
+    fn a_longer_pause_keeps_a_sentence_open() {
+        let sentences = |pause: SentencePause| {
+            let mut segmenter = segmenter();
+            segmenter.set_pause(pause.ms());
+            let mut audio = frames(20, 0.5);
+            audio.extend(vec![0.0; 1_000 * SAMPLES_PER_MS]);
+            audio.extend(frames(20, 0.5));
+            audio.extend(vec![0.0; 4_000 * SAMPLES_PER_MS]);
+            let cuts = segmenter.push(&audio).unwrap();
+            cuts.iter()
+                .filter(|cut| matches!(cut, Cut::Ended(_)))
+                .count()
+        };
+        assert_eq!(sentences(SentencePause::Short), 2);
+        assert_eq!(sentences(SentencePause::Medium), 1);
+        assert_eq!(sentences(SentencePause::Long), 1);
     }
 
     #[test]

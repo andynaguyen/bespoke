@@ -16,6 +16,13 @@ pub fn handle_shortcut_event(app: &AppHandle, registered_id: &str, is_pressed: b
         return;
     }
 
+    if crate::annotate::collaborate::shortcuts::is_ours(binding_id) {
+        if is_pressed {
+            crate::annotate::collaborate::shortcuts::press(app, binding_id);
+        }
+        return;
+    }
+
     let settings = get_settings(app);
 
     if is_transcribe_binding(binding_id) {

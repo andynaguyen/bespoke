@@ -282,7 +282,8 @@ impl ShortcutInput {
             self.binding_id
         ));
 
-        let removable = binding.keys().count() > 1;
+        let removable =
+            binding.keys().count() > 1 || crate::settings::may_be_unset(&self.binding_id);
         let mut chips: Vec<gpui::AnyElement> = binding
             .keys()
             .enumerate()

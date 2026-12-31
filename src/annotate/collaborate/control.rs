@@ -638,7 +638,8 @@ impl Turn<'_> {
         let place = running
             .seen
             .get(pid)
-            .and_then(|seen| seen.screen_point(&shown, &arguments));
+            .and_then(|seen| seen.screen_point(&shown, &arguments))
+            .filter(|_| shows_cursor());
         if let Some(place) = place
             && let Err(refusal) = self.glide_then_recheck(running, place, &shown).await?
         {
@@ -679,6 +680,10 @@ impl Turn<'_> {
         }
         Ok(answer)
     }
+}
+
+fn shows_cursor() -> bool {
+    AppHandle::try_global().is_none_or(|app| get_settings(app).collaborate_show_cursor)
 }
 
 impl Seen {

@@ -9,6 +9,7 @@ mod hub;
 mod marks;
 mod permissions;
 pub mod sessions;
+pub mod shortcuts;
 pub mod tools;
 mod view;
 
@@ -25,6 +26,7 @@ use self::permissions::Wanted;
 use crate::annotate::capture;
 use crate::annotate::model::{CaptureMode, Stroke, TargetInfo};
 use crate::app_handle::AppHandle;
+use crate::settings::{SentencePause, get_settings};
 
 pub use self::view::Logo;
 #[cfg(debug_assertions)]
@@ -69,6 +71,10 @@ pub fn changes() -> watch::Receiver<u64> {
 
 pub fn mute(muted: bool) {
     HUB.mute(muted);
+}
+
+pub fn set_pause(pause: SentencePause) {
+    HUB.set_pause(pause);
 }
 
 pub fn end_session() {
@@ -122,11 +128,19 @@ fn accept(target: TargetInfo) {
     if telemetry.active.load(Ordering::Acquire) || telemetry.selecting.load(Ordering::Acquire) {
         return;
     }
+    let settings = AppHandle::try_global()
+        .map(get_settings)
+        .unwrap_or_default();
     telemetry.set_capture_mode(CaptureMode::Display);
     telemetry.start_glow.store(true, Ordering::Release);
     telemetry.reset_for_session(target.frame);
     let clock = telemetry.session_start();
-    let begun = HUB.begin(clock, |state| {
+    let muted = settings.collaborate_start_muted;
+    let begun = HUB.begin(clock, muted, |state| {
+        if !settings.collaborate_save_sessions {
+            sessions::leave_unsaved(state.session);
+            return None;
+        }
         sessions::record(
             state.session,
             state.title.clone(),
@@ -138,7 +152,13 @@ fn accept(target: TargetInfo) {
         telemetry.finish_session();
         return;
     };
-    let ears = Ears::open(source(), clock, move |heard| HUB.hear(session, heard));
+    let ears = Ears::open(
+        source(),
+        clock,
+        muted,
+        settings.collaborate_pause,
+        move |heard| HUB.hear(session, heard),
+    );
     match ears {
         Ok(ears) => HUB.attach(session, ears),
         Err(error) => HUB.hear(session, Heard::Failed(format!("{error:#}"))),

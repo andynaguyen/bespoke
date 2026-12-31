@@ -12,13 +12,12 @@ use super::{AGENT_CHARS, Display, float_click_through, open_window};
 use crate::annotate::capsule::EDGE_GAP;
 use crate::annotate::capture::{self, shorten};
 use crate::app_handle::AppHandle;
-use crate::settings::{OverlayPosition, get_settings};
+use crate::settings::{CaptionSize, OverlayPosition, get_settings};
 use crate::ui::capsule::{self, Colors};
 use crate::ui::components::measure_tracker;
 use crate::ui::glass::{GlassSpec, GlassStyle, glass_with};
 use crate::ui::theme::Alpha;
 
-const CARD_W: f32 = 300.;
 const CARD_RADIUS: f32 = 16.;
 const RING_PAD: f32 = 6.;
 const RING_RADIUS: f32 = 10.;
@@ -43,6 +42,33 @@ pub fn open_stage(display: Display, cx: &mut App) -> Option<(Entity<Stage>, Wind
     Some((stage, handle))
 }
 
+struct TextSize {
+    font: f32,
+    line: f32,
+}
+
+struct CaptionStyle {
+    width: f32,
+    agent: TextSize,
+    text: TextSize,
+}
+
+impl CaptionStyle {
+    fn of(size: CaptionSize) -> Self {
+        let (width, agent, text) = match size {
+            CaptionSize::Small => (270., (11., 14.), (12.5, 17.)),
+            CaptionSize::Medium => (300., (11.5, 15.), (14., 20.)),
+            CaptionSize::Large => (380., (13., 17.), (18., 25.)),
+        };
+        let size = |(font, line)| TextSize { font, line };
+        Self {
+            width,
+            agent: size(agent),
+            text: size(text),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Layout {
     ring: Option<[f32; 4]>,
@@ -54,6 +80,7 @@ pub struct Stage {
     origin: [f64; 2],
     size: [f32; 2],
     at_top: bool,
+    caption_size: CaptionSize,
     snapshot: Snapshot,
     card_size: Option<[f32; 2]>,
     from: Option<Layout>,
@@ -73,6 +100,7 @@ impl Stage {
             size: [w as f32, h as f32],
             at_top: AppHandle::try_global()
                 .is_some_and(|app| get_settings(app).overlay_position == OverlayPosition::Top),
+            caption_size: CaptionSize::default(),
             snapshot: Snapshot::default(),
             card_size: None,
             from: None,
@@ -106,6 +134,9 @@ impl Stage {
             self.from = number(&self.snapshot).map(|_| self.layout());
             self.moved = Some(Instant::now());
             self.card_size = None;
+            self.caption_size = AppHandle::try_global()
+                .map(|app| get_settings(app).collaborate_caption_size)
+                .unwrap_or_default();
         }
         if snapshot.caption != self.snapshot.caption {
             cx.notify();
@@ -126,7 +157,9 @@ impl Stage {
             ]
         });
         let ring = ring.filter(|ring| touches(*ring, self.visible_area));
-        let size = self.card_size.unwrap_or([CARD_W, 74.]);
+        let size = self
+            .card_size
+            .unwrap_or([CaptionStyle::of(self.caption_size).width, 74.]);
         self.to = Layout {
             ring,
             card: place(size, ring, self.visible_area, self.at_top),
@@ -219,6 +252,7 @@ impl Render for Stage {
             return div().relative().size_full().children(cursor);
         };
         let layout = self.layout();
+        let style = CaptionStyle::of(self.caption_size);
         let header = match &caption.step {
             Some(step) => format!("{} · {step}", self.snapshot.agent),
             None => self.snapshot.agent.clone(),
@@ -234,7 +268,7 @@ impl Render for Stage {
             .absolute()
             .left(px(layout.card[0]))
             .top(px(layout.card[1]))
-            .max_w(px(CARD_W))
+            .max_w(px(style.width))
             .rounded(px(CARD_RADIUS))
             .overflow_hidden()
             .border_1()
@@ -258,16 +292,16 @@ impl Render for Stage {
                     .pb(px(12.))
                     .child(
                         div()
-                            .text_size(px(11.5))
-                            .line_height(px(15.))
+                            .text_size(px(style.agent.font))
+                            .line_height(px(style.agent.line))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(c.secondary)
                             .child(header),
                     )
                     .child(
                         div()
-                            .text_size(px(14.))
-                            .line_height(px(20.))
+                            .text_size(px(style.text.font))
+                            .line_height(px(style.text.line))
                             .text_color(c.text)
                             .child(caption.text.clone()),
                     ),
