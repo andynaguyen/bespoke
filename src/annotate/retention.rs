@@ -259,7 +259,7 @@ pub fn trash(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn size_of(path: &Path) -> u64 {
+pub fn size_of(path: &Path) -> u64 {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return 0;
     };

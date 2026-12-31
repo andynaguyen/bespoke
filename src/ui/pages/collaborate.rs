@@ -14,15 +14,12 @@ use gpui::{
 use crate::annotate::audio::MIC_LEVEL_EVENT;
 use crate::annotate::collaborate::sessions::{self, Saved, Shot};
 use crate::annotate::collaborate::{self, Live, Logo};
-use crate::annotate::{cua, retention, thumbnail};
+use crate::annotate::{retention, thumbnail};
 use crate::app_handle::{AppEvent, AppHandle};
-use crate::i18n::{t, t_count, t_with};
+use crate::i18n::{t, t_count};
 use crate::settings::McpReach;
 use crate::ui::capsule::{self, Colors};
-use crate::ui::components::{
-    Button, ButtonVariant, RowDirection, SegmentedControl, SettingContainer, SettingsGroup,
-    ToggleSwitchRow, icon,
-};
+use crate::ui::components::{Button, ButtonVariant, RowDirection, icon};
 use crate::ui::dates;
 use crate::ui::event_bus::event_bus;
 use crate::ui::shell::Toolbar;
@@ -30,29 +27,12 @@ use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{CONTROL_HEIGHT, palette};
 use crate::ui::toast;
 
-use super::access_board::AccessBoard;
+use super::PageLayout;
 use super::agent_access::{self, AgentAccess};
 use super::library::{self, Card};
-use super::{PageLayout, rows};
 
-const CONTROL: &str = "annotate_control_apps";
 const TICK: Duration = Duration::from_secs(1);
 const COPIED: Duration = Duration::from_secs(2);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Sessions,
-    Apps,
-}
-
-impl Tab {
-    fn id(self) -> &'static str {
-        match self {
-            Tab::Sessions => "sessions",
-            Tab::Apps => "apps",
-        }
-    }
-}
 
 enum View {
     Library,
@@ -88,14 +68,11 @@ impl Item {
 }
 
 pub struct CollaboratePage {
-    tab: Tab,
     view: View,
     items: Option<Vec<Item>>,
     live: Option<Live>,
     newest: Option<Item>,
     access: Entity<AgentAccess>,
-    control: cua::Status,
-    apps: Option<Entity<AccessBoard>>,
     access_was_off: bool,
     copied: bool,
     levels: [f32; capsule::METER_BARS],
@@ -137,7 +114,6 @@ impl CollaboratePage {
         });
         let live = collaborate::live();
         let mut this = Self {
-            tab: Tab::Sessions,
             view: if live.is_some() {
                 View::Live
             } else {
@@ -147,8 +123,6 @@ impl CollaboratePage {
             live,
             newest: sessions::newest().map(Item::read),
             access,
-            control: cua::status(),
-            apps: None,
             access_was_off: agent_access::reach(cx) == McpReach::Off,
             copied: false,
             levels: [0.; capsule::METER_BARS],
@@ -178,15 +152,10 @@ impl CollaboratePage {
     }
 
     fn watching(&self) -> bool {
-        self.tab == Tab::Sessions && matches!(self.view, View::Live)
+        matches!(self.view, View::Live)
     }
 
     fn follow(&mut self, cx: &mut Context<Self>) {
-        let control = cua::status();
-        if self.control != control {
-            self.control = control;
-            cx.notify();
-        }
         let live = collaborate::live();
         let newest = sessions::newest();
         let written = match (&newest, &self.newest) {
@@ -359,33 +328,6 @@ impl CollaboratePage {
             )
     }
 
-    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let page = cx.entity().downgrade();
-        SegmentedControl::new(
-            "collaborate-tab",
-            [Tab::Sessions, Tab::Apps]
-                .map(|tab| {
-                    (
-                        tab.id().into(),
-                        t(&format!("collaborate.tabs.{}", tab.id())),
-                    )
-                })
-                .into(),
-            self.tab.id(),
-            move |id, _, cx| {
-                let tab = if id.as_ref() == Tab::Apps.id() {
-                    Tab::Apps
-                } else {
-                    Tab::Sessions
-                };
-                let _ = page.update(cx, |this, cx| {
-                    this.tab = tab;
-                    cx.notify();
-                });
-            },
-        )
-    }
-
     fn needs_setup(&self, cx: &App) -> bool {
         self.is_empty() && (self.access_was_off || agent_access::reach(cx) == McpReach::Off)
     }
@@ -454,70 +396,8 @@ impl CollaboratePage {
             .into_any_element()
     }
 
-    fn control_apps(&self, reach: McpReach, cx: &App) -> AnyElement {
-        let enabled = SettingsStore::get(cx).annotate_control_apps;
-        let description = match (&self.control, enabled) {
-            (cua::Status::Downloading(percent), true) => {
-                t_with("collaborate.control.downloading", &[("percent", percent)])
-            }
-            (cua::Status::Failed(error), true) => {
-                t_with("collaborate.control.failed", &[("error", error)])
-            }
-            (cua::Status::Ready, true) if reach == McpReach::Local => {
-                t("collaborate.control.onLocal")
-            }
-            (cua::Status::Ready, true) => t("collaborate.control.on"),
-            _ => t("collaborate.control.off"),
-        };
-        ToggleSwitchRow::new(
-            CONTROL,
-            t("collaborate.control.title"),
-            description,
-            enabled,
-        )
-        .on_change(|enabled, _, cx| {
-            rows::set(
-                cx,
-                CONTROL,
-                move |s| s.annotate_control_apps = enabled,
-                move |app| cua::set_enabled(app, enabled),
-            );
-        })
-        .into_any_element()
-    }
-
-    fn allowed_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let reach = agent_access::reach(cx);
-        let row = if reach == McpReach::Off {
-            SettingContainer::new(t("mcp.access.title"))
-                .description(setup::access_description(self.access.read(cx), cx))
-                .child(agent_access::reach_control("collaborate-apps-reach", cx))
-                .into_any_element()
-        } else {
-            self.control_apps(reach, cx)
-        };
-        if reach == McpReach::Off || !SettingsStore::get(cx).annotate_control_apps {
-            self.apps = None;
-        } else if self.apps.is_none() {
-            self.apps = Some(cx.new(|cx| AccessBoard::new(window, cx)));
-        }
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(SettingsGroup::new().child(row))
-            .children(self.apps.clone())
-            .into_any_element()
-    }
-
     #[cfg(debug_assertions)]
     pub fn dev_show(&mut self, state: &str, cx: &mut Context<Self>) {
-        self.tab = if state == "apps" {
-            Tab::Apps
-        } else {
-            Tab::Sessions
-        };
         self._load = Task::ready(());
         let items: Vec<Item> = sessions::list()
             .into_iter()
@@ -570,21 +450,15 @@ fn duration_label(ms: u64) -> SharedString {
 
 impl super::Page for CollaboratePage {
     fn toolbar(&mut self, cx: &mut Context<Self>) -> Toolbar {
-        if self.tab == Tab::Sessions {
-            match (&self.view, &self.live) {
-                (View::Session(item), _) => return self.session_toolbar(item, cx),
-                (View::Live, Some(live)) => return self.live_toolbar(live, cx),
-                _ => {}
-            }
-            if self.needs_setup(cx) && agent_access::reach(cx) == McpReach::Off {
-                return Toolbar::new();
-            }
+        match (&self.view, &self.live) {
+            (View::Session(item), _) => return self.session_toolbar(item, cx),
+            (View::Live, Some(live)) => return self.live_toolbar(live, cx),
+            _ => {}
         }
-        let toolbar = Toolbar::new().tabs(self.tabs(cx));
-        if self.tab == Tab::Apps || self.is_empty() {
-            return toolbar;
+        if self.is_empty() {
+            return Toolbar::new();
         }
-        toolbar.action(
+        Toolbar::new().action(
             Button::new("sessions-folder")
                 .variant(ButtonVariant::Secondary)
                 .title(t("collaborate.folder"))
@@ -596,9 +470,9 @@ impl super::Page for CollaboratePage {
     }
 
     fn layout(&self, _cx: &App) -> PageLayout {
-        match (self.tab, &self.view) {
-            (Tab::Sessions, View::Live | View::Session(_)) => PageLayout::Fill,
-            _ => PageLayout::Padded,
+        match self.view {
+            View::Live | View::Session(_) => PageLayout::Fill,
+            View::Library => PageLayout::Padded,
         }
     }
 }
@@ -609,9 +483,6 @@ impl Render for CollaboratePage {
             self.pictures.update(cx, |pictures, cx| {
                 pictures.remove(&Resource::from(path), window, cx);
             });
-        }
-        if self.tab == Tab::Apps {
-            return self.allowed_apps(window, cx);
         }
         match (&self.view, &self.live) {
             (View::Session(item), _) => {

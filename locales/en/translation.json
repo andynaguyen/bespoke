@@ -829,7 +829,8 @@
       "general": "General",
       "sound": "Sound",
       "postProcessing": "Post-processing",
-      "app": "App"
+      "app": "App",
+      "access": "Access"
     }
   },
   "whatsNew": {
@@ -1017,10 +1018,7 @@
     }
   },
   "collaborate": {
-    "tabs": {
-      "sessions": "Sessions",
-      "apps": "Allowed Apps"
-    },
+    "sessions": "Sessions",
     "folder": "Sessions Folder",
     "back": "Back to sessions",
     "live": "Live",
@@ -1058,27 +1056,22 @@
       "failed": "Cua Driver didn't install. Turn this off and on to try again. {{error}}"
     },
     "apps": {
-      "title": "Allowed Apps",
-      "description": "Which apps agents can see, click and type in during a Collaborate session. Drag an app, or click it. Apps with a lock can't be always allowed.",
-      "descriptionLocal": "Which apps agents can see, click and type in during a Collaborate session. Drag an app, or click it. Apps with a lock can't be always allowed. These rules also cover a machine that connects through the SSH line.",
+      "title": "App Rules",
       "default": "Every other app",
-      "columns": {
-        "ask": {
-          "name": "Ask first",
-          "description": "The bar asks once per session."
-        },
-        "always": {
-          "name": "Always allow",
-          "description": "No question. The Start bar still lists them."
-        },
-        "never": {
-          "name": "Never allow",
-          "description": "Agents are told no. You never see a question."
-        }
+      "defaultDescription": "Bespoke asks once per session.",
+      "add": "Add App",
+      "closePicker": "Close",
+      "access": {
+        "ask": "Ask first",
+        "always": "Always allow",
+        "never": "Never allow"
       },
       "refused": "Can't be always allowed",
-      "remove": "Remove",
-      "noneLeft": "Every app here is on the board."
+      "remove": "Remove"
+    },
+    "saved": {
+      "usage_one": "{{count}} session uses {{size}}.",
+      "usage_other": "{{count}} sessions use {{size}}."
     }
   },
   "mcp": {

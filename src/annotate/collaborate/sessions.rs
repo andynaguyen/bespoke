@@ -13,7 +13,7 @@ use super::compose::Said;
 use crate::annotate::bundle::now_epoch_ms;
 use crate::annotate::model::TargetInfo;
 use crate::annotate::render::encode_png;
-use crate::annotate::{handoff, thumbnail};
+use crate::annotate::{handoff, retention, thumbnail};
 
 pub const EXTENSION: &str = "session";
 pub const MANIFEST: &str = "session.json";
@@ -298,19 +298,36 @@ pub fn show_folder() {
     }
 }
 
+/// The saved sessions' number and size on disk.
+pub struct Usage {
+    pub sessions: usize,
+    pub size: String,
+}
+
+pub fn usage() -> Usage {
+    let folder = folder();
+    Usage {
+        sessions: folder.as_deref().map_or(0, |dir| dirs_in(dir).count()),
+        size: retention::format_bytes(folder.as_deref().map_or(0, retention::size_of)),
+    }
+}
+
+fn dirs_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == EXTENSION))
+}
+
 /// The saved sessions, newest first.
 pub fn list() -> Vec<Saved> {
     folder().map_or_else(Vec::new, |dir| list_in(&dir))
 }
 
 fn list_in(folder: &Path) -> Vec<Saved> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut sessions: Vec<Saved> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == EXTENSION))
+    let mut sessions: Vec<Saved> = dirs_in(folder)
         .filter_map(|dir| {
             Saved::load(&dir)
                 .inspect_err(|error| log::warn!("Skipped a Collaborate session: {error:#}"))
