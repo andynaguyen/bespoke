@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use super::{autocrop, capture, helper, model, render, speech_model, transcribe, windows};
+use crate::annotate::audio::Narration;
 use crate::annotate::capture::write_bundle_artifacts;
 use crate::annotate::keyframes::select_keyframes;
 use crate::annotate::model::{
@@ -277,7 +278,7 @@ pub fn finalize_capture_bundle(
     recording: capture::ScreenRecording,
     strokes: Vec<Stroke>,
     events: Vec<InteractionEvent>,
-    recorded_audio: Option<Vec<f32>>,
+    narration: Option<Narration>,
     note: Option<String>,
     activity: windows::ActivityLog,
 ) -> Result<(PathBuf, CaptureBundle, String)> {
@@ -292,6 +293,9 @@ pub fn finalize_capture_bundle(
         video_offset_ms,
         live_video: _,
     } = recording;
+    let (recorded_audio, early) = narration
+        .map(|narration| (narration.samples, narration.early))
+        .unzip();
     let wav_path = save_narration(bundle_dir, recorded_audio.as_deref());
     anyhow::ensure!(
         !frames.is_empty(),
@@ -307,6 +311,7 @@ pub fn finalize_capture_bundle(
             let tr = transcribe::transcribe(
                 has_wav.then_some(wav_path.as_path()),
                 recorded_audio.as_deref(),
+                early.flatten(),
             );
             (tr, t0.elapsed().as_millis() as u64)
         });

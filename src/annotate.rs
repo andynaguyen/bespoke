@@ -23,7 +23,7 @@ mod screens;
 pub mod sketch;
 pub mod speech_model;
 pub mod thumbnail;
-mod transcribe;
+pub mod transcribe;
 mod windows;
 
 use std::sync::{Arc, Mutex};
