@@ -115,11 +115,10 @@ impl Column for WritingStyle {
     fn default_chip() -> DefaultChip {
         DefaultChip {
             label: t("settings.style.board.default"),
-            note: None,
-            movable: Some((
+            help: (
                 t("settings.style.board.defaultTitle"),
                 t("settings.style.board.defaultHelp"),
-            )),
+            ),
         }
     }
 

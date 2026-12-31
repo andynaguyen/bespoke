@@ -78,7 +78,7 @@ In a Collaborate session, a coding agent shows you what it built with captions o
 - The page shows a running session as it happens, with Mute and End.
 - Bespoke saves every session: each caption, a picture of the window it was about, and what you said and drew. **Copy for Agent** copies your answers as text, with the paths of the pictures you drew on.
 - Pictures go to the Trash after 7 days and text after 30, by default. **Keep Recordings** in Settings > Annotate > History changes both. Pictures need the Screen Recording permission.
-- **Allowed Apps** holds Control Apps, which lets an agent see, click and type in your apps during a session, and the apps it may use.
+- **Control Apps**, in Settings > Collaborate > Access, lets an agent see, click and type in your apps during a session. **App Rules** below it sets which apps it may use: ask first, always or never.
 
 ### Command line
 

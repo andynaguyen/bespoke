@@ -23,8 +23,7 @@ const REMOVE: &str = "remove";
 
 pub struct DefaultChip {
     pub label: SharedString,
-    pub note: Option<SharedString>,
-    pub movable: Option<(SharedString, SharedString)>,
+    pub help: (SharedString, SharedString),
 }
 
 /// A column of a board, which holds the apps that share one setting.
@@ -54,20 +53,6 @@ pub trait Column: Copy + PartialEq + 'static {
     fn placed(cx: &App) -> Vec<(AppInfo, Self)>;
     fn place(self, app: &AppInfo, cx: &mut App);
     fn remove(app: &AppInfo, cx: &mut App);
-
-    /// Changes how what's under the pointer looks during a drag.
-    fn style_preview(preview: Div, _cx: &App) -> Div {
-        preview
-    }
-
-    /// Whether the app gets a lock, because a column refuses it.
-    fn locked(app: &AppInfo) -> bool {
-        Self::ALL.iter().any(|column| column.refuses(app).is_some())
-    }
-    /// Why `app` can't go in this column. `None` when it can.
-    fn refuses(self, _app: &AppInfo) -> Option<SharedString> {
-        None
-    }
 }
 
 fn from_key<C: Column>(key: &str) -> Option<C> {
@@ -82,9 +67,6 @@ enum Dragged {
 
 impl Dragged {
     fn place<C: Column>(&self, column: C, cx: &mut App) {
-        if self.refused_by(column).is_some() {
-            return;
-        }
         match self {
             Dragged::Default if C::of_default(cx) != column => column.move_default(cx),
             Dragged::Default => {}
@@ -107,14 +89,6 @@ impl Dragged {
 
     fn removable(&self) -> bool {
         matches!(self, Dragged::App { placed: true, .. })
-    }
-
-    fn refused_by<C: Column>(&self, column: C) -> Option<SharedString> {
-        column.refuses(self.app()?)
-    }
-
-    fn locked<C: Column>(&self) -> bool {
-        self.app().is_some_and(C::locked)
     }
 
     fn label<C: Column>(&self) -> SharedString {
@@ -157,14 +131,6 @@ fn app_icon(dragged: &Dragged, size: Pixels, cx: &App) -> AnyElement {
     crate::ui::app_icons::app_icon(Some(&app.bundle_id), &app.name, size, cx)
 }
 
-fn lock(cx: &App) -> AnyElement {
-    icon("lock")
-        .size(px(11.))
-        .flex_none()
-        .text_color(palette(cx).text.a(0.45))
-        .into_any_element()
-}
-
 struct DragPreview<C> {
     dragged: Dragged,
     board: PhantomData<C>,
@@ -173,7 +139,7 @@ struct DragPreview<C> {
 impl<C: Column> Render for DragPreview<C> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        let preview = div()
+        div()
             .flex()
             .row_dir()
             .items_center()
@@ -185,11 +151,9 @@ impl<C: Column> Render for DragPreview<C> {
             .border_1()
             .border_color(p.accent.a(0.6))
             .shadow_lg()
-            .text_px(12.5);
-        C::style_preview(preview, cx)
+            .text_px(12.5)
             .child(app_icon(&self.dragged, px(18.), cx))
             .child(self.dragged.label::<C>())
-            .when(self.dragged.locked::<C>(), |el| el.child(lock(cx)))
     }
 }
 
@@ -217,7 +181,6 @@ pub struct AppBoard<C> {
     width: Pixels,
     default_hovered: bool,
     default_bounds: Bounds<Pixels>,
-    dragged: Option<Dragged>,
     columns: PhantomData<C>,
     _subscriptions: Vec<Subscription>,
 }
@@ -249,7 +212,6 @@ impl<C: Column> AppBoard<C> {
             width: px(0.),
             default_hovered: false,
             default_bounds: Bounds::default(),
-            dragged: None,
             columns: PhantomData,
             _subscriptions: subscriptions,
         }
@@ -292,7 +254,6 @@ impl<C: Column> AppBoard<C> {
     ) -> Dropdown {
         let mut options: Vec<DropdownOption> = C::ALL
             .iter()
-            .filter(|column| dragged.refused_by(**column).is_none())
             .map(|column| DropdownOption::new(column.key(), column.name()))
             .collect();
         if dragged.removable() {
@@ -309,12 +270,8 @@ impl<C: Column> AppBoard<C> {
             })
     }
 
-    fn draggable(el: Stateful<Div>, dragged: Dragged, entity: WeakEntity<Self>) -> Stateful<Div> {
-        el.on_drag(dragged, move |dragged, _, _, cx| {
-            let _ = entity.update(cx, |this, cx| {
-                this.dragged = Some(dragged.clone());
-                cx.notify();
-            });
+    fn draggable(el: Stateful<Div>, dragged: Dragged) -> Stateful<Div> {
+        el.on_drag(dragged, |dragged, _, _, cx| {
             cx.new(|_| DragPreview {
                 dragged: dragged.clone(),
                 board: PhantomData::<C>,
@@ -325,10 +282,6 @@ impl<C: Column> AppBoard<C> {
     fn chip(&self, dragged: Dragged, current: C, entity: WeakEntity<Self>, cx: &App) -> AnyElement {
         let key = dragged.key().to_string();
         let is_default = dragged == Dragged::Default;
-        let default = C::default_chip();
-        let movable = !is_default || default.movable.is_some();
-        let note = default.note.filter(|_| is_default);
-        let locked = dragged.locked::<C>();
         let label = dragged.label::<C>();
         let icon_el = app_icon(&dragged, px(18.), cx);
         let body = move |open: bool, cx: &App| {
@@ -351,26 +304,10 @@ impl<C: Column> AppBoard<C> {
                     el.bg(p.background.a(0.6)).border_color(p.line)
                 })
                 .when(open, |el| el.border_color(p.accent.a(0.7)))
-                .when(movable, |el| {
-                    el.hover(|s| s.border_color(p.mid_gray.a(0.5)))
-                })
+                .hover(|s| s.border_color(p.mid_gray.a(0.5)))
                 .child(icon_el)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(label)
-                        .children(note.map(|note| {
-                            div()
-                                .text_px(11.)
-                                .text_color(p.text.a(0.65))
-                                .truncate()
-                                .child(note)
-                        })),
-                )
-                .when(locked, |el| el.child(lock(cx)))
-                .when(is_default && movable, |el| {
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .when(is_default, |el| {
                     el.child(
                         icon("info")
                             .size(px(13.))
@@ -381,10 +318,7 @@ impl<C: Column> AppBoard<C> {
                 .into_any_element()
         };
         let chip = div().id(SharedString::from(format!("chip-{key}"))).w_full();
-        if !movable {
-            return chip.child(body(false, cx)).into_any_element();
-        }
-        Self::draggable(chip, dragged.clone(), entity.clone())
+        Self::draggable(chip, dragged.clone())
             .when(is_default, |el| {
                 let hover = entity.clone();
                 el.relative()
@@ -420,12 +354,6 @@ impl<C: Column> AppBoard<C> {
             let dragged = Dragged::App { app, placed: true };
             chips.push(self.chip(dragged, column, entity.clone(), cx));
         }
-        let refusal = self
-            .dragged
-            .as_ref()
-            .filter(|_| cx.has_active_drag())
-            .and_then(|dragged| dragged.refused_by(column));
-        let refuses = refusal.is_some();
         div()
             .id(SharedString::from(format!(
                 "{}-column-{}",
@@ -441,14 +369,9 @@ impl<C: Column> AppBoard<C> {
             .bg(p.card)
             .border_1()
             .border_color(p.line)
-            .when(refuses, |el| el.opacity(0.55))
-            .drag_over::<Dragged>(move |s, dragged, _, cx| {
-                let p = palette(cx);
-                let color = match dragged.refused_by(column) {
-                    Some(_) => p.error,
-                    None => p.accent,
-                };
-                s.border_color(color).bg(color.a(0.08))
+            .drag_over::<Dragged>(|s, _, _, cx| {
+                let accent = palette(cx).accent;
+                s.border_color(accent).bg(accent.a(0.08))
             })
             .on_drop(move |dragged: &Dragged, _, cx| dragged.place(column, cx))
             .children(column.header(cx))
@@ -463,29 +386,28 @@ impl<C: Column> AppBoard<C> {
                     .flex()
                     .justify_center()
                     .text_px(11.5)
-                    .text_color(p.text.a(if refuses { 0.9 } else { 0.4 }))
-                    .child(refusal.unwrap_or_else(|| t("settings.style.board.dropHere"))),
+                    .text_color(p.text.a(0.4))
+                    .child(t("settings.style.board.dropHere")),
             )
             .into_any_element()
     }
 
-    fn tile(&self, app: AppInfo, wide: bool, entity: WeakEntity<Self>, cx: &App) -> AnyElement {
+    fn tile(&self, app: AppInfo, wide: bool, cx: &App) -> AnyElement {
         let p = palette(cx);
         let name: SharedString = app.name.clone().into();
         let dragged = Dragged::App { app, placed: false };
         let key = dragged.key().to_string();
         let icon_el = app_icon(&dragged, px(28.), cx);
-        let locked = dragged.locked::<C>();
         let tile = div()
             .id(SharedString::from(format!("tile-{key}")))
             .w(relative(if wide { 1. / 3. } else { 1. / 2. }))
             .p(px(2.));
-        Self::draggable(tile, dragged.clone(), entity)
+        Self::draggable(tile, dragged.clone())
             .child(Self::menu(
                 SharedString::from(format!("tile-menu-{key}")),
                 dragged,
                 None,
-                move |open, cx| {
+                move |open, _| {
                     div()
                         .flex()
                         .row_dir()
@@ -500,7 +422,6 @@ impl<C: Column> AppBoard<C> {
                         .hover(|s| s.bg(p.text.a(0.05)).border_color(p.line))
                         .child(icon_el)
                         .child(div().min_w_0().text_px(12.5).truncate().child(name))
-                        .when(locked, |el| el.child(lock(cx)))
                         .into_any_element()
                 },
             ))
@@ -514,7 +435,7 @@ impl<C: Column> AppBoard<C> {
         let tiles: Vec<AnyElement> = self
             .shelf_apps(cx)
             .into_iter()
-            .map(|app| self.tile(app, wide, entity.clone(), cx))
+            .map(|app| self.tile(app, wide, cx))
             .collect();
         let empty = if !self.loaded && self.shelf == Shelf::All {
             Some(t("settings.style.shelf.loading"))
@@ -599,9 +520,7 @@ impl<C: Column> AppBoard<C> {
     }
 
     fn show_default_help(&self, window: &Window, cx: &mut Context<Self>) {
-        let Some((title, body)) = C::default_chip().movable else {
-            return;
-        };
+        let (title, body) = C::default_chip().help;
         let hovered = self.default_hovered && window.is_window_active() && !cx.has_active_drag();
         let bounds = self.default_bounds;
         let anchor = Bounds::new(window.bounds().origin + bounds.origin, bounds.size);
@@ -654,38 +573,13 @@ impl<C: Column> Render for AppBoard<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{AppAccess, WritingStyle};
-
-    fn keys_round_trip<C: Column>() {
-        for column in C::ALL {
-            assert!(from_key::<C>(column.key()) == Some(*column));
-        }
-        assert!(from_key::<C>(REMOVE).is_none());
-    }
+    use crate::settings::WritingStyle;
 
     #[test]
     fn column_keys_round_trip() {
-        keys_round_trip::<WritingStyle>();
-        keys_round_trip::<AppAccess>();
-    }
-
-    #[test]
-    fn a_sensitive_app_stays_out_of_always() {
-        let app = |bundle_id: &str| Dragged::App {
-            app: AppInfo {
-                bundle_id: bundle_id.into(),
-                name: "App".into(),
-            },
-            placed: false,
-        };
-        let refused_by = |dragged: &Dragged| -> Vec<AppAccess> {
-            let refuses = |column: &AppAccess| dragged.refused_by(*column).is_some();
-            AppAccess::ALL.iter().copied().filter(refuses).collect()
-        };
-        let terminal = app("com.apple.Terminal");
-        assert_eq!(refused_by(&terminal), [AppAccess::Always]);
-        assert!(terminal.locked::<AppAccess>());
-        assert!(!terminal.locked::<WritingStyle>());
-        assert_eq!(refused_by(&app("com.apple.Safari")), []);
+        for column in WritingStyle::ALL {
+            assert!(from_key::<WritingStyle>(column.key()) == Some(*column));
+        }
+        assert!(from_key::<WritingStyle>(REMOVE).is_none());
     }
 }

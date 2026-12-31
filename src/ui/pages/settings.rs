@@ -20,6 +20,7 @@ use crate::ui::stores::SettingsStore;
 use crate::ui::theme::{palette, radius, tw};
 
 use super::annotate::{AnnotateSettings, AnnotateSettingsPage};
+use super::collaborate_settings::{CollaborateSettings, CollaborateSettingsPage};
 use super::dictation_settings::{DictatePage, DictationSettings};
 use super::post_processing::{PostProcessingApi, PostProcessingPrompts};
 use super::rows::{self, save};
@@ -41,12 +42,14 @@ pub enum SettingsSection {
     DictateHistory,
     AnnotateShortcut,
     AnnotateHistory,
+    CollaborateAccess,
+    CollaborateHistory,
     System,
     Experimental,
 }
 
 impl SettingsSection {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 13] = [
         Self::General,
         Self::Appearance,
         Self::Sound,
@@ -56,6 +59,8 @@ impl SettingsSection {
         Self::DictateHistory,
         Self::AnnotateShortcut,
         Self::AnnotateHistory,
+        Self::CollaborateAccess,
+        Self::CollaborateHistory,
         Self::System,
         Self::Experimental,
     ];
@@ -71,6 +76,8 @@ impl SettingsSection {
             Self::DictateHistory => "dictate-history",
             Self::AnnotateShortcut => "annotate-shortcut",
             Self::AnnotateHistory => "annotate-history",
+            Self::CollaborateAccess => "collaborate-access",
+            Self::CollaborateHistory => "collaborate-history",
             Self::System => "system",
             Self::Experimental => "experimental",
         }
@@ -89,7 +96,10 @@ impl SettingsSection {
             Self::DictateShortcut | Self::AnnotateShortcut => "settings.advanced.groups.shortcut",
             Self::DictateLanguage => "settings.general.language.title",
             Self::DictatePostProcessing => "settings.nav.postProcessing",
-            Self::DictateHistory | Self::AnnotateHistory => "settings.dictionary.tabs.history",
+            Self::CollaborateAccess => "settings.nav.access",
+            Self::DictateHistory | Self::AnnotateHistory | Self::CollaborateHistory => {
+                "settings.dictionary.tabs.history"
+            }
             Self::System => "settings.advanced.groups.system",
             Self::Experimental => "settings.advanced.groups.experimental",
         }
@@ -103,6 +113,7 @@ impl SettingsSection {
             | Self::DictatePostProcessing
             | Self::DictateHistory => Some("sidebar.dictate"),
             Self::AnnotateShortcut | Self::AnnotateHistory => Some("sidebar.annotate"),
+            Self::CollaborateAccess | Self::CollaborateHistory => Some("sidebar.collaborate"),
             _ => None,
         }
     }
@@ -115,7 +126,8 @@ impl SettingsSection {
             Self::DictateShortcut | Self::AnnotateShortcut => "keyboard",
             Self::DictateLanguage => "languages",
             Self::DictatePostProcessing => "pencil-ruler",
-            Self::DictateHistory | Self::AnnotateHistory => "history",
+            Self::CollaborateAccess => "nav-bot",
+            Self::DictateHistory | Self::AnnotateHistory | Self::CollaborateHistory => "history",
             Self::System => "hard-drive",
             Self::Experimental => "flask-conical",
         }
@@ -149,6 +161,10 @@ impl SettingsSection {
         groups.push((
             Some("sidebar.annotate"),
             vec![Self::AnnotateShortcut, Self::AnnotateHistory],
+        ));
+        groups.push((
+            Some("sidebar.collaborate"),
+            vec![Self::CollaborateAccess, Self::CollaborateHistory],
         ));
         let mut app = vec![Self::System];
         if experimental {
@@ -190,6 +206,7 @@ pub struct SettingsDialog {
     scroll: ScrollHandle,
     dictation: Entity<DictationSettings>,
     annotate: Entity<AnnotateSettings>,
+    collaborate: Entity<CollaborateSettings>,
     post_process_shortcut: Entity<ShortcutInput>,
     post_processing_api: Entity<PostProcessingApi>,
     post_processing_prompts: Entity<PostProcessingPrompts>,
@@ -213,12 +230,14 @@ impl SettingsDialog {
         let focus = cx.focus_handle();
         focus.focus(window);
 
-        // Both stay alive while the dialog is open: their fields keep what you typed between
+        // All stay alive while the dialog is open: their fields keep what you typed between
         // pages, and Annotate's permission poll marks the Permissions row from any page.
         let dictation = cx.new(|cx| DictationSettings::new(window, cx));
         cx.observe(&dictation, |_, _, cx| cx.notify()).detach();
         let annotate = cx.new(AnnotateSettings::new);
         cx.observe(&annotate, |_, _, cx| cx.notify()).detach();
+        let collaborate = cx.new(|cx| CollaborateSettings::new(window, cx));
+        cx.observe(&collaborate, |_, _, cx| cx.notify()).detach();
 
         let app = AppHandle::global().clone();
         let mut this = Self {
@@ -237,6 +256,7 @@ impl SettingsDialog {
             scroll: ScrollHandle::new(),
             dictation,
             annotate,
+            collaborate,
         };
 
         this.load_gpu_devices_if_needed(cx);
@@ -409,6 +429,16 @@ impl SettingsDialog {
                 self.annotate
                     .clone()
                     .update(cx, |annotate, cx| annotate.groups(page, cx))
+            }
+            SettingsSection::CollaborateAccess | SettingsSection::CollaborateHistory => {
+                let page = if self.section == SettingsSection::CollaborateHistory {
+                    CollaborateSettingsPage::History
+                } else {
+                    CollaborateSettingsPage::Access
+                };
+                self.collaborate
+                    .clone()
+                    .update(cx, |collaborate, cx| collaborate.groups(page, cx))
             }
             SettingsSection::System => {
                 let mut groups = vec![

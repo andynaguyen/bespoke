@@ -1,9 +1,10 @@
-mod access_board;
 mod agent_access;
 pub mod annotate;
 mod app_board;
+mod app_rules;
 pub mod captures;
 mod collaborate;
+mod collaborate_settings;
 mod debug;
 mod dictate;
 mod dictation_settings;
