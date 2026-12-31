@@ -237,7 +237,18 @@ fn skip_value(cur: &mut ByteCursor, value_type: u32) -> Result<(), GgufError> {
     }
 }
 
+#[cfg(test)]
 pub fn parse_header(bytes: &[u8], wanted_keys: &[&str]) -> Result<GgufMetadata, GgufError> {
+    parse_header_while(bytes, wanted_keys, |_, _| true)
+}
+
+/// Reads the `wanted_keys` and skips the rest. It returns once it has them all, or once
+/// `keep_going` returns false for one, with that key as the last it read.
+pub fn parse_header_while(
+    bytes: &[u8],
+    wanted_keys: &[&str],
+    keep_going: impl Fn(&str, &GgufValue) -> bool,
+) -> Result<GgufMetadata, GgufError> {
     let mut cur = ByteCursor::new(bytes);
 
     let magic = cur.u32()?;
@@ -260,8 +271,9 @@ pub fn parse_header(bytes: &[u8], wanted_keys: &[&str]) -> Result<GgufMetadata, 
         let value_type = cur.u32()?;
         if wanted_keys.contains(&key.as_str()) {
             let value = read_value(&mut cur, value_type)?;
+            let stop = !keep_going(&key, &value);
             kv.insert(key, value);
-            if kv.len() == wanted_keys.len() {
+            if stop || kv.len() == wanted_keys.len() {
                 break;
             }
         } else {
@@ -301,7 +313,10 @@ pub(crate) mod test_support {
                     }
                 }
             }
-            GgufValue::UnreadNumber => unimplemented!("the test builder writes no numbers"),
+            GgufValue::UnreadNumber => {
+                out.extend_from_slice(&T_UINT32.to_le_bytes());
+                out.extend_from_slice(&32u32.to_le_bytes());
+            }
         }
     }
 
@@ -406,6 +421,24 @@ mod tests {
 
         let meta = parse_header(&data, &["general.architecture"]).unwrap();
         assert_eq!(meta.get_str("general.architecture"), Some("whisper"));
+    }
+
+    #[test]
+    fn stops_at_a_wanted_key_that_keep_going_turns_down() {
+        let mut data = build_gguf(&[
+            ("general.name", GgufValue::String("LLM".into())),
+            ("general.architecture", GgufValue::String("llama".into())),
+        ]);
+        data[16..24].copy_from_slice(&3u64.to_le_bytes());
+        push_str(&mut data, "tokenizer.ggml.tokens");
+
+        let wanted = ["general.architecture", "general.name", "general.languages"];
+        let meta = parse_header_while(&data, &wanted, |_, value| value.as_str() != Some("llama"));
+        assert_eq!(meta.unwrap().kv.len(), 2);
+        assert!(matches!(
+            parse_header(&data, &wanted),
+            Err(GgufError::Truncated { .. })
+        ));
     }
 
     #[test]

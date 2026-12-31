@@ -536,7 +536,7 @@ pub fn change_debug_mode_setting(app: AppHandle, enabled: bool) -> Result<(), St
 pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     settings::update(&app, |settings| settings.autostart_enabled = enabled);
 
-    crate::autostart::apply_autostart(enabled);
+    crate::autostart::apply_autostart(&app);
 
     Ok(())
 }

@@ -2,17 +2,25 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
-use crate::shortcut::keys::error::{Error, Result};
+use crate::shortcut::keys::error::Result;
+use crate::shortcut::keys::platform::macos::listener::MacOSListenerState;
 use crate::shortcut::keys::types::KeyEvent;
 
+#[cfg(test)]
+pub use crate::shortcut::keys::platform::macos::listener::SyntheticKeys;
 pub use crate::shortcut::keys::platform::state::BlockingHotkeys;
 
 /// Streams all keyboard events. Can optionally block events that match
 /// registered hotkeys.
 pub struct KeyboardListener {
+    tap: Tap,
     event_receiver: Receiver<KeyEvent>,
+}
+
+/// The event tap and its thread. Dropping it stops both. The thread holds the only sender of
+/// the listener's events, so a blocking receive ends with it.
+pub struct Tap {
     _thread_handle: Option<JoinHandle<()>>,
     running: Arc<AtomicBool>,
     /// Backend-specific wakeup invoked on Drop after `running` is cleared.
@@ -42,26 +50,20 @@ impl KeyboardListener {
 
     fn new_internal(blocking_hotkeys: Option<BlockingHotkeys>) -> Result<Self> {
         use crate::shortcut::keys::platform::macos::listener;
-        let state = listener::spawn(blocking_hotkeys)?;
-        let run_loop = state.run_loop;
-        Ok(KeyboardListener {
-            event_receiver: state.event_receiver,
-            _thread_handle: state.thread_handle,
-            running: state.running,
-            stop_wakeup: Box::new(move || run_loop.stop()),
-        })
+        Ok(listener::spawn(blocking_hotkeys)?.into())
     }
 
-    /// Blocking receive with timeout
-    ///
-    /// Blocks until a key event is received, the timeout expires, or the listener stops.
-    pub fn recv_timeout(&self, timeout: Duration) -> Result<KeyEvent> {
-        self.event_receiver
-            .recv_timeout(timeout)
-            .map_err(|e| match e {
-                std::sync::mpsc::RecvTimeoutError::Timeout => Error::Timeout,
-                std::sync::mpsc::RecvTimeoutError::Disconnected => Error::EventLoopNotRunning,
-            })
+    /// A listener without an event tap, for tests, which have no Accessibility grant. Its events
+    /// come from the returned `SyntheticKeys`.
+    #[cfg(test)]
+    pub fn synthetic() -> (Self, SyntheticKeys) {
+        let (state, keys) = crate::shortcut::keys::platform::macos::listener::spawn_without_tap();
+        (state.into(), keys)
+    }
+
+    /// Splits off the events, so one thread can block on them while another drops the tap.
+    pub fn into_parts(self) -> (Tap, Receiver<KeyEvent>) {
+        (self.tap, self.event_receiver)
     }
 
     /// Non-blocking receive for key events
@@ -74,7 +76,21 @@ impl KeyboardListener {
     }
 }
 
-impl Drop for KeyboardListener {
+impl From<MacOSListenerState> for KeyboardListener {
+    fn from(state: MacOSListenerState) -> Self {
+        let run_loop = state.run_loop;
+        Self {
+            tap: Tap {
+                _thread_handle: state.thread_handle,
+                running: state.running,
+                stop_wakeup: Box::new(move || run_loop.stop()),
+            },
+            event_receiver: state.event_receiver,
+        }
+    }
+}
+
+impl Drop for Tap {
     fn drop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
 

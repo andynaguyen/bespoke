@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use crate::shortcut::keys::error::{Error, Result};
-use crate::shortcut::keys::listener::{BlockingHotkeys, KeyboardListener};
+use crate::shortcut::keys::listener::{BlockingHotkeys, KeyboardListener, Tap};
 use crate::shortcut::keys::types::{Hotkey, HotkeyEvent, HotkeyId, HotkeyState, KeyEvent};
 
 struct ManagerState {
@@ -74,61 +74,65 @@ pub struct HotkeyManager {
     state: Arc<Mutex<ManagerState>>,
     event_receiver: Receiver<HotkeyEvent>,
     _thread_handle: Option<JoinHandle<()>>,
-    running: Arc<std::sync::atomic::AtomicBool>,
+    tap: Option<Tap>,
     blocking_hotkeys: BlockingHotkeys,
 }
 
 impl HotkeyManager {
     /// On macOS, this will check for accessibility permissions and fail if not granted.
     /// Registered hotkeys will be blocked from reaching other applications.
-    pub fn new_with_blocking() -> Result<Self> {
+    ///
+    /// `wake` runs on the thread that matches key events, each time it has queued hotkey events
+    /// for `try_recv`.
+    pub fn new_with_blocking(wake: impl Fn() + Send + 'static) -> Result<Self> {
         let blocking_hotkeys: BlockingHotkeys = Arc::new(Mutex::new(HashSet::new()));
         let listener = KeyboardListener::new_with_blocking(blocking_hotkeys.clone())?;
+        Ok(Self::with_listener(listener, blocking_hotkeys, wake))
+    }
 
+    pub(crate) fn with_listener(
+        listener: KeyboardListener,
+        blocking_hotkeys: BlockingHotkeys,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
+        let (tap, key_events) = listener.into_parts();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(ManagerState::new()));
-        let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
 
         let thread_state = Arc::clone(&state);
-        let thread_running = Arc::clone(&running);
 
         let handle = thread::spawn(move || {
-            Self::event_loop(listener, thread_state, tx, thread_running);
+            Self::event_loop(key_events, thread_state, tx, wake);
         });
 
-        Ok(Self {
+        Self {
             state,
             event_receiver: rx,
             _thread_handle: Some(handle),
-            running,
+            tap: Some(tap),
             blocking_hotkeys,
-        })
+        }
     }
 
+    /// Matches key events until the tap's thread ends.
     fn event_loop(
-        listener: KeyboardListener,
+        key_events: Receiver<KeyEvent>,
         state: Arc<Mutex<ManagerState>>,
         sender: Sender<HotkeyEvent>,
-        running: Arc<std::sync::atomic::AtomicBool>,
+        wake: impl Fn(),
     ) {
-        const RECV_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
-
-        while running.load(std::sync::atomic::Ordering::SeqCst) {
-            match listener.recv_timeout(RECV_TIMEOUT) {
-                Ok(key_event) => {
-                    if let Ok(mut state) = state.lock() {
-                        let hotkey_events = state.process_event(&key_event);
-                        for event in hotkey_events {
-                            if sender.send(event).is_err() {
-                                return;
-                            }
-                        }
+        while let Ok(key_event) = key_events.recv() {
+            if let Ok(mut state) = state.lock() {
+                let hotkey_events = state.process_event(&key_event);
+                if hotkey_events.is_empty() {
+                    continue;
+                }
+                for event in hotkey_events {
+                    if sender.send(event).is_err() {
+                        return;
                     }
                 }
-                Err(Error::Timeout) => {}
-                Err(_) => {
-                    return;
-                }
+                wake();
             }
         }
     }
@@ -189,8 +193,8 @@ impl HotkeyManager {
 
 impl Drop for HotkeyManager {
     fn drop(&mut self) {
-        self.running
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+        // The event loop blocks until the tap's thread ends, so stop the tap before joining.
+        drop(self.tap.take());
         if let Some(handle) = self._thread_handle.take() {
             let _ = handle.join();
         }

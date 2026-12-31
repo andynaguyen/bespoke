@@ -111,6 +111,8 @@ pub enum LiveOverlayEvent {
     UndoStroke,
     RequestSnapshot,
     Grants(crate::annotate::permissions::Grants),
+    /// Only wakes the coordinator, to look at state that changed outside its loop.
+    Wake,
 }
 
 pub const CARBON_CMD_KEY: u32 = 1 << 8;
@@ -606,6 +608,8 @@ pub struct SharedCaptureTelemetry {
     cancel_pressed: AtomicBool,
     pub start_glow: AtomicBool,
     mouse_live: AtomicBool,
+    engaged: AtomicBool,
+    hid_poller: OnceLock<thread::Thread>,
     last_shortcut_ms: AtomicU64,
     drag_start: Mutex<Option<DragStart>>,
     shift_press: Mutex<Option<ShiftPress>>,
@@ -651,6 +655,8 @@ impl SharedCaptureTelemetry {
             cancel_pressed: AtomicBool::new(false),
             start_glow: AtomicBool::new(false),
             mouse_live: AtomicBool::new(false),
+            engaged: AtomicBool::new(false),
+            hid_poller: OnceLock::new(),
             last_shortcut_ms: AtomicU64::new(0),
             drag_start: Mutex::new(None),
             shift_press: Mutex::new(None),
@@ -728,6 +734,8 @@ impl SharedCaptureTelemetry {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
             self.take_record_released();
+            // Before the send: the coordinator turns this off again once it has handled the press.
+            self.set_engaged(true);
             let _ = self.ui_sender.try_send(LiveOverlayEvent::CaptureShortcut);
         }
     }
@@ -834,6 +842,7 @@ impl SharedCaptureTelemetry {
         self.shift_held.store(false, Ordering::Release);
         self.window_log_request.store(false, Ordering::Release);
         self.active.store(true, Ordering::Release);
+        self.wake_poller();
         let clicks = if self.mouse_live.load(Ordering::Acquire) {
             macos::MOUSE_SOURCE
         } else {
@@ -871,6 +880,31 @@ impl SharedCaptureTelemetry {
             (false, true) => Ink::Drawing,
             (false, false) => Ink::Blank,
         }
+    }
+
+    /// Whether the HID poller reads the modifiers and buttons every 8 ms. It must in a session,
+    /// and from the shortcut's press on: which modifiers ⇧ was held with decides whether it draws.
+    fn polls_input(&self) -> bool {
+        self.active.load(Ordering::Acquire) || self.engaged.load(Ordering::Acquire)
+    }
+
+    /// Says whether the coordinator is ticking, which keeps the HID poller polling.
+    pub fn set_engaged(&self, engaged: bool) {
+        if !self.engaged.swap(engaged, Ordering::AcqRel) && engaged {
+            self.wake_poller();
+        }
+    }
+
+    fn wake_poller(&self) {
+        if let Some(poller) = self.hid_poller.get() {
+            poller.unpark();
+        }
+    }
+
+    fn press_cancel(&self) {
+        self.cancel_pressed.store(true, Ordering::Release);
+        // An idle coordinator must take this press now, or it would cancel the next recording.
+        let _ = self.ui_sender.try_send(LiveOverlayEvent::Wake);
     }
 
     pub fn take_cancel(&self) -> bool {
@@ -1401,6 +1435,49 @@ mod tests {
         assert_eq!(recording.video.as_ref(), Some(&path));
         assert_eq!(recording.video_offset_ms, 120);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_cancel_press_wakes_the_coordinator_to_take_it() {
+        let (sender, events) = flume::unbounded();
+        let telemetry = SharedCaptureTelemetry::new(sender);
+        telemetry.press_cancel();
+        assert!(matches!(events.try_recv(), Ok(LiveOverlayEvent::Wake)));
+        assert!(telemetry.take_cancel());
+        assert!(!telemetry.take_cancel());
+    }
+
+    #[test]
+    fn the_poller_wakes_for_a_shortcut_or_a_session_and_rests_after() {
+        let (sender, events) = flume::unbounded();
+        let telemetry = SharedCaptureTelemetry::new(sender);
+        telemetry.hid_poller.set(thread::current()).unwrap();
+        let was_woken = || {
+            let parked = Instant::now();
+            thread::park_timeout(Duration::from_secs(10));
+            parked.elapsed() < Duration::from_secs(5)
+        };
+        assert!(!telemetry.polls_input());
+
+        telemetry.emit_capture_shortcut();
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LiveOverlayEvent::CaptureShortcut)
+        ));
+        assert!(telemetry.polls_input() && was_woken());
+        telemetry.set_engaged(false);
+        assert!(!telemetry.polls_input());
+
+        telemetry.reset_for_session(TargetFrame {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 1000.0,
+            scale: 2.0,
+        });
+        assert!(telemetry.polls_input() && was_woken());
+        telemetry.finish_session();
+        assert!(!telemetry.polls_input());
     }
 
     #[test]

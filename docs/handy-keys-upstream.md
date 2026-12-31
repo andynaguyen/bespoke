@@ -19,5 +19,8 @@ To port an upstream commit, apply its `src/` changes at the same paths and repla
 - Removed because no macOS event produces them: the keys `F21` to `F24`, `Pause`, `PlayPause`, `Stop`, `PrevTrack` and `NextTrack`, and the `0x3F` branch in the `FlagsChanged` arm of the macOS listener.
 - `platform/macos/permissions.rs` is gone. The listener calls `crate::ui::platform::accessibility_granted`.
 - Added `Key::is_mouse_button`, which Bespoke's callers use.
+- No polling. Upstream's `HotkeyManager` thread wakes every 100 ms to check a `running` flag. Here it blocks on the listener's events. `HotkeyManager` keeps the listener's `Tap` and drops it first, which ends the tap's thread, its event sender and then the blocked receive. `KeyboardListener::into_parts` splits the tap from its events, and `recv_timeout` and its two error variants are gone.
+- `HotkeyManager::new_with_blocking` takes a `wake` callback, which it calls after it queues hotkey events for `try_recv`. `handy_keys.rs` uses it to wake its thread through the command channel. That thread takes every waiting event before each command, so an unregister can't overtake a release.
+- `KeyboardListener::synthetic`, for tests: the listener's thread and run loop without an event tap.
 - Dropped every listener and keycode table except `platform/macos`.
 - Left out: the README, `TESTING.md`, the examples and the integration tests in `tests/`, which need Accessibility and send synthetic key presses. The unit tests run with `cargo test`.

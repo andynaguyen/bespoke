@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-use super::gguf_meta::{self, GgufError, GgufMetadata};
+use super::gguf_meta::{self, GgufError, GgufMetadata, GgufValue};
 
 pub const KNOWN_ARCHES: &[&str] = &[
     "whisper",
@@ -84,14 +84,36 @@ pub struct GgufHeaderProber;
 
 impl CapabilityProber for GgufHeaderProber {
     fn probe_file(&self, path: &Path) -> CapabilityProbe {
-        match read_header_metadata(path) {
+        match read_header_while(path, |_, _| true) {
             Ok(meta) => CapabilityProbe::from_metadata(&meta),
             Err(_) => CapabilityProbe::default(),
         }
     }
 }
 
-fn read_header_metadata(path: &Path) -> Result<GgufMetadata, GgufError> {
+impl GgufHeaderProber {
+    /// Like `probe_file`, but `None` for a file transcribe-cpp can't load. It stops reading at an
+    /// architecture outside [`KNOWN_ARCHES`], because a chat model's header goes on to hold its
+    /// tokenizer, about 7 MB.
+    pub fn probe_compatible(&self, path: &Path) -> Option<CapabilityProbe> {
+        let probe = CapabilityProbe::from_metadata(&read_loadable_header(path).ok()?);
+        probe.has_known_arch().then_some(probe)
+    }
+}
+
+fn read_loadable_header(path: &Path) -> Result<GgufMetadata, GgufError> {
+    read_header_while(path, |key, value| {
+        key != KEY_ARCH
+            || value
+                .as_str()
+                .is_some_and(|arch| KNOWN_ARCHES.contains(&arch))
+    })
+}
+
+fn read_header_while(
+    path: &Path,
+    keep_going: impl Fn(&str, &GgufValue) -> bool,
+) -> Result<GgufMetadata, GgufError> {
     // The KV metadata block precedes the tensor-info table. Shipping ASR models
     // place all of it well within the first 64 KiB, so that's the common-case
     // read. Older / community GGUFs may carry it deeper, so the loop grows the
@@ -113,17 +135,17 @@ fn read_header_metadata(path: &Path) -> Result<GgufMetadata, GgufError> {
     loop {
         let buf = read_prefix(path, size).map_err(|_| GgufError::Malformed("cannot read file"))?;
         let read_len = buf.len();
-        match gguf_meta::parse_header(&buf, PROBE_KEYS) {
+        match gguf_meta::parse_header_while(&buf, PROBE_KEYS, &keep_going) {
             Ok(meta) => return Ok(meta),
             Err(GgufError::Truncated { needed }) => {
                 if read_len < size {
                     return Err(GgufError::Malformed("file shorter than its header"));
                 }
-                let next = needed.max(size.saturating_mul(2)).min(MAX_PREFIX);
-                if next <= size {
+                // Reading up to the cap can't help. A corrupt length asks for this much.
+                if needed > MAX_PREFIX {
                     return Err(GgufError::Truncated { needed });
                 }
-                size = next;
+                size = needed.max(size * 2).min(MAX_PREFIX);
             }
             Err(e) => return Err(e),
         }
@@ -132,7 +154,7 @@ fn read_header_metadata(path: &Path) -> Result<GgufMetadata, GgufError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::gguf_meta::{GgufMetadata, GgufValue};
+    use super::super::gguf_meta::test_support::{build_gguf, push_str};
     use super::*;
     use std::collections::HashMap;
 
@@ -168,5 +190,75 @@ mod tests {
         assert_eq!(probe.supports_streaming, Some(true));
         assert_eq!(probe.languages, Some(vec!["en".to_string()]));
         assert_eq!(probe.supports_translation, None);
+    }
+
+    #[test]
+    fn reads_no_further_than_an_architecture_it_cant_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("llm.gguf");
+        let mut data = build_gguf(&[(KEY_ARCH, GgufValue::String("llama".into()))]);
+        data[16..24].copy_from_slice(&2u64.to_le_bytes());
+        push_str(&mut data, "tokenizer.ggml.tokens");
+        std::fs::write(&path, &data).unwrap();
+
+        // The header ends inside the tokenizer, so only a reader that stopped before it succeeds.
+        assert!(read_loadable_header(&path).is_ok());
+        assert!(read_header_while(&path, |_, _| true).is_err());
+        assert!(GgufHeaderProber.probe_compatible(&path).is_none());
+    }
+
+    /// Every truncation and every corrupt byte of headers in several key orders.
+    #[test]
+    fn probe_compatible_finds_what_probe_file_calls_compatible() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let found = |data: &[u8]| {
+            std::fs::write(&path, data).unwrap();
+            let full = GgufHeaderProber.probe_file(&path);
+            let full = full.has_known_arch().then_some(full);
+            let quick = GgufHeaderProber.probe_compatible(&path);
+            assert_eq!(format!("{quick:?}"), format!("{full:?}"), "{data:?}");
+            quick.is_some()
+        };
+
+        let text = |s: &str| GgufValue::String(s.into());
+        let rest = [
+            (KEY_NAME, text("Model")),
+            ("block_count", GgufValue::UnreadNumber),
+            (
+                KEY_LANGUAGES,
+                GgufValue::Array(vec![text("en"), text("de")]),
+            ),
+            (KEY_CAP_STREAMING, GgufValue::Bool(true)),
+        ];
+        for (arch, loads) in [
+            (Some(text("whisper")), true),
+            (Some(text("llama")), false),
+            (Some(GgufValue::UnreadNumber), false),
+            (None, false),
+        ] {
+            for at in [0, 2, rest.len()] {
+                let mut header = rest.to_vec();
+                header.splice(at..at, arch.clone().map(|arch| (KEY_ARCH, arch)));
+                for version in [2u32, 3] {
+                    let mut data = build_gguf(&header);
+                    data[4..8].copy_from_slice(&version.to_le_bytes());
+                    assert_eq!(found(&data), loads);
+                    for i in 0..data.len() {
+                        assert!(!found(&data[..i]));
+                        let mut corrupt = data.clone();
+                        for byte in [0, 1, 0xff] {
+                            corrupt[i] = byte;
+                            found(&corrupt);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            GgufHeaderProber
+                .probe_compatible(&dir.path().join("missing"))
+                .is_none()
+        );
     }
 }

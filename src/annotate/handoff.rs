@@ -1,6 +1,9 @@
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -18,6 +21,10 @@ pub fn default_captures_dir() -> Option<PathBuf> {
 
 /// How many captures the Captures page lists.
 pub const LIBRARY_SIZE: usize = 120;
+
+/// How far the clock can step back between a capture finishing and its manifest's modification
+/// time, or a copy round that time down, with the listing still in order.
+const CLOCK_SLACK_MS: u64 = 60 * 60 * 1000;
 
 /// The newest `limit` captures in the captures folder, newest first.
 pub fn recent_captures(limit: usize) -> Vec<Capture> {
@@ -111,38 +118,90 @@ pub(crate) fn created_ms_in_name(dir: &Path) -> Option<u64> {
         .ok()
 }
 
-fn newest_saved_bundle(captures: &Path) -> Result<PathBuf> {
-    let mut candidates = Vec::new();
-    for entry in
-        fs::read_dir(captures).with_context(|| format!("Could not read {}", captures.display()))?
-    {
-        let path = entry?.path();
-        if path.extension().is_some_and(|ext| ext == "scrawl") && path.is_dir() {
-            let created = fs::read(path.join("scrawl.json"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<CaptureBundle>(&bytes).ok())
-                .map(|bundle| bundle.created_at_ms);
-            if let Some(created) = created {
-                candidates.push((created, path));
+/// The latest a bundle can have finished, found without opening its manifest. The app takes the
+/// finish time just before it writes the manifest, so the file's modification time is later.
+/// `u64::MAX` when only the manifest can tell: the name has no start time, or one after the
+/// modification time, from a clock turned back or a copy that lost its times. `None` without a
+/// manifest.
+fn latest_finish_ms(dir: &Path) -> Option<u64> {
+    let modified = fs::metadata(dir.join("scrawl.json"))
+        .ok()?
+        .modified()
+        .ok()?;
+    let modified_ms = modified
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    Some(match created_ms_in_name(dir) {
+        Some(started_ms) if started_ms <= modified_ms => modified_ms.saturating_add(CLOCK_SLACK_MS),
+        _ => u64::MAX,
+    })
+}
+
+/// The newest `limit` bundles among `paths`, keyed by when each finished, then by the order that
+/// `load` gives bundles that finished together. Loads the ones that could be the newest first, and
+/// stops once the rest are too old.
+fn newest_bundles<K: Ord, T>(
+    paths: impl Iterator<Item = PathBuf>,
+    limit: usize,
+    load: impl Fn(usize, PathBuf) -> Option<(u64, K, T)>,
+) -> BTreeMap<(Reverse<u64>, K), T> {
+    let mut unread: Vec<_> = paths
+        .filter(|path| path.extension().is_some_and(|ext| ext == "scrawl"))
+        .enumerate()
+        .filter_map(|(index, path)| Some((latest_finish_ms(&path)?, index, path)))
+        .collect();
+    unread.sort_unstable_by_key(|(latest_ms, index, _)| (Reverse(*latest_ms), *index));
+    let mut newest = BTreeMap::new();
+    for (latest_ms, index, path) in unread {
+        let oldest = newest.last_key_value();
+        if newest.len() == limit
+            && oldest.is_none_or(|((Reverse(created_ms), _), _)| *created_ms > latest_ms)
+        {
+            break;
+        }
+        if let Some((created_ms, order, bundle)) = load(index, path) {
+            newest.insert((Reverse(created_ms), order), bundle);
+            if newest.len() > limit {
+                newest.pop_last();
             }
         }
     }
-    candidates.sort_unstable();
-    candidates
-        .pop()
-        .context("No .scrawl captures found")?
-        .1
-        .canonicalize()
-        .map_err(Into::into)
+    newest
+}
+
+fn newest_saved_bundle(captures: &Path) -> Result<PathBuf> {
+    let paths = fs::read_dir(captures)
+        .and_then(|entries| {
+            entries
+                .map(|entry| Ok(entry?.path()))
+                .collect::<std::io::Result<Vec<_>>>()
+        })
+        .with_context(|| format!("Could not read {}", captures.display()))?;
+    // Of bundles that finished together, the last path is the newest.
+    let newest = newest_bundles(paths.into_iter(), 1, |_, path| {
+        Some((read_manifest(&path).ok()?.created_at_ms, Reverse(path), ()))
+    });
+    let ((_, Reverse(path)), ()) = newest
+        .into_iter()
+        .next()
+        .context("No .scrawl captures found")?;
+    path.canonicalize().map_err(Into::into)
+}
+
+fn read_manifest(directory: &Path) -> Result<CaptureBundle> {
+    #[cfg(test)]
+    tests::MANIFESTS_READ.with(|count| count.set(count.get() + 1));
+    let path = directory.join("scrawl.json");
+    serde_json::from_slice(
+        &fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?,
+    )
+    .with_context(|| format!("Invalid bundle manifest: {}", path.display()))
 }
 
 pub fn load_bundle(bundle_dir: &Path) -> Result<(PathBuf, CaptureBundle)> {
     let directory = resolve_bundle_dir(bundle_dir)?;
-    let path = directory.join("scrawl.json");
-    let bundle = serde_json::from_slice(
-        &fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?,
-    )
-    .with_context(|| format!("Invalid bundle manifest: {}", path.display()))?;
+    let bundle = read_manifest(&directory)?;
     Ok((directory, bundle))
 }
 
@@ -196,19 +255,18 @@ impl Capture {
         Self::load(&dir)
     }
 
+    /// The newest `limit` captures, newest first.
     pub fn recent(captures: &Path, limit: usize) -> Vec<Self> {
         let Ok(entries) = fs::read_dir(captures) else {
             return Vec::new();
         };
-        let mut found: Vec<_> = entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "scrawl"))
-            .filter_map(|path| Self::load(&path).ok())
-            .collect();
-        found.sort_by_key(|capture| std::cmp::Reverse(capture.bundle.created_at_ms));
-        found.truncate(limit);
-        found
+        let paths = entries.flatten().map(|entry| entry.path());
+        newest_bundles(paths, limit, |index, path| {
+            let capture = Self::load(&path).ok()?;
+            Some((capture.created_at_ms(), index, capture))
+        })
+        .into_values()
+        .collect()
     }
 
     pub(crate) fn load(dir: &Path) -> Result<Self> {
@@ -568,7 +626,12 @@ pub const HEAVY_MEDIA: [&str; 6] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    thread_local! {
+        /// Manifests this thread read.
+        pub(super) static MANIFESTS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
 
     struct Fixture(PathBuf);
     impl Fixture {
@@ -708,6 +771,262 @@ mod tests {
             .collect();
         assert_eq!(ids, ["scrawl-3-c", "scrawl-2-b"]);
         assert!(Capture::recent(&fixture.0.join("missing"), 10).is_empty());
+    }
+
+    /// `Capture::recent` as it was when it read every manifest.
+    fn recent_reading_all(captures: &Path, limit: usize) -> Vec<Capture> {
+        let mut found: Vec<_> = fs::read_dir(captures)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "scrawl"))
+            .filter_map(|path| Capture::load(&path).ok())
+            .collect();
+        found.sort_by_key(|capture| std::cmp::Reverse(capture.bundle.created_at_ms));
+        found.truncate(limit);
+        found
+    }
+
+    /// `newest_saved_bundle` as it was when it read every manifest.
+    fn newest_reading_all(captures: &Path) -> Result<PathBuf> {
+        let mut candidates = Vec::new();
+        for entry in fs::read_dir(captures)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "scrawl")
+                && path.is_dir()
+                && let Ok(bytes) = fs::read(path.join("scrawl.json"))
+                && let Ok(bundle) = serde_json::from_slice::<CaptureBundle>(&bytes)
+            {
+                candidates.push((bundle.created_at_ms, path));
+            }
+        }
+        candidates.sort_unstable();
+        let newest = candidates.pop().context("No .scrawl captures found")?.1;
+        Ok(newest.canonicalize()?)
+    }
+
+    fn set_modified(dir: &Path, ms: u64) {
+        fs::File::open(dir.join("scrawl.json"))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_millis(ms))
+            .unwrap();
+    }
+
+    fn dirs(captures: &[Capture]) -> Vec<&Path> {
+        captures.iter().map(Capture::dir).collect()
+    }
+
+    struct Random(u64);
+    impl Random {
+        /// SplitMix64, below `end`.
+        fn below(&mut self, end: u64) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            (z ^ (z >> 31)) % end
+        }
+    }
+
+    /// Adds a capture whose name, clock, manifest and folder can each be odd.
+    fn add_random_capture(fixture: &Fixture, elsewhere: &Fixture, random: &mut Random, i: usize) {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        const HOUR: u64 = 3_600_000;
+        let started = 1_800_000_000_000 + random.below(400) * HOUR;
+        let created = match random.below(8) {
+            // A recording left on for days, or a Mac that slept through one.
+            0 => started + random.below(200) * HOUR,
+            // The clock moved back during the recording.
+            1 => started - random.below(200) * HOUR,
+            // The same time as others.
+            2 => 1_800_000_000_000 + random.below(3) * 100 * HOUR,
+            3 => random.below(3),
+            _ => started + random.below(90_000),
+        };
+        let name = match random.below(8) {
+            0 => format!("scrawl-{started}-{i}"),
+            1 => format!("renamed by hand {i}"),
+            2 => format!("bespoke-{started}-{i} copy"),
+            3 => format!("bespoke-99999999999999999999999-{i}"),
+            _ => format!("bespoke-{started}-{i}"),
+        };
+        let kind = random.below(24);
+        let home = if kind < 3 { elsewhere } else { fixture };
+        let dir = home.bundle(&name, created);
+        let manifest = dir.join("scrawl.json");
+        let text = fs::read_to_string(&manifest).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let in_order = format!(
+            "{{\n  \"version\": 1,\n  \"id\": \"{name}\",\n  \"createdAtMs\": {created},\n  "
+        );
+        let in_order = text
+            .replace(&format!("\"createdAtMs\":{created},"), "")
+            .replace(&format!("\"id\":\"{name}\","), "")
+            .replace("\"version\":1,", "")
+            .replace(",\"version\":1", "")
+            .replacen('{', &in_order, 1);
+        let link = fixture.0.join(format!("{name}.scrawl"));
+        let modified = match random.below(8) {
+            // Transcribed again, or copied without its times.
+            0 => created + random.below(300) * HOUR,
+            1 => 1_900_000_000_000,
+            // From an archive without times.
+            2 => 0,
+            // From one that rounds them down to two seconds.
+            3 => created / 2_000 * 2_000,
+            // The clock was corrected as the manifest was written.
+            4 => created.saturating_sub(random.below(HOUR)),
+            _ => created + random.below(2_000),
+        };
+        match kind {
+            0 => symlink(&dir, link).unwrap(),
+            1 => {
+                let plain = elsewhere.0.join(format!("plain {i}"));
+                fs::rename(&dir, &plain).unwrap();
+                symlink(plain, link).unwrap();
+            }
+            2 => symlink(elsewhere.0.join("nowhere"), link).unwrap(),
+            3 => fs::remove_file(manifest).unwrap(),
+            4 => fs::write(manifest, "").unwrap(),
+            5 => {
+                let half = &in_order[..random.below(in_order.len() as u64) as usize];
+                fs::write(manifest, half).unwrap();
+            }
+            6 => fs::write(manifest, format!("{in_order} trailing")).unwrap(),
+            7 => {
+                value["createdAtMs"] = serde_json::json!(created.to_string());
+                fs::write(manifest, value.to_string()).unwrap();
+            }
+            8 => {
+                value.as_object_mut().unwrap().remove("createdAtMs");
+                fs::write(manifest, value.to_string()).unwrap();
+            }
+            9 => {
+                value.as_object_mut().unwrap().remove("target");
+                fs::write(manifest, value.to_string()).unwrap();
+            }
+            10 => {
+                let twice = in_order.replacen('{', "{\"createdAtMs\": 5, ", 1);
+                fs::write(manifest, twice).unwrap();
+            }
+            11 => {
+                let nested = in_order.replacen('{', "{\"later\": {\"createdAtMs\": 5}, ", 1);
+                fs::write(manifest, nested).unwrap();
+            }
+            12 => fs::set_permissions(manifest, fs::Permissions::from_mode(0o000)).unwrap(),
+            13 => fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap(),
+            14 => {
+                fs::remove_dir_all(&dir).unwrap();
+                fs::write(dir, "a file").unwrap();
+            }
+            15 => fs::rename(&dir, dir.with_extension("scrawl.partial")).unwrap(),
+            16 => fs::write(manifest, value.to_string()).unwrap(),
+            _ => fs::write(manifest, in_order).unwrap(),
+        }
+        // The folders that are gone, moved or unreadable have no manifest to date.
+        if let Ok(manifest) = fs::File::open(home.0.join(format!("{name}.scrawl/scrawl.json"))) {
+            manifest
+                .set_modified(UNIX_EPOCH + std::time::Duration::from_millis(modified))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn lists_what_reading_every_manifest_lists() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut listed = 0;
+        for seed in 0..60 {
+            let mut random = Random(seed);
+            let (fixture, elsewhere) = (Fixture::new(), Fixture::new());
+            for i in 0..random.below(60) as usize {
+                add_random_capture(&fixture, &elsewhere, &mut random, i);
+            }
+            for limit in [0, 1, 2, 10, 50, usize::MAX] {
+                let expected = recent_reading_all(&fixture.0, limit);
+                let found = Capture::recent(&fixture.0, limit);
+                assert_eq!(dirs(&found), dirs(&expected), "seed {seed}, limit {limit}");
+                listed += found.len();
+            }
+            assert_eq!(
+                newest_saved_bundle(&fixture.0).ok(),
+                newest_reading_all(&fixture.0).ok(),
+                "seed {seed}"
+            );
+            for entry in fs::read_dir(&fixture.0).unwrap().flatten() {
+                if entry.file_type().unwrap().is_dir() {
+                    fs::set_permissions(entry.path(), fs::Permissions::from_mode(0o700)).unwrap();
+                }
+            }
+        }
+        assert!(listed > 1_000, "{listed}");
+    }
+
+    #[test]
+    fn reads_only_the_manifests_that_could_be_among_the_newest() {
+        const HOUR: u64 = 3_600_000;
+        let fixture = Fixture::new();
+        for i in 1..=40 {
+            let finished = i * 2 * HOUR;
+            let dir = fixture.bundle(&format!("bespoke-{}-a", finished - 60_000), finished);
+            set_modified(&dir, finished + 5);
+        }
+        let count = |list: &dyn Fn()| {
+            MANIFESTS_READ.set(0);
+            list();
+            MANIFESTS_READ.get()
+        };
+        assert_eq!(count(&|| drop(Capture::recent(&fixture.0, 3))), 3);
+        assert_eq!(count(&|| drop(newest_saved_bundle(&fixture.0))), 1);
+
+        // A name without a time could be the newest, so its manifest has to say.
+        fixture.bundle("renamed by hand", 100 * HOUR);
+        assert_eq!(Capture::recent(&fixture.0, 1)[0].id(), "renamed by hand");
+        assert_eq!(count(&|| drop(Capture::recent(&fixture.0, 3))), 3);
+    }
+
+    #[test]
+    fn keeps_the_order_when_the_clock_steps_back_during_a_save() {
+        const MINUTE: u64 = 60_000;
+        let fixture = Fixture::new();
+        let newest = fixture.bundle("bespoke-0-a", 50 * MINUTE);
+        set_modified(&newest, 30 * MINUTE);
+        let older = fixture.bundle(&format!("bespoke-{}-b", 35 * MINUTE), 40 * MINUTE);
+        set_modified(&older, 40 * MINUTE);
+        assert_eq!(Capture::recent(&fixture.0, 1)[0].id(), "bespoke-0-a");
+        assert_eq!(
+            newest_saved_bundle(&fixture.0).unwrap(),
+            newest.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn keeps_listing_while_captures_are_saved_and_deleted() {
+        let fixture = Fixture::new();
+        for i in 0..20 {
+            fixture.bundle(&format!("bespoke-{i}-kept"), 1_000 + i * 10);
+        }
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut i = 0;
+                while !done.load(Ordering::Relaxed) {
+                    let dir = fixture.bundle(&format!("bespoke-{i}-brief"), 1_000 + i % 300);
+                    fs::remove_dir_all(dir).unwrap();
+                    i += 1;
+                }
+            });
+            for _ in 0..100 {
+                let found = Capture::recent(&fixture.0, usize::MAX);
+                let kept = found.iter().filter(|c| c.id().ends_with("kept")).count();
+                let sorted = found.is_sorted_by_key(|c| std::cmp::Reverse(c.created_at_ms()));
+                let ten = Capture::recent(&fixture.0, 10).len();
+                if (kept, sorted, ten) != (20, true, 10) {
+                    done.store(true, Ordering::Relaxed);
+                    panic!("{kept} kept, sorted: {sorted}, {ten} of 10");
+                }
+            }
+            done.store(true, Ordering::Relaxed);
+        });
     }
 
     #[test]

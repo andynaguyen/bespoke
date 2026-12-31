@@ -1,14 +1,16 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{Local, TimeZone};
+use chrono::{Local, NaiveDate, TimeZone};
 use gpui::{
-    Animation, AnimationExt, AnyElement, Context, Entity, FontWeight, ScrollHandle, SharedString,
-    Subscription, Task, Window, canvas, div, prelude::*, px, relative,
+    Animation, AnimationExt, AnyElement, Context, ElementId, Entity, FocusHandle, FontWeight,
+    KeyDownEvent, ListAlignment, ListState, Pixels, Point, ScrollHandle, SharedString, Size,
+    Subscription, Task, Window, div, list, prelude::*, px, relative,
 };
-use gpui_component::scroll::ScrollableElement;
+use gpui_component::scroll::{ScrollableElement, ScrollbarHandle};
 
 use crate::app_handle::{AppEvent, AppHandle};
 use crate::i18n::t;
@@ -16,7 +18,8 @@ use crate::managers::history::{HistoryEntry, HistoryManager, HistoryUpdatePayloa
 use crate::managers::transcription::TranscriptionManager;
 use crate::ui::audio_player::{self, PlayerState, audio_player};
 use crate::ui::components::{
-    Button, ButtonSize, ButtonVariant, KeyboardFocus, RowDirection, Typography, group_title, icon,
+    Button, ButtonSize, ButtonVariant, KeyboardFocus, RowDirection, Typography, focus_handle_for,
+    group_title, icon,
 };
 use crate::ui::dates;
 use crate::ui::event_bus::event_bus;
@@ -25,12 +28,37 @@ use crate::ui::theme::{Alpha, CONTROL_HEIGHT, palette, radius};
 use crate::ui::toast;
 
 const PAGE_SIZE: usize = 30;
+/// How far past the visible rows the list measures. It covers a page of two-line rows, so the
+/// scrollbar's thumb fits the loaded rows, and a fast scroll never outruns them.
+const MEASURE_AHEAD: Pixels = px(2000.);
+/// How close to the last loaded row the list gets before the next page loads.
+const LOAD_AHEAD: usize = 5;
 const INSPECTOR_WIDTH: f32 = 300.;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum CopyKind {
     Pasted,
     Raw,
+}
+
+/// The list's scrollbar, which doesn't tell the list when a drag starts. The list would hold its
+/// height for the drag and add the height of each page loaded meanwhile to the scroll position, so
+/// a drag that reached the last loaded rows would run to the end of the history.
+#[derive(Clone)]
+struct ListScrollbar(ListState);
+
+impl ScrollbarHandle for ListScrollbar {
+    fn offset(&self) -> Point<Pixels> {
+        self.0.offset()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.0.set_offset(offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.0.content_size()
+    }
 }
 
 pub struct HistoryPage {
@@ -40,7 +68,8 @@ pub struct HistoryPage {
     has_more: bool,
     selected: Option<i64>,
     last_inspected: Option<i64>,
-    list_scroll: ScrollHandle,
+    /// Has one item for each of `entries`, in the same order.
+    list: ListState,
     inspector_scroll: ScrollHandle,
     players: HashMap<i64, Entity<PlayerState>>,
     copied: HashSet<(i64, CopyKind)>,
@@ -74,7 +103,7 @@ impl HistoryPage {
             has_more: true,
             selected: None,
             last_inspected: None,
-            list_scroll: ScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, MEASURE_AHEAD),
             inspector_scroll: ScrollHandle::new(),
             players: HashMap::new(),
             copied: HashSet::new(),
@@ -101,19 +130,32 @@ impl HistoryPage {
             })
             .await;
             let _ = this.update(cx, |this, cx| {
-                match result {
-                    Ok(page) => {
-                        if cursor.is_none() {
-                            this.entries = page.entries;
-                        } else {
-                            this.entries.extend(page.entries);
-                        }
-                        this.has_more = page.has_more;
-                    }
-                    Err(e) => log::error!("Failed to load history: {e}"),
-                }
                 this.loading = false;
                 this.loading_more = false;
+                match result {
+                    Ok(page) => {
+                        let loaded = if cursor.is_none() {
+                            this.entries.clear();
+                            0
+                        } else {
+                            this.entries.len()
+                        };
+                        // A page that no longer continues the list would repeat or skip entries.
+                        if cursor == this.entries.last().map(|e| e.id) {
+                            this.entries.extend(page.entries);
+                            this.has_more = page.has_more;
+                            this.rows_changed(loaded..this.list.item_count(), cx);
+                        }
+                    }
+                    Err(e) => {
+                        log::error!("Failed to load history: {e}");
+                        // Drawing the end of the list asks for the page again, so leave the
+                        // retry to the next scroll or it would repeat without a pause.
+                        if cursor.is_some() {
+                            return;
+                        }
+                    }
+                }
                 cx.notify();
             });
         })
@@ -122,14 +164,32 @@ impl HistoryPage {
 
     fn apply_update(&mut self, update: HistoryUpdatePayload, cx: &mut Context<Self>) {
         match update {
-            HistoryUpdatePayload::Added { entry } => self.entries.insert(0, entry),
+            HistoryUpdatePayload::Added { entry } => {
+                self.entries.insert(0, entry);
+                // The row that was first gives its day header to the new one.
+                self.rows_changed(0..self.list.item_count().min(1), cx);
+            }
             HistoryUpdatePayload::Updated { entry } => {
-                if let Some(existing) = self.entries.iter_mut().find(|e| e.id == entry.id) {
-                    *existing = entry;
+                if let Some(index) = self.entries.iter().position(|e| e.id == entry.id) {
+                    self.entries[index] = entry;
+                    // The list measures the rows in view on every frame. Replacing the top one
+                    // would scroll to its start.
+                    if index != self.list.logical_scroll_top().item_ix {
+                        self.rows_changed(index..index + 1, cx);
+                    }
                 }
             }
         }
         cx.notify();
+    }
+
+    /// Tells the list that its rows in `old` changed to match `entries`.
+    fn rows_changed(&self, old: Range<usize>, cx: &Context<Self>) {
+        // With its focus handle, a focused row stays in the window's key path while scrolled out
+        // of view. Without it, Tab, Cmd+W and the other shortcuts would stop working.
+        splice_rows(&self.list, old, &self.entries, |id| {
+            Some(focus_handle_for(row_id(id), cx))
+        });
     }
 
     fn copy(&mut self, id: i64, kind: CopyKind, cx: &mut Context<Self>) {
@@ -169,7 +229,9 @@ impl HistoryPage {
         let Some(index) = self.entries.iter().position(|e| e.id == id) else {
             return;
         };
+        let changed = rows_changed_by_removing(&self.entries, index);
         self.entries.remove(index);
+        self.rows_changed(changed, cx);
         self.select(neighbor_of_removed(&self.entries, index), cx);
         self.players.remove(&id);
         cx.notify();
@@ -332,8 +394,51 @@ impl HistoryPage {
             .or_else(|| self.entries.first())
     }
 
+    /// Moves the keyboard's focus to a row. Tab reaches only the rows in view, and the arrow keys
+    /// reach the rest.
+    fn focus_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(entry) = self.entries.get(index) {
+            window.focus(&focus_handle_for(row_id(entry.id), cx));
+            self.list.scroll_to_reveal_item(index);
+            cx.notify();
+        }
+    }
+
+    /// One item of the list: an entry, under its day's header when it's the first of that day.
+    fn render_item(
+        &mut self,
+        index: usize,
+        selected: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.has_more && index + LOAD_AHEAD >= self.entries.len() {
+            self.load_page(self.entries.last().map(|e| e.id), cx);
+        }
+        let Some(entry) = self.entries.get(index) else {
+            return div().into_any_element();
+        };
+        let header = starts_day(&self.entries, index).then(|| {
+            div()
+                .px(px(20.))
+                .pt_4()
+                .pb(px(6.))
+                .text_px(11.)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(palette(cx).mid_gray)
+                .child(capitalize(&dates::day_label(day_of(entry))))
+        });
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(header)
+            .child(self.render_row(index, entry, Some(entry.id) == selected, cx))
+            .into_any_element()
+    }
+
     fn render_row(
         &self,
+        index: usize,
         entry: &HistoryEntry,
         selected: bool,
         cx: &mut Context<Self>,
@@ -357,7 +462,7 @@ impl HistoryPage {
             )
         };
         div()
-            .id(SharedString::from(format!("entry-{id}")))
+            .id(row_id(id))
             .flex()
             .row_dir()
             .items_start()
@@ -378,6 +483,13 @@ impl HistoryPage {
             })
             .keyboard_focus(cx)
             .on_click(cx.listener(move |this, _, _, cx| this.select(Some(id), cx)))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "up" if index > 0 => this.focus_row(index - 1, window, cx),
+                    "down" => this.focus_row(index + 1, window, cx),
+                    _ => {}
+                }
+            }))
             .child(
                 div()
                     .w(px(64.))
@@ -711,6 +823,44 @@ impl HistoryPage {
     }
 }
 
+fn row_id(entry: i64) -> ElementId {
+    SharedString::from(format!("entry-{entry}")).into()
+}
+
+fn day_of(entry: &HistoryEntry) -> NaiveDate {
+    Local
+        .timestamp_opt(entry.timestamp, 0)
+        .single()
+        .map(|d| d.date_naive())
+        .unwrap_or_default()
+}
+
+/// Whether a row shows its day's header, because it's the newest of that day.
+fn starts_day(entries: &[HistoryEntry], index: usize) -> bool {
+    index == 0 || day_of(&entries[index - 1]) != day_of(&entries[index])
+}
+
+/// The row to remove, and the next one too when it takes over the day's header.
+fn rows_changed_by_removing(entries: &[HistoryEntry], index: usize) -> Range<usize> {
+    let next = index + 1;
+    let gets_header =
+        next < entries.len() && starts_day(entries, index) && !starts_day(entries, next);
+    index..next + usize::from(gets_header)
+}
+
+/// Replaces the list's rows in `old` with the entries now in their place. The list measures the new
+/// rows, and keeps its scroll position and the heights of the others.
+fn splice_rows(
+    list: &ListState,
+    old: Range<usize>,
+    entries: &[HistoryEntry],
+    focus: impl Fn(i64) -> Option<FocusHandle>,
+) {
+    let after = list.item_count() - old.end;
+    let new = old.start..entries.len() - after;
+    list.splice_focusable(old, entries[new].iter().map(|entry| focus(entry.id)));
+}
+
 fn post_processed_text(entry: &HistoryEntry) -> Option<&str> {
     entry
         .post_processed_text
@@ -817,65 +967,97 @@ impl Render for HistoryPage {
         }
 
         let selected_id = self.selected_entry().map(|e| e.id);
-        let mut list: Vec<AnyElement> = Vec::new();
-        let mut last_day = None;
-        for entry in self.entries.clone() {
-            let day = Local
-                .timestamp_opt(entry.timestamp, 0)
-                .single()
-                .map(|d| d.date_naive())
-                .unwrap_or_default();
-            if last_day != Some(day) {
-                last_day = Some(day);
-                list.push(
-                    div()
-                        .px(px(20.))
-                        .pt_4()
-                        .pb(px(6.))
-                        .text_px(11.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.mid_gray)
-                        .child(capitalize(&dates::day_label(day)))
-                        .into_any_element(),
-                );
-            }
-            list.push(self.render_row(&entry, Some(entry.id) == selected_id, cx));
-        }
-
-        let has_more = self.has_more && !self.loading_more;
-        let last_id = self.entries.last().map(|e| e.id);
-        let entity = cx.entity().downgrade();
-        let sentinel = canvas(
-            move |bounds, window, cx| {
-                if has_more && bounds.top() < window.viewport_size().height {
-                    let entity = entity.clone();
-                    cx.defer(move |cx| {
-                        let _ = entity.update(cx, |this, cx| this.load_page(last_id, cx));
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .h_1()
-        .w_full();
-
+        let rows = list(
+            self.list.clone(),
+            cx.processor(move |this, index, _, cx| this.render_item(index, selected_id, cx)),
+        );
         root.child(
             div()
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .child(
-                    div()
-                        .id("history-list")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.list_scroll)
-                        .flex()
-                        .flex_col()
-                        .children(list)
-                        .child(sentinel),
-                )
-                .vertical_scrollbar(&self.list_scroll),
+                .child(rows.size_full())
+                .vertical_scrollbar(&ListScrollbar(self.list.clone())),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::ListOffset;
+
+    const DAY: i64 = 24 * 60 * 60;
+
+    fn entry(id: i64, days_ago: i64) -> HistoryEntry {
+        HistoryEntry {
+            id,
+            file_name: String::new(),
+            // Noon UTC, so entries a day apart are on different days in every time zone.
+            timestamp: 20_000 * DAY + DAY / 2 - days_ago * DAY,
+            title: String::new(),
+            transcription_text: String::new(),
+            post_processed_text: None,
+            post_process_prompt: None,
+            post_process_requested: false,
+            app_name: None,
+            bundle_id: None,
+        }
+    }
+
+    /// Ids 5 and 4 today, 3 yesterday, 2 and 1 the day before, scrolled 10 px into 2.
+    fn scrolled() -> (Vec<HistoryEntry>, ListState) {
+        let entries = vec![
+            entry(5, 0),
+            entry(4, 0),
+            entry(3, 1),
+            entry(2, 2),
+            entry(1, 2),
+        ];
+        let list = ListState::new(entries.len(), ListAlignment::Top, MEASURE_AHEAD);
+        list.scroll_to(ListOffset {
+            item_ix: 3,
+            offset_in_item: px(10.),
+        });
+        (entries, list)
+    }
+
+    fn top(entries: &[HistoryEntry], list: &ListState) -> (i64, Pixels) {
+        assert_eq!(list.item_count(), entries.len());
+        let top = list.logical_scroll_top();
+        (entries[top.item_ix].id, top.offset_in_item)
+    }
+
+    #[test]
+    fn the_list_holds_its_place_as_entries_come_and_go() {
+        let (mut entries, list) = scrolled();
+
+        entries.insert(0, entry(6, 0));
+        splice_rows(&list, 0..1, &entries, |_| None);
+        assert_eq!(top(&entries, &list), (2, px(10.)));
+
+        entries.extend([entry(0, 2), entry(-1, 3)]);
+        splice_rows(&list, 6..6, &entries, |_| None);
+        assert_eq!(top(&entries, &list), (2, px(10.)));
+
+        for id in [6, 4, 3, -1] {
+            let index = entries.iter().position(|e| e.id == id).unwrap();
+            let changed = rows_changed_by_removing(&entries, index);
+            entries.remove(index);
+            splice_rows(&list, changed, &entries, |_| None);
+        }
+        assert_eq!(top(&entries, &list), (2, px(10.)));
+    }
+
+    #[test]
+    fn removing_a_days_newest_entry_changes_the_row_that_gets_its_header() {
+        let (entries, _) = scrolled();
+        let starts: Vec<bool> = (0..5).map(|i| starts_day(&entries, i)).collect();
+        assert_eq!(starts, [true, false, true, true, false]);
+        assert_eq!(rows_changed_by_removing(&entries, 0), 0..2);
+        assert_eq!(rows_changed_by_removing(&entries, 1), 1..2);
+        assert_eq!(rows_changed_by_removing(&entries, 2), 2..3);
+        assert_eq!(rows_changed_by_removing(&entries, 4), 4..5);
+        assert_eq!(rows_changed_by_removing(&entries[..1], 0), 0..1);
     }
 }

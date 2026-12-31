@@ -1,7 +1,9 @@
-use std::process::Command;
-
 use log::debug;
 use parking_lot::Mutex;
+
+use device::{CoreAudio, Speakers};
+
+mod device;
 
 const LOWEST_UNMUTED_VOLUME: u32 = 1;
 
@@ -10,6 +12,8 @@ static LOWERING: Mutex<Lowering> = Mutex::new(Lowering {
     undo: None,
     closed: false,
 });
+
+static SPEAKERS: Speakers<CoreAudio> = Speakers::new(CoreAudio);
 
 /// Keeps the output down for one recording. Recordings can overlap, and dropping the last hold
 /// puts the output back.
@@ -128,33 +132,12 @@ fn plan(percent: u8, before: Output) -> Option<(Change, Change)> {
 }
 
 fn read_output() -> Output {
-    let script = [
-        "-e",
-        "set s to get volume settings",
-        "-e",
-        r#"return (output volume of s as text) & "," & (output muted of s as text)"#,
-    ];
-    match Command::new("osascript").args(script).output() {
-        Ok(out) if out.status.success() => parse_output(&String::from_utf8_lossy(&out.stdout)),
-        _ => Output::default(),
-    }
-}
-
-fn parse_output(text: &str) -> Output {
-    let (volume, muted) = text.trim().split_once(',').unwrap_or_default();
-    Output {
-        volume: volume.parse().ok(),
-        muted: muted.parse().ok(),
-    }
+    SPEAKERS.read()
 }
 
 fn run(change: Change) {
     debug!("Changing the system output: {change:?}");
-    let script = match change {
-        Change::Mute(muted) => format!("set volume output muted {muted}"),
-        Change::Volume(volume) => format!("set volume output volume {volume}"),
-    };
-    let _ = Command::new("osascript").args(["-e", &script]).output();
+    SPEAKERS.apply(change);
 }
 
 #[cfg(test)]
@@ -198,19 +181,6 @@ mod tests {
             plan(0, fixed),
             Some((Change::Mute(true), Change::Mute(false)))
         );
-    }
-
-    #[test]
-    fn parses_what_osascript_prints() {
-        assert_eq!(parse_output("60,false\n"), AUDIBLE);
-        assert_eq!(
-            parse_output("missing value,true\n"),
-            Output {
-                volume: None,
-                muted: Some(true)
-            }
-        );
-        assert_eq!(parse_output(""), Output::default());
     }
 
     #[derive(Default)]

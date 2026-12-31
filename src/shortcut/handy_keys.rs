@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -43,19 +43,32 @@ enum ManagerCommand {
         binding_id: String,
         response: Sender<Reply>,
     },
+    /// Hotkey events are waiting in the manager. This only wakes the thread that takes them.
+    HotkeyEventsReady,
     Shutdown,
 }
 
 struct ManagerQueue {
-    commands: Mutex<Sender<ManagerCommand>>,
+    commands: Arc<Sender<ManagerCommand>>,
     overdue_reply: Mutex<Option<Receiver<Reply>>>,
 }
 
 impl ManagerQueue {
     fn new(commands: Sender<ManagerCommand>) -> Self {
         Self {
-            commands: Mutex::new(commands),
+            commands: Arc::new(commands),
             overdue_reply: Mutex::new(None),
+        }
+    }
+
+    /// Wakes the manager thread to take hotkey events. It holds the queue weakly, so the thread
+    /// still ends when the queue drops.
+    fn waker(&self) -> impl Fn() + Send + 'static {
+        let commands: Weak<Sender<ManagerCommand>> = Arc::downgrade(&self.commands);
+        move || {
+            if let Some(commands) = commands.upgrade() {
+                let _ = commands.send(ManagerCommand::HotkeyEventsReady);
+            }
         }
     }
 
@@ -69,8 +82,6 @@ impl ManagerQueue {
     ) -> Result<(), RequestError> {
         let (tx, rx) = mpsc::channel();
         self.commands
-            .lock()
-            .map_err(|_| RequestError::Failed("Failed to lock the manager's commands".into()))?
             .send(command(tx))
             .map_err(|_| RequestError::ManagerStopped)?;
 
@@ -120,12 +131,25 @@ pub struct FrontendKeyEvent {
 
 impl HandyKeysState {
     pub fn new(app: AppHandle) -> Result<Self, String> {
+        Self::start(
+            |wake| HotkeyManager::new_with_blocking(wake).map_err(|e| e.to_string()),
+            move |binding_id, is_pressed| handle_shortcut_event(&app, binding_id, is_pressed),
+        )
+    }
+
+    /// Runs the manager that `create` makes on its own thread, which calls `on_shortcut` with
+    /// each binding pressed or released.
+    fn start(
+        create: impl FnOnce(Box<dyn Fn() + Send>) -> Result<HotkeyManager, String> + Send + 'static,
+        on_shortcut: impl Fn(&str, bool) + Send + 'static,
+    ) -> Result<Self, String> {
         let (cmd_tx, cmd_rx) = mpsc::channel::<ManagerCommand>();
         let (ready_tx, ready_rx) = mpsc::channel();
 
-        let app_clone = app.clone();
+        let manager = ManagerQueue::new(cmd_tx);
+        let wake = Box::new(manager.waker());
         let thread_handle = thread::spawn(move || {
-            Self::manager_thread(cmd_rx, app_clone, ready_tx);
+            Self::manager_thread(cmd_rx, move || create(wake), on_shortcut, ready_tx);
         });
 
         ready_rx
@@ -133,7 +157,7 @@ impl HandyKeysState {
             .map_err(|_| "Shortcut manager stopped during initialization".to_string())??;
 
         Ok(Self {
-            manager: ManagerQueue::new(cmd_tx),
+            manager,
             thread_handle: Mutex::new(Some(thread_handle)),
             recording_listener: Mutex::new(None),
             recording_running: Arc::new(AtomicBool::new(false)),
@@ -142,12 +166,13 @@ impl HandyKeysState {
 
     fn manager_thread(
         cmd_rx: Receiver<ManagerCommand>,
-        app: AppHandle,
+        create: impl FnOnce() -> Result<HotkeyManager, String>,
+        on_shortcut: impl Fn(&str, bool),
         ready: Sender<Result<(), String>>,
     ) {
         info!("handy-keys manager thread started");
 
-        let manager = match HotkeyManager::new_with_blocking() {
+        let manager = match create() {
             Ok(m) => m,
             Err(e) => {
                 error!("Failed to create HotkeyManager: {}", e);
@@ -160,6 +185,8 @@ impl HandyKeysState {
         let mut binding_to_hotkey: HashMap<String, HotkeyId> = HashMap::new();
         let mut hotkey_to_binding: HashMap<HotkeyId, (String, String)> = HashMap::new();
 
+        // Take every waiting hotkey event before each command. A release must reach its binding
+        // before an unregister queued ahead of it removes the binding.
         loop {
             while let Some(event) = manager.try_recv() {
                 if let Some((binding_id, hotkey_string)) = hotkey_to_binding.get(&event.id) {
@@ -168,11 +195,11 @@ impl HandyKeysState {
                         binding_id, hotkey_string, event.state
                     );
                     let is_pressed = event.state == HotkeyState::Pressed;
-                    handle_shortcut_event(&app, binding_id, is_pressed);
+                    on_shortcut(binding_id, is_pressed);
                 }
             }
 
-            match cmd_rx.recv_timeout(std::time::Duration::from_millis(10)) {
+            match cmd_rx.recv() {
                 Ok(cmd) => match cmd {
                     ManagerCommand::Register {
                         binding_id,
@@ -200,13 +227,13 @@ impl HandyKeysState {
                         );
                         let _ = response.send(result);
                     }
+                    ManagerCommand::HotkeyEventsReady => {}
                     ManagerCommand::Shutdown => {
                         info!("handy-keys manager thread shutting down");
                         break;
                     }
                 },
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(mpsc::RecvError) => {
                     info!("Command channel disconnected, shutting down");
                     break;
                 }
@@ -377,9 +404,7 @@ impl Drop for HandyKeysState {
     fn drop(&mut self) {
         self.recording_running.store(false, Ordering::SeqCst);
 
-        if let Ok(sender) = self.manager.commands.lock() {
-            let _ = sender.send(ManagerCommand::Shutdown);
-        }
+        let _ = self.manager.commands.send(ManagerCommand::Shutdown);
 
         if let Ok(mut handle) = self.thread_handle.lock()
             && let Some(h) = handle.take()
@@ -527,6 +552,9 @@ pub fn stop_handy_keys_recording(app: AppHandle) -> Result<(), String> {
     super::resume_all_shortcuts(&app);
     result
 }
+
+#[cfg(test)]
+mod thread_tests;
 
 #[cfg(test)]
 mod tests {
