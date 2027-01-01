@@ -22,7 +22,8 @@ use objc2_quartz_core::CALayer;
 
 use crate::annotate::capture::SharedCaptureTelemetry;
 use crate::annotate::sketch::{
-    ink_opacity, pin_pulse, slice_laser_window, smooth_ink_points, smooth_laser_points,
+    LIVE_INK_SIZE, ink_opacity, pin_pulse, slice_laser_window, smooth_ink_points,
+    smooth_laser_points,
 };
 
 const TAIL_DURATION_SEC: f32 = 0.42;
@@ -674,11 +675,12 @@ impl OverlayPipelines {
 }
 
 fn overlay_library(device: &metal::DeviceRef) -> Result<metal::Library, String> {
+    let source = format!(
+        "#define LIVE_INK_SIZE {LIVE_INK_SIZE:?}f\n{}",
+        include_str!("laser_overlay.metal")
+    );
     device
-        .new_library_with_source(
-            include_str!("laser_overlay.metal"),
-            &metal::CompileOptions::new(),
-        )
+        .new_library_with_source(&source, &metal::CompileOptions::new())
         .map_err(|e| format!("Could not load laser shader library: {e}"))
 }
 

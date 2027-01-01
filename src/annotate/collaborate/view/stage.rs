@@ -9,7 +9,9 @@ use gpui::{
 use super::super::agent_color;
 use super::super::control::shows_cursor;
 use super::super::hub::{Caption, Snapshot};
-use super::super::outline::{EDGE_SIZE, INK_SIZE, Outline, RING_PAD, first_part};
+use super::super::outline::{
+    Ink, Outline, RING_PAD, WIDEST_INK, first_part, pen_progress, with_pressure,
+};
 use super::cursor::{AgentCursor, Clock, FADE, NameSide, REDRAW_TO_FADE_AFTER, pointer};
 use super::{AGENT_CHARS, Display, float_click_through, open_window};
 use crate::annotate::capsule::EDGE_GAP;
@@ -219,7 +221,7 @@ impl Stage {
 }
 
 struct Drawing {
-    path: Vec<[f32; 2]>,
+    ink: Ink,
     is_done: bool,
     pen: Option<Pen>,
 }
@@ -235,38 +237,38 @@ impl Stage {
         let path = outline.ink_path(self.to.ring?, self.visible_area);
         let started = self.ink_started?;
         let rests_at = *path.last()?;
+        let ink = with_pressure(&path);
         if clock.reduce_motion() {
             return Some(Drawing {
-                path,
+                ink,
                 is_done: true,
                 pen: None,
             });
         }
         let time = outline.draw_time();
         let t = clock.part_done(started, time);
-        let path = first_part(&path, t * t * (3. - 2. * t));
+        let ink = first_part(&ink, pen_progress(t));
         let opacity = clock.part_done(started, PEN_APPEARS) - clock.part_done(started + time, FADE);
         let pen = Pen {
-            at: *path.last()?,
+            at: ink.last()?.at,
             rests_at,
             opacity,
         };
         let pen = Some(pen).filter(|pen| self.shows_pen && pen.opacity > 0.);
         Some(Drawing {
-            path,
+            ink,
             is_done: t >= 1. && clock.part_done(started + time, FADE) >= 1.,
             pen,
         })
     }
 }
 
-fn painted(path: Vec<[f32; 2]>, color: AgentColor) -> gpui::Div {
-    let (edge, color) = (agent_edge(color), agent(color));
+fn painted(ink: Ink, color: AgentColor) -> gpui::Div {
+    let color = agent(color);
     let paint = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            ink::paint(&path, bounds.origin, EDGE_SIZE, edge, window);
-            ink::paint(&path, bounds.origin, INK_SIZE, color, window);
+            ink::paint_live(&ink, bounds.origin, color, window);
         },
     );
     div()
@@ -333,8 +335,8 @@ fn place(
         };
         let path = outline.ink_path(ring, area);
         let covers_ink = |&[x, y]: &[f32; 2]| {
-            let edge = EDGE_SIZE / 2.;
-            let card = [x - edge, y - edge, w + EDGE_SIZE, h + EDGE_SIZE];
+            let edge = WIDEST_INK / 2.;
+            let card = [x - edge, y - edge, w + WIDEST_INK, h + WIDEST_INK];
             path.iter().any(|&[x, y]| touches([x, y, 0., 0.], card))
         };
         [
@@ -460,7 +462,7 @@ impl Render for Stage {
                 )
         });
         let mark: Option<AnyElement> = match drawing {
-            Some(Drawing { path, .. }) => Some(painted(path, color).into_any_element()),
+            Some(Drawing { ink, .. }) => Some(painted(ink, color).into_any_element()),
             None => ring.map(|ring| fade(ring, "ring").into_any_element()),
         };
         div()

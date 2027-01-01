@@ -569,7 +569,7 @@ impl Turn<'_> {
             ),
             Objection::UserFirst => format!(
                 "{tool} did nothing. They said or drew something, and you haven't answered. Call \
-                 `wait_for_user` to hear them, or answer with `show`, before you go on."
+                 `wait_for_user` if you haven't heard it, then answer with `show` before you go on."
             ),
         })
     }

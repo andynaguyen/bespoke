@@ -1,6 +1,6 @@
 use gpui::{FillOptions, FillRule, Hsla, PathBuilder, PathStyle, Pixels, Point, Window, point, px};
 
-use crate::annotate::sketch::freehand_outline;
+use crate::annotate::sketch::{LIVE_INK_SIZE, PenPoint, freehand_outline, pen_outline};
 
 pub fn paint(
     points: &[[f32; 2]],
@@ -9,7 +9,15 @@ pub fn paint(
     color: Hsla,
     window: &mut Window,
 ) {
-    let outline: Vec<_> = freehand_outline(points, size)
+    fill(&freehand_outline(points, size), origin, color, window);
+}
+
+pub fn paint_live(points: &[PenPoint], origin: Point<Pixels>, color: Hsla, window: &mut Window) {
+    fill(&pen_outline(points, LIVE_INK_SIZE), origin, color, window);
+}
+
+fn fill(outline: &[[f32; 2]], origin: Point<Pixels>, color: Hsla, window: &mut Window) {
+    let outline: Vec<_> = outline
         .iter()
         .map(|[x, y]| origin + point(px(*x), px(*y)))
         .collect();

@@ -104,6 +104,20 @@ pub enum Objection {
     UserFirst,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum AgentReply {
+    #[default]
+    NotOwed,
+    Owed,
+    OwedAfterShortWait,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Listened {
+    pub messages: Vec<Message>,
+    pub cut_short: bool,
+}
+
 #[derive(Default)]
 pub struct State {
     pub phase: Phase,
@@ -116,7 +130,7 @@ pub struct State {
     permissions: Permissions,
     using: Option<(String, u64)>,
     cursor: Option<Cursor>,
-    unanswered_words: bool,
+    reply: AgentReply,
     clock: Option<Instant>,
     called: Option<Instant>,
     waiting: usize,
@@ -229,8 +243,18 @@ impl State {
     }
 
     fn deliver(&mut self) -> Vec<Message> {
-        self.unanswered_words |= !self.messages.is_empty();
+        if !self.messages.is_empty() {
+            self.reply = AgentReply::Owed;
+        }
         self.messages.drain(..).collect()
+    }
+
+    fn take_short_wait(&mut self) -> bool {
+        let available = self.reply == AgentReply::Owed;
+        if available {
+            self.reply = AgentReply::OwedAfterShortWait;
+        }
+        available
     }
 
     fn finish(&mut self, ending: Ending) -> Option<Ears> {
@@ -504,7 +528,7 @@ impl Hub {
                 text: caption.text.clone(),
             });
             state.captions.push(caption);
-            state.unanswered_words = false;
+            state.reply = AgentReply::NotOwed;
         });
         number
     }
@@ -628,23 +652,58 @@ impl Hub {
     /// Waits until the user has said or drawn something, `session` ends, or `soon` passes. When
     /// they're in the middle of a sentence it waits on, up to `late`.
     pub async fn next_messages(&self, session: u64, soon: Instant, late: Instant) -> Vec<Message> {
+        self.hear_out(session, soon, late, None).await.messages
+    }
+
+    pub async fn next_messages_or_stop_early(
+        &self,
+        session: u64,
+        soon: Instant,
+        late: Instant,
+        short_wait: Duration,
+    ) -> Listened {
+        self.hear_out(session, soon, late, Some(short_wait)).await
+    }
+
+    async fn hear_out(
+        &self,
+        session: u64,
+        asked: Instant,
+        late: Instant,
+        short_wait: Option<Duration>,
+    ) -> Listened {
         let mut revision = self.revision.subscribe();
         let _listening = self.listen(session);
+        let mut short: Option<Instant> = None;
         loop {
             revision.borrow_and_update();
             let now = Instant::now();
             let until = {
                 let mut state = self.lock();
                 if state.session != session {
-                    return Vec::new();
+                    return Listened {
+                        messages: Vec::new(),
+                        cut_short: false,
+                    };
                 }
+                if state.reply == AgentReply::NotOwed {
+                    short = None;
+                } else if let Some(short_wait) = short_wait
+                    && state.take_short_wait()
+                {
+                    short = Some(now + short_wait);
+                }
+                let soon = short.map_or(asked, |short| short.min(asked));
                 let late = state.ended.map_or(late, |at| late.min(at + LAST_WORDS));
                 let busy = state.busy();
                 let over = state.phase != Phase::Live && !busy;
                 let answered = !state.messages.is_empty() && !busy;
                 let quiet = now >= soon && !busy && !state.composer.has_marks();
                 if over || answered || quiet || now >= late {
-                    return state.deliver();
+                    return Listened {
+                        messages: state.deliver(),
+                        cut_short: short.is_some(),
+                    };
                 }
                 if now >= soon { late } else { soon.min(late) }
             };
@@ -715,7 +774,7 @@ impl Hub {
         let state = self.lock();
         if state.busy() || state.composer.has_marks() {
             Interruption::Busy
-        } else if state.unanswered_words {
+        } else if state.reply != AgentReply::NotOwed {
             Interruption::Unanswered
         } else {
             Interruption::None
@@ -730,15 +789,11 @@ impl Hub {
         if !state.permissions.may_use(wanted) {
             return Some(Objection::NotAllowed);
         }
-        let unanswered = state.unanswered_words
+        let unanswered = state.reply != AgentReply::NotOwed
             || state.busy()
             || state.composer.has_marks()
             || !state.messages.is_empty();
         (how == Use::Act && unanswered).then_some(Objection::UserFirst)
-    }
-
-    pub fn release(&self, session: u64) {
-        self.update(session, |state| state.unanswered_words = false);
     }
 
     pub fn decide(&self, pid: i32, decision: Decision) -> Option<AppRule> {

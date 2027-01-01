@@ -799,26 +799,75 @@ pub fn smooth_laser_points(points: &[([f32; 2], f32)]) -> Vec<([f32; 2], f32)> {
     curve
 }
 
+pub const LIVE_INK_SIZE: f32 = 4.5;
+pub const FIRST_PRESSURE: f32 = 0.85;
+pub const MOST_PRESSURE: f32 = 1.08;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PenPoint {
+    pub at: [f32; 2],
+    pub pressure: f32,
+}
+
+pub fn next_pressure(pressure: f32, moved_since_last_sample: f32) -> f32 {
+    let speed = (moved_since_last_sample / 14.0).clamp(0.0, 1.0);
+    let target = MOST_PRESSURE - 0.36 * speed;
+    pressure + (target - pressure) * 0.32
+}
+
+pub fn pen_outline(points: &[PenPoint], size: f32) -> Vec<[f32; 2]> {
+    const CAP_STEPS: usize = 8;
+    let mut line = points.to_vec();
+    line.dedup_by_key(|point| point.at);
+    let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
+        return Vec::new();
+    };
+    let side = |i: usize| {
+        let (from, to) = (
+            line[i.saturating_sub(1)].at,
+            line[(i + 1).min(line.len() - 1)].at,
+        );
+        let length = distance(from, to);
+        let across = if length > f32::EPSILON {
+            mul(normal(sub(to, from)), length.recip())
+        } else {
+            [0.0, 1.0]
+        };
+        mul(across, size * line[i].pressure / 2.0)
+    };
+    let cap = |center: [f32; 2], from: [f32; 2]| {
+        (1..CAP_STEPS).map(move |step| {
+            let angle = PI * step as f32 / CAP_STEPS as f32;
+            rotate(add(center, from), center, angle)
+        })
+    };
+    let end = line.len() - 1;
+    let mut outline: Vec<_> = (0..=end).map(|i| add(line[i].at, side(i))).collect();
+    outline.extend(cap(last.at, side(end)));
+    outline.extend((0..=end).rev().map(|i| sub(line[i].at, side(i))));
+    outline.extend(cap(first.at, mul(side(0), -1.0)));
+    outline.push(outline[0]);
+    outline
+}
+
 pub fn smooth_ink_points(points: &[[f32; 2]]) -> Vec<([f32; 2], f32)> {
     if points.is_empty() {
         return Vec::new();
     }
     if points.len() == 1 {
-        return vec![(points[0], 0.85)];
+        return vec![(points[0], FIRST_PRESSURE)];
     }
     let streamline_alpha = 0.45_f32;
     let mut filtered = Vec::with_capacity(points.len() + 1);
-    filtered.push((points[0], 0.85_f32));
-    let mut pressure = 0.85_f32;
+    filtered.push((points[0], FIRST_PRESSURE));
+    let mut pressure = FIRST_PRESSURE;
     for &pt in &points[1..] {
         let prev = filtered.last().unwrap().0;
         let next_pt = lerp(prev, pt, streamline_alpha);
         let d = distance(prev, next_pt);
         if d >= 0.5 {
-            let speed = (d / 14.0).clamp(0.0, 1.0);
-            let target_w = 1.08 - 0.36 * speed;
-            pressure = pressure + (target_w - pressure) * 0.32;
-            filtered.push((next_pt, pressure.clamp(0.65, 1.12)));
+            pressure = next_pressure(pressure, d);
+            filtered.push((next_pt, pressure));
         }
     }
     if let Some(&last) = points.last() {
@@ -1573,6 +1622,28 @@ mod tests {
         let line = [[0.0, 0.0], [100.0, 0.0]];
         let b = bounds(&freehand_outline(&line, 10.0));
         assert!(b[0] < -3.0 && b[2] > 102.0 && b[1] < -3.0 && b[3] > 3.0);
+    }
+
+    #[test]
+    fn a_pen_outline_is_as_wide_as_its_pressure() {
+        assert!(pen_outline(&[], 4.0).is_empty());
+        let point = |x: f32, y: f32, pressure: f32| PenPoint {
+            at: [x, y],
+            pressure,
+        };
+        let dot = bounds(&pen_outline(&[point(10.0, 10.0, 1.0); 2], 4.0));
+        for (at, expected) in dot.into_iter().zip([8.0, 8.0, 12.0, 12.0]) {
+            assert!((at - expected).abs() < 0.01, "{dot:?}");
+        }
+        let line = [
+            point(0.0, 0.0, 0.5),
+            point(50.0, 0.0, 1.0),
+            point(100.0, 0.0, 0.5),
+        ];
+        let outline = pen_outline(&line, 4.0);
+        let [left, top, right, bottom] = bounds(&outline);
+        assert!((top + 2.0).abs() < 0.01 && (bottom - 2.0).abs() < 0.01);
+        assert!((left + 1.0).abs() < 0.01 && (right - 101.0).abs() < 0.01);
     }
 
     #[test]
