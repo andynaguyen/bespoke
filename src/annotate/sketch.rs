@@ -803,25 +803,29 @@ pub const LIVE_INK_SIZE: f32 = 4.5;
 pub const FIRST_PRESSURE: f32 = 0.85;
 pub const MOST_PRESSURE: f32 = 1.08;
 
-/// Ink thins as the pen speeds up. `moved` is how far it went since the last sample.
-pub fn next_pressure(pressure: f32, moved: f32) -> f32 {
-    let speed = (moved / 14.0).clamp(0.0, 1.0);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PenPoint {
+    pub at: [f32; 2],
+    pub pressure: f32,
+}
+
+pub fn next_pressure(pressure: f32, moved_since_last_sample: f32) -> f32 {
+    let speed = (moved_since_last_sample / 14.0).clamp(0.0, 1.0);
     let target = MOST_PRESSURE - 0.36 * speed;
     pressure + (target - pressure) * 0.32
 }
 
-/// The edge of a stroke whose width at each point is `size` times the pressure there.
-pub fn pen_outline(points: &[([f32; 2], f32)], size: f32) -> Vec<[f32; 2]> {
+pub fn pen_outline(points: &[PenPoint], size: f32) -> Vec<[f32; 2]> {
     const CAP_STEPS: usize = 8;
     let mut line = points.to_vec();
-    line.dedup_by_key(|(point, _)| *point);
+    line.dedup_by_key(|point| point.at);
     let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
         return Vec::new();
     };
     let side = |i: usize| {
         let (from, to) = (
-            line[i.saturating_sub(1)].0,
-            line[(i + 1).min(line.len() - 1)].0,
+            line[i.saturating_sub(1)].at,
+            line[(i + 1).min(line.len() - 1)].at,
         );
         let length = distance(from, to);
         let across = if length > f32::EPSILON {
@@ -829,7 +833,7 @@ pub fn pen_outline(points: &[([f32; 2], f32)], size: f32) -> Vec<[f32; 2]> {
         } else {
             [0.0, 1.0]
         };
-        mul(across, size * line[i].1 / 2.0)
+        mul(across, size * line[i].pressure / 2.0)
     };
     let cap = |center: [f32; 2], from: [f32; 2]| {
         (1..CAP_STEPS).map(move |step| {
@@ -838,10 +842,10 @@ pub fn pen_outline(points: &[([f32; 2], f32)], size: f32) -> Vec<[f32; 2]> {
         })
     };
     let end = line.len() - 1;
-    let mut outline: Vec<_> = (0..=end).map(|i| add(line[i].0, side(i))).collect();
-    outline.extend(cap(last.0, side(end)));
-    outline.extend((0..=end).rev().map(|i| sub(line[i].0, side(i))));
-    outline.extend(cap(first.0, mul(side(0), -1.0)));
+    let mut outline: Vec<_> = (0..=end).map(|i| add(line[i].at, side(i))).collect();
+    outline.extend(cap(last.at, side(end)));
+    outline.extend((0..=end).rev().map(|i| sub(line[i].at, side(i))));
+    outline.extend(cap(first.at, mul(side(0), -1.0)));
     outline.push(outline[0]);
     outline
 }
@@ -1623,11 +1627,19 @@ mod tests {
     #[test]
     fn a_pen_outline_is_as_wide_as_its_pressure() {
         assert!(pen_outline(&[], 4.0).is_empty());
-        let dot = bounds(&pen_outline(&[([10.0, 10.0], 1.0); 2], 4.0));
+        let point = |x: f32, y: f32, pressure: f32| PenPoint {
+            at: [x, y],
+            pressure,
+        };
+        let dot = bounds(&pen_outline(&[point(10.0, 10.0, 1.0); 2], 4.0));
         for (at, expected) in dot.into_iter().zip([8.0, 8.0, 12.0, 12.0]) {
             assert!((at - expected).abs() < 0.01, "{dot:?}");
         }
-        let line = [([0.0, 0.0], 0.5), ([50.0, 0.0], 1.0), ([100.0, 0.0], 0.5)];
+        let line = [
+            point(0.0, 0.0, 0.5),
+            point(50.0, 0.0, 1.0),
+            point(100.0, 0.0, 0.5),
+        ];
         let outline = pen_outline(&line, 4.0);
         let [left, top, right, bottom] = bounds(&outline);
         assert!((top + 2.0).abs() < 0.01 && (bottom - 2.0).abs() < 0.01);

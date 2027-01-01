@@ -220,7 +220,9 @@ const SHORT: Duration = Duration::from_millis(40);
 async fn wait(hub: &Hub, session: u64) -> (Listened, Duration) {
     let began = Instant::now();
     let asked = began + ASKED;
-    let listened = hub.wait_for_user(session, asked, asked, SHORT).await;
+    let listened = hub
+        .next_messages_or_stop_early(session, asked, asked, SHORT)
+        .await;
     (listened, began.elapsed())
 }
 
@@ -267,7 +269,7 @@ async fn a_short_wait_hears_out_a_sentence() {
     say(&hub, session, "Can you make it say");
     hub.next_messages(session, soon(10), soon(10)).await;
     let (listened, ()) = tokio::join!(
-        hub.wait_for_user(session, soon(400), soon(5_000), SHORT),
+        hub.next_messages_or_stop_early(session, soon(400), soon(5_000), SHORT),
         async {
             hub.hear(session, Heard::Began);
             tokio::time::sleep(SHORT * 2).await;

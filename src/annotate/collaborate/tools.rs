@@ -5,7 +5,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::find::{self, Query};
-use super::hub::{Ending, Message, Phase};
+use super::hub::{Ending, Listened, Message, Phase};
 use super::outline::{Highlight, Outline};
 use super::permissions::Wanted;
 use super::{HUB, agent_color, ax, control};
@@ -259,10 +259,7 @@ async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
         return over().await;
     };
     let wait = seconds(arguments, "seconds").unwrap_or(Duration::from_secs(DEFAULT_WAIT));
-    let (soon, late) = deadlines(wait);
-    let listened = HUB
-        .wait_for_user(session, soon, late, PAUSE_WITHIN_A_REQUEST)
-        .await;
+    let listened = listen(session, wait).await;
     let content = heard(session, &listened.messages);
     if !content.is_empty() {
         return Ok(content);
@@ -299,18 +296,18 @@ async fn last_words() -> Vec<Message> {
 }
 
 async fn answer(session: u64, wait: Duration) -> Vec<Value> {
-    let (soon, late) = deadlines(wait);
-    heard(session, &HUB.next_messages(session, soon, late).await)
+    heard(session, &listen(session, wait).await.messages)
 }
 
-fn deadlines(wait: Duration) -> (Instant, Instant) {
+async fn listen(session: u64, wait: Duration) -> Listened {
     let now = Instant::now();
     let late = if wait.is_zero() {
         now
     } else {
         now + CALL_LIMIT
     };
-    (now + wait, late)
+    HUB.next_messages_or_stop_early(session, now + wait, late, PAUSE_WITHIN_A_REQUEST)
+        .await
 }
 
 fn heard(session: u64, messages: &[Message]) -> Vec<Value> {

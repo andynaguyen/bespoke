@@ -249,6 +249,14 @@ impl State {
         self.messages.drain(..).collect()
     }
 
+    fn take_short_wait(&mut self) -> bool {
+        let available = self.reply == AgentReply::Owed;
+        if available {
+            self.reply = AgentReply::OwedAfterShortWait;
+        }
+        available
+    }
+
     fn finish(&mut self, ending: Ending) -> Option<Ears> {
         if self.phase == Phase::Live {
             self.write(|| sessions::Event::Ended {
@@ -647,10 +655,7 @@ impl Hub {
         self.hear_out(session, soon, late, None).await.messages
     }
 
-    /// Like `next_messages`, but stops after `short_wait` once the agent owes the user a reply,
-    /// even when another call was the one that delivered their words. Each delivery shortens one
-    /// wait.
-    pub async fn wait_for_user(
+    pub async fn next_messages_or_stop_early(
         &self,
         session: u64,
         soon: Instant,
@@ -681,13 +686,12 @@ impl Hub {
                         cut_short: false,
                     };
                 }
-                match (state.reply, short_wait) {
-                    (AgentReply::NotOwed, _) => short = None,
-                    (AgentReply::Owed, Some(short_wait)) => {
-                        state.reply = AgentReply::OwedAfterShortWait;
-                        short = Some(now + short_wait);
-                    }
-                    _ => {}
+                if state.reply == AgentReply::NotOwed {
+                    short = None;
+                } else if let Some(short_wait) = short_wait
+                    && state.take_short_wait()
+                {
+                    short = Some(now + short_wait);
                 }
                 let soon = short.map_or(asked, |short| short.min(asked));
                 let late = state.ended.map_or(late, |at| late.min(at + LAST_WORDS));

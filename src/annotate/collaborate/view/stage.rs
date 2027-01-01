@@ -250,7 +250,7 @@ impl Stage {
         let ink = first_part(&ink, pen_progress(t));
         let opacity = clock.part_done(started, PEN_APPEARS) - clock.part_done(started + time, FADE);
         let pen = Pen {
-            at: ink.last()?.0,
+            at: ink.last()?.at,
             rests_at,
             opacity,
         };

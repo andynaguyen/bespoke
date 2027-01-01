@@ -5,7 +5,7 @@ use crate::annotate::model::RgbaFrame;
 use crate::annotate::render::draw_pen;
 use crate::annotate::screens::Rect;
 use crate::annotate::sketch::{
-    FIRST_PRESSURE, LIVE_INK_SIZE, MOST_PRESSURE, bounds, next_pressure,
+    FIRST_PRESSURE, LIVE_INK_SIZE, MOST_PRESSURE, PenPoint, bounds, next_pressure,
 };
 use crate::settings::AgentColor;
 
@@ -13,8 +13,9 @@ pub const RING_PAD: f32 = 6.;
 pub const WIDEST_INK: f32 = LIVE_INK_SIZE * MOST_PRESSURE;
 
 const POINT_SPACING: f32 = 3.;
-/// Fitted to 472 marks people drew: about a second each, at one sample every 12 ms.
-const SAMPLES_BY_HAND: usize = 90;
+const MEDIAN_STROKE_BY_HAND_MS: usize = 1_080;
+const MEDIAN_SAMPLE_GAP_MS: usize = 12;
+const SAMPLES_BY_HAND: usize = MEDIAN_STROKE_BY_HAND_MS / MEDIAN_SAMPLE_GAP_MS;
 pub const LOOP_TURNS: f32 = 1.06;
 pub const LOOP_STARTS_LOWER_RIGHT: f32 = 0.07 * TAU;
 const LOOP_WIDENS: f32 = 5.;
@@ -27,8 +28,7 @@ const LINE_BOW: f32 = 2.;
 
 type LocalRect = [f32; 4];
 type Path = Vec<[f32; 2]>;
-/// Points with the pen's pressure at each.
-pub type Ink = Vec<([f32; 2], f32)>;
+pub type Ink = Vec<PenPoint>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Outline {
@@ -149,7 +149,6 @@ fn underline([x, y, w, h]: LocalRect) -> Path {
         .collect()
 }
 
-/// How much of a stroke the pen has drawn by `t`. It starts and stops slowly, like a hand.
 pub fn pen_progress(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
@@ -174,13 +173,16 @@ pub fn with_pressure(path: &[[f32; 2]]) -> Ink {
             }
             let (from, to) = (drawn_by(sample.saturating_sub(1)), drawn_by(sample));
             let t = ((along - from) / (to - from).max(f32::EPSILON)).clamp(0., 1.);
-            (point, before + (pressure - before) * t)
+            PenPoint {
+                at: point,
+                pressure: before + (pressure - before) * t,
+            }
         })
         .collect()
 }
 
-pub fn first_part(ink: &[([f32; 2], f32)], part: f32) -> Ink {
-    let length = |pair: &[([f32; 2], f32)]| length(pair[0].0, pair[1].0);
+pub fn first_part(ink: &[PenPoint], part: f32) -> Ink {
+    let length = |pair: &[PenPoint]| length(pair[0].at, pair[1].at);
     let mut left = ink.windows(2).map(length).sum::<f32>() * part.clamp(0., 1.);
     let mut shown: Ink = ink.first().copied().into_iter().collect();
     for pair in ink.windows(2) {
@@ -188,9 +190,11 @@ pub fn first_part(ink: &[([f32; 2], f32)], part: f32) -> Ink {
         if step > left {
             let t = left / step;
             let between = |from: f32, to: f32| from + (to - from) * t;
-            let [(from, lighter), (to, heavier)] = [pair[0], pair[1]];
-            let point = [between(from[0], to[0]), between(from[1], to[1])];
-            shown.push((point, between(lighter, heavier)));
+            let (from, to) = (pair[0], pair[1]);
+            shown.push(PenPoint {
+                at: [between(from.at[0], to.at[0]), between(from.at[1], to.at[1])],
+                pressure: between(from.pressure, to.pressure),
+            });
             break;
         }
         left -= step;
@@ -224,7 +228,10 @@ impl Pointed {
         let path = outline.ink_path(on_display(self.element), on_display(area));
         let ink: Ink = with_pressure(&path)
             .iter()
-            .map(|&([x, y], pressure)| ([x * scale[0], y * scale[1]], pressure))
+            .map(|point| PenPoint {
+                at: [point.at[0] * scale[0], point.at[1] * scale[1]],
+                ..*point
+            })
             .collect();
         draw_pen(
             frame,
@@ -308,11 +315,15 @@ mod tests {
 
     #[test]
     fn a_path_is_drawn_by_length() {
-        let ink = [([0., 0.], 1.), ([10., 0.], 1.), ([10., 30.], 0.7)];
-        assert_eq!(first_part(&ink, 0.), [([0., 0.], 1.), ([0., 0.], 1.)]);
+        let point = |x: f32, y: f32, pressure: f32| PenPoint {
+            at: [x, y],
+            pressure,
+        };
+        let ink = [point(0., 0., 1.), point(10., 0., 1.), point(10., 30., 0.7)];
+        assert_eq!(first_part(&ink, 0.), [point(0., 0., 1.); 2]);
         assert_eq!(
             first_part(&ink, 0.5),
-            [([0., 0.], 1.), ([10., 0.], 1.), ([10., 10.], 0.9)]
+            [point(0., 0., 1.), point(10., 0., 1.), point(10., 10., 0.9)]
         );
         assert_eq!(first_part(&ink, 1.), ink);
         assert!(first_part(&[], 0.5).is_empty());
@@ -322,20 +333,20 @@ mod tests {
     fn ink_is_as_thick_as_a_hand_draws_it() {
         let mean = |element: LocalRect| {
             let ink = with_pressure(&Outline::Circle.ink_path(element, AREA));
-            for (_, pressure) in &ink {
+            for PenPoint { pressure, .. } in &ink {
                 assert!((0.7..=MOST_PRESSURE).contains(pressure), "{pressure}");
             }
-            ink.iter().map(|(_, pressure)| pressure).sum::<f32>() / ink.len() as f32
+            ink.iter().map(|point| point.pressure).sum::<f32>() / ink.len() as f32
         };
         let by_hand = |element: LocalRect| {
             let ink: Ink = Outline::Circle
                 .ink_path(element, AREA)
                 .into_iter()
-                .map(|point| (point, 1.))
+                .map(|at| PenPoint { at, pressure: 1. })
                 .collect();
             let samples: Path = (0..=SAMPLES_BY_HAND)
                 .map(|sample| pen_progress(sample as f32 / SAMPLES_BY_HAND as f32))
-                .filter_map(|part| Some(first_part(&ink, part).last()?.0))
+                .filter_map(|part| Some(first_part(&ink, part).last()?.at))
                 .collect();
             let drawn = smooth_ink_points(&samples);
             let long = |pair: &[([f32; 2], f32)]| length(pair[0].0, pair[1].0);

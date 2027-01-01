@@ -1,6 +1,6 @@
 use gpui::{FillOptions, FillRule, Hsla, PathBuilder, PathStyle, Pixels, Point, Window, point, px};
 
-use crate::annotate::sketch::{LIVE_INK_SIZE, freehand_outline, pen_outline};
+use crate::annotate::sketch::{LIVE_INK_SIZE, PenPoint, freehand_outline, pen_outline};
 
 pub fn paint(
     points: &[[f32; 2]],
@@ -12,13 +12,7 @@ pub fn paint(
     fill(&freehand_outline(points, size), origin, color, window);
 }
 
-/// Ink as thick as the user's own while they draw.
-pub fn paint_live(
-    points: &[([f32; 2], f32)],
-    origin: Point<Pixels>,
-    color: Hsla,
-    window: &mut Window,
-) {
+pub fn paint_live(points: &[PenPoint], origin: Point<Pixels>, color: Hsla, window: &mut Window) {
     fill(&pen_outline(points, LIVE_INK_SIZE), origin, color, window);
 }
 

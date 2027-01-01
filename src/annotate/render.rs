@@ -1,6 +1,6 @@
 use crate::annotate::model::*;
 use crate::annotate::sketch::{
-    freehand_outline, pen_outline, slice_laser_window, smooth_laser_points,
+    PenPoint, freehand_outline, pen_outline, slice_laser_window, smooth_laser_points,
 };
 use std::path::Path;
 
@@ -301,7 +301,7 @@ pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>,
     );
 }
 
-pub fn draw_pen(frame: &mut RgbaFrame, points_px: &[([f32; 2], f32)], size: f32, color: Color) {
+pub fn draw_pen(frame: &mut RgbaFrame, points_px: &[PenPoint], size: f32, color: Color) {
     polygon(frame, &pen_outline(points_px, size), color);
 }
 
