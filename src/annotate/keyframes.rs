@@ -1,5 +1,7 @@
 use crate::annotate::model::*;
-use crate::annotate::sketch::{describe_event, describe_mark, settled_events};
+use crate::annotate::sketch::{
+    describe_event, describe_mark, named_event_action, named_mark_action, settled_events,
+};
 
 const THUMB_WIDTH: usize = 64;
 const THUMB_HEIGHT: usize = 36;
@@ -128,6 +130,7 @@ struct Candidate {
     reason: KeyframeReason,
     marks: Vec<usize>,
     event: String,
+    action: Option<String>,
     cursor: Option<[f32; 2]>,
 }
 
@@ -381,6 +384,12 @@ pub fn said_per_keyframe(
         .collect()
 }
 
+fn named_marks_action<'a>(marks: impl Iterator<Item = &'a Mark> + Clone) -> Option<String> {
+    let named = marks.clone().any(|mark| named_mark_action(mark).is_some());
+    let texts = marks.map(|mark| named_mark_action(mark).unwrap_or_else(|| describe_mark(mark)));
+    named.then(|| texts.collect::<Vec<_>>().join("; "))
+}
+
 pub fn select_keyframes(
     frames: &[RgbaFrame],
     marks: &mut [Mark],
@@ -419,6 +428,7 @@ pub fn select_keyframes(
                     .map(|&i| describe_mark(&marks[i]))
                     .collect::<Vec<_>>()
                     .join("; "),
+                action: named_marks_action(group.iter().map(|&i| &marks[i])),
                 marks: group,
                 cursor: None,
             }
@@ -452,6 +462,7 @@ pub fn select_keyframes(
                     reason: KeyframeReason::Click,
                     marks: Vec::new(),
                     event: describe_event(&event),
+                    action: named_event_action(&event),
                     cursor: Some([*x, *y]),
                 });
             }
@@ -516,6 +527,7 @@ pub fn select_keyframes(
                 reason: KeyframeReason::Speech,
                 marks: Vec::new(),
                 event,
+                action: None,
                 cursor: None,
             });
         }
@@ -530,6 +542,7 @@ pub fn select_keyframes(
             reason: KeyframeReason::Initial,
             marks: Vec::new(),
             event: "initial view".into(),
+            action: None,
             cursor: None,
         });
     }
@@ -619,6 +632,7 @@ pub fn select_keyframes(
                     reason: candidate.reason,
                     file,
                     event: candidate.event,
+                    action: candidate.action,
                     said,
                     mark_id,
                     cursor: candidate.cursor,
@@ -757,6 +771,7 @@ fn scene_candidate(frame: usize, span: (u64, u64), diff: f32) -> Candidate {
         reason: KeyframeReason::SceneChange,
         marks: Vec::new(),
         event: "scene changed".into(),
+        action: None,
         cursor: None,
     }
 }
@@ -789,6 +804,8 @@ mod tests {
             from: None,
             to: None,
             pin: None,
+            element: None,
+            from_element: None,
             description: "tapped x 0.50, y 0.50".into(),
             frame: None,
         }
@@ -800,6 +817,7 @@ mod tests {
             x: 0.5,
             y: 0.5,
             button: None,
+            element: None,
         }
     }
 

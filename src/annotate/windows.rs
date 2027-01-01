@@ -44,6 +44,7 @@ pub struct CursorSample(pub u64, pub f32, pub f32);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActivityLog {
+    pub names: crate::annotate::elements::ElementNames,
     pub windows: Vec<WindowSnapshot>,
     pub cursor: Vec<CursorSample>,
     pub snapshot_calls: u32,

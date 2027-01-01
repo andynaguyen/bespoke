@@ -311,17 +311,10 @@ impl Capture {
             .iter()
             .filter_map(|keyframe| {
                 let path = self.file(&keyframe.file).ok()?;
-                let action = keyframe
-                    .event
-                    .split(" (")
-                    .next()
-                    .unwrap_or(&keyframe.event)
-                    .trim()
-                    .to_owned();
                 Some(KeyframeRow {
                     index: keyframe.index,
                     clock: crate::annotate::model::format_clock(keyframe.t),
-                    action,
+                    action: keyframe.short_action().to_owned(),
                     said: keyframe
                         .said
                         .as_deref()

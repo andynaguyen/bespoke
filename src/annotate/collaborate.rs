@@ -1,4 +1,4 @@
-mod ax;
+pub(super) mod ax;
 mod compose;
 pub mod control;
 #[cfg(debug_assertions)]
@@ -8,7 +8,7 @@ mod find;
 mod hub;
 mod marks;
 pub mod outline;
-mod permissions;
+pub(super) mod permissions;
 pub mod sessions;
 pub mod shortcuts;
 pub mod tools;
@@ -276,7 +276,7 @@ fn wrap_up(ended: Option<Phase>, ending: Ending) {
         let (_, strokes) = telemetry.finish_session();
         HUB.send_ink_at_end(strokes);
     }
-    std::thread::spawn(ax::restore_manual_accessibility);
+    std::thread::spawn(|| ax::hide_apps_only_held_by(ax::Holder::Collaborate));
     crate::runtime::spawn(control::stop());
 }
 

@@ -1076,6 +1076,7 @@ mod tests {
             file: format!("frames/{index}.png"),
             event: "✎ circled region x 0.42–0.58, y 0.26–0.34 over “Band header”".into(),
             said: Some("When I click Used 12 tools…".into()),
+            action: None,
             mark_id: None,
             cursor: None,
         }
@@ -1213,6 +1214,8 @@ mod tests {
             from: None,
             to: None,
             pin: None,
+            element: None,
+            from_element: None,
             description: String::new(),
             frame: Some(frame.into()),
         };

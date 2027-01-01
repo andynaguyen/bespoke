@@ -229,6 +229,12 @@ pub struct Mark {
     pub to: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u32>,
+    /// What the mark is on, like `button "Save"`, or what its arrow or line ends at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<String>,
+    /// What its arrow or line starts at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_element: Option<String>,
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
@@ -243,6 +249,8 @@ pub enum InteractionEvent {
         y: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         button: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<String>,
     },
     Drag {
         t: u64,
@@ -301,12 +309,30 @@ pub struct Keyframe {
     pub reason: KeyframeReason,
     pub file: String,
     pub event: String,
+    /// `event` without its coordinates, when it names an element.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<[f32; 2]>,
+}
+
+impl Keyframe {
+    pub fn action_beside_quote(&self) -> Option<&str> {
+        (self.action.is_some() || self.reason == KeyframeReason::Click)
+            .then(|| self.short_action())
+            .filter(|action| !action.is_empty())
+    }
+
+    pub fn short_action(&self) -> &str {
+        self.action.as_deref().unwrap_or_else(|| {
+            let end = self.event.find(" (").unwrap_or(self.event.len());
+            self.event[..end].trim()
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -341,6 +367,7 @@ pub mod fixtures {
             x,
             y,
             button: None,
+            element: None,
         }
     }
 

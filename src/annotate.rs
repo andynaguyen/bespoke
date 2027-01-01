@@ -7,6 +7,7 @@ pub mod capture;
 pub mod collaborate;
 pub mod coordinator;
 pub mod cua;
+mod elements;
 pub mod export;
 pub mod handoff;
 pub mod helper;
@@ -77,6 +78,10 @@ pub fn data_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
         .app_data_dir()
         .ok()
         .map(|dir| dir.join("annotate"))
+}
+
+pub fn quit() {
+    collaborate::ax::hide_all_apps_before_quit();
 }
 
 pub fn start(app: &AppHandle, cx: &mut App) {

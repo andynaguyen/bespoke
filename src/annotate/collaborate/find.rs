@@ -8,7 +8,22 @@ pub struct Element {
     pub id: Option<String>,
     pub role: String,
     pub texts: Vec<String>,
+    pub value: Option<String>,
     pub frame: Option<Rect>,
+}
+
+impl Element {
+    /// The text that names it. A text area's value doesn't, because that can be a whole document
+    /// or terminal, most of it out of view.
+    pub fn label(&self) -> Option<&String> {
+        let names_it =
+            |text: &&String| self.role != TEXT_AREA || self.value.as_ref() != Some(*text);
+        self.texts.iter().find(names_it)
+    }
+
+    pub fn is_named(&self) -> bool {
+        self.id.is_some() || self.label().is_some()
+    }
 }
 
 pub trait Tree {
@@ -58,6 +73,7 @@ pub struct Search<N> {
 }
 
 pub const WEB_AREA: &str = "AXWebArea";
+pub const TEXT_AREA: &str = "AXTextArea";
 
 const CONTROLS: [&str; 14] = [
     "AXButton",
@@ -149,10 +165,13 @@ fn rank(element: &Element, want: &str) -> Option<u8> {
     }
     let texts: Vec<String> = element.texts.iter().map(|text| normalize(text)).collect();
     if texts.iter().any(|text| text == want) {
-        let control = CONTROLS.contains(&element.role.as_str());
-        return Some(u8::from(!control));
+        return Some(u8::from(!is_control(element)));
     }
     texts.iter().any(|text| text.contains(want)).then_some(2)
+}
+
+pub fn is_control(element: &Element) -> bool {
+    CONTROLS.contains(&element.role.as_str())
 }
 
 fn has_role(element: &Element, query: &Query) -> bool {
@@ -197,7 +216,7 @@ pub fn describe(element: &Element) -> String {
         "" | "AXGroup" | "AXUnknown" => "element".to_owned(),
         role => plain_role(role),
     };
-    if let Some(text) = element.texts.first() {
+    if let Some(text) = element.label() {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut label: String = text.chars().take(MAX_LABEL).collect();
         if label.len() < text.len() {
@@ -234,6 +253,7 @@ mod tests {
             } else {
                 vec![text.into()]
             },
+            value: None,
             frame: Some([0.0, 0.0, size, 10.0]),
         }
     }
@@ -326,5 +346,14 @@ mod tests {
             "text field \"Discount code\" (#code)"
         );
         assert_eq!(describe(&element("AXGroup", "", "", 9.0)), "element");
+        let text_area = |value: &str, placeholder: &str| Element {
+            texts: [value, placeholder].map(String::from).to_vec(),
+            value: Some(value.into()),
+            ..element("AXTextArea", "", "", 9.0)
+        };
+        assert_eq!(
+            describe(&text_area("$ export TOKEN=abc", "Ask anything")),
+            "text area \"Ask anything\""
+        );
     }
 }

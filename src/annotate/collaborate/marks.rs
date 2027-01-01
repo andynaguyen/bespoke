@@ -6,6 +6,7 @@ use super::compose::SeenMark;
 use super::outline::Pointed;
 use crate::annotate::autocrop::cut;
 use crate::annotate::capture::{SharedCaptureTelemetry, is_real_ink};
+use crate::annotate::elements::{MarkedElements, above_underline, on_screen, point_on_screen};
 use crate::annotate::export::pixels;
 use crate::annotate::model::{Mark, RgbaFrame, Shape, Stroke, TargetInfo};
 use crate::annotate::render::{draw_ink, encode_png};
@@ -132,7 +133,12 @@ pub fn look_at(
         number,
         t0: mark.t0,
         t1: mark.t1,
-        description: describe(mark, target.frame.rect(), ax::describe_in, ax::describe_at),
+        description: describe(
+            mark,
+            target.frame.rect(),
+            |region| ax::describe_in(region, |_| true),
+            |point| ax::describe_at(point, |_| true),
+        ),
         png: screen.and_then(|screen| picture(drawn, screen.clone(), pointed, target)),
     }
 }
@@ -145,38 +151,27 @@ fn describe(
 ) -> String {
     let region = on_screen(mark.box_norm, screen);
     let [x, y, w, h] = region;
-    let center = [x + w / 2.0, y + h / 2.0];
+    let on = MarkedElements::of(mark, screen, inside, at);
     let area = || format!("the area at x {x:.0}, y {y:.0}, {w:.0} by {h:.0} points");
-    let spot = |point: [f64; 2]| {
-        at(point).map_or_else(
-            || format!("x {:.0}, y {:.0}", point[0], point[1]),
-            |name| format!("{name} at x {:.0}, y {:.0}", point[0], point[1]),
-        )
+    let spot = |name: &Option<String>, [x, y]: [f64; 2]| match name {
+        Some(name) => format!("{name} at x {x:.0}, y {y:.0}"),
+        None => format!("x {x:.0}, y {y:.0}"),
     };
-    let end = |point: Option<[f32; 2]>| {
-        let [x, y] = point.unwrap_or_default();
-        spot([
-            screen[0] + f64::from(x) * screen[2],
-            screen[1] + f64::from(y) * screen[3],
-        ])
-    };
+    let end = |point: Option<[f32; 2]>| point_on_screen(point.unwrap_or_default(), screen);
+    let from = || spot(&on.from, end(mark.from));
+    let to = || spot(&on.element, end(mark.to));
+    let around = || on.element.clone().unwrap_or_else(area);
     match mark.shape {
-        Shape::Circle => format!("circled {}", inside(region).unwrap_or_else(area)),
-        Shape::Mark => format!("scribbled on {}", inside(region).unwrap_or_else(area)),
-        Shape::Underline => format!("underlined {}", spot([center[0], y - 8.0])),
-        Shape::Arrow => format!("drew an arrow from {} to {}", end(mark.from), end(mark.to)),
-        Shape::Line => format!("drew a line from {} to {}", end(mark.from), end(mark.to)),
-        Shape::Tap | Shape::Pin => format!("pointed at {}", spot(center)),
+        Shape::Circle => format!("circled {}", around()),
+        Shape::Mark => format!("scribbled on {}", around()),
+        Shape::Underline => format!("underlined {}", spot(&on.element, above_underline(region))),
+        Shape::Arrow => format!("drew an arrow from {} to {}", from(), to()),
+        Shape::Line => format!("drew a line from {} to {}", from(), to()),
+        Shape::Tap | Shape::Pin => {
+            let center = [x + w / 2.0, y + h / 2.0];
+            format!("pointed at {}", spot(&on.element, center))
+        }
     }
-}
-
-fn on_screen([x0, y0, x1, y1]: [f32; 4], [x, y, w, h]: Rect) -> Rect {
-    [
-        x + f64::from(x0) * w,
-        y + f64::from(y0) * h,
-        f64::from(x1 - x0) * w,
-        f64::from(y1 - y0) * h,
-    ]
 }
 
 fn picture(

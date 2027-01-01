@@ -66,6 +66,7 @@ pub fn run(
     cx.on_app_quit(move |_| {
         crate::system_output::restore_and_stop_lowering();
         crate::annotate::collaborate::quit();
+        crate::annotate::quit();
         if let Some(tm) = quit_app.try_state::<Arc<TranscriptionManager>>() {
             tm.shut_down();
         }

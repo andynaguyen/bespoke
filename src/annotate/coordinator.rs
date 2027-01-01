@@ -18,6 +18,7 @@ use crate::annotate::capture::{
     current_mouse_screen, discover_target, list_selectable_windows, record_external_frontmost_app,
     region_target, selectable_window_at, shortcut_from_key_and_mods, start_global_input_tap,
 };
+use crate::annotate::elements::ElementNamer;
 use crate::annotate::laser_overlay::MetalLaserOverlay as LaserOverlay;
 use crate::annotate::live_video::LiveVideo;
 use crate::annotate::model::{CaptureMode, TargetInfo, format_clock};
@@ -167,6 +168,7 @@ struct CaptureSource {
     session: ScreenCaptureSession,
     audio: Option<AudioRecorder>,
     windows: Option<crate::annotate::windows::WindowLogger>,
+    namer: Option<ElementNamer>,
 }
 
 struct ActiveRecording {
@@ -1178,6 +1180,7 @@ impl Coordinator {
                 Arc::clone(&self.telemetry.window_log_request),
             )
         });
+        let namer = ElementNamer::start(&self.telemetry, &target);
         self.active_recording = Some(ActiveRecording {
             started: Instant::now(),
             target,
@@ -1186,6 +1189,7 @@ impl Coordinator {
                 session: screen_session,
                 audio: audio_recorder,
                 windows: window_log,
+                namer,
             },
             _metal_overlay: metal_overlay,
         });
@@ -1225,29 +1229,35 @@ impl Coordinator {
                         session: screen_session,
                         audio: audio_recorder,
                         windows: window_log,
+                        namer,
                     } = source;
                     let stop_started = Instant::now();
                     let started_at = screen_session.started_at();
-                    let (recording, recorded_audio, mut activity) = std::thread::scope(|s| {
-                        let screen_handle = s.spawn(|| screen_session.stop());
-                        let win_handle = s.spawn(|| {
-                            window_log
-                                .map(crate::annotate::windows::WindowLogger::stop)
-                                .unwrap_or_default()
+                    let (recording, recorded_audio, mut activity, names) =
+                        std::thread::scope(|s| {
+                            let screen_handle = s.spawn(|| screen_session.stop());
+                            let win_handle = s.spawn(|| {
+                                window_log
+                                    .map(crate::annotate::windows::WindowLogger::stop)
+                                    .unwrap_or_default()
+                            });
+                            let names_handle =
+                                s.spawn(|| namer.map(ElementNamer::stop).unwrap_or_default());
+                            let audio = audio_recorder.and_then(|r| {
+                                r.stop(started_at)
+                                    .inspect_err(|error| {
+                                        annotate_log(format!("No narration: {error:#}"));
+                                    })
+                                    .ok()
+                            });
+                            (
+                                screen_handle.join().unwrap(),
+                                audio,
+                                win_handle.join().unwrap_or_default(),
+                                names_handle.join().unwrap_or_default(),
+                            )
                         });
-                        let audio = audio_recorder.and_then(|r| {
-                            r.stop(started_at)
-                                .inspect_err(|error| {
-                                    annotate_log(format!("No narration: {error:#}"));
-                                })
-                                .ok()
-                        });
-                        (
-                            screen_handle.join().unwrap(),
-                            audio,
-                            win_handle.join().unwrap_or_default(),
-                        )
-                    });
+                    activity.names = names;
                     activity.stop_started = Some(stop_started);
                     activity.stop_ms = Some(stop_started.elapsed().as_millis() as u64);
                     let finalized = crate::annotate::bundle::finalize_capture_bundle(
