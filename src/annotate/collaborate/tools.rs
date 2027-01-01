@@ -37,7 +37,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "start_collaboration",
             "Start collaborating",
-            "Collaborate with the user on their screen: show them something, like a feature you just built, while they talk back. Use it when they ask to collaborate, or to be walked through something, with Bespoke. They see your captions beside the interface and answer by talking and drawing. Open the app or page first, so it's in front. Waits for them to press Start.",
+            "Collaborate with the user on their screen: show them something, like a feature you just built, while they talk back. Use it when they ask to collaborate, or to be walked through something, with Bespoke. They see your captions beside the interface and answer by talking and drawing. When you have something to show, open it first, so it's in front. When they only ask to start a session, open nothing: start on the screen they have, and ask what they want to look at. Waits for them to press Start.",
             json!({
                 "type": "object",
                 "properties": {
