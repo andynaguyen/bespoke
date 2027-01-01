@@ -1,5 +1,7 @@
 use crate::annotate::model::*;
-use crate::annotate::sketch::{freehand_outline, slice_laser_window, smooth_laser_points};
+use crate::annotate::sketch::{
+    freehand_outline, pen_outline, slice_laser_window, smooth_laser_points,
+};
 use std::path::Path;
 
 pub type Color = [u8; 4];
@@ -291,12 +293,21 @@ pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>,
         draw_pin(frame, first, number, scale, alpha);
         return;
     }
-    let size = (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h);
-    draw_line(frame, points_px, size, opacity(RED, alpha));
+    let size = ink_size(w, h);
+    polygon(
+        frame,
+        &freehand_outline(points_px, size),
+        opacity(RED, alpha),
+    );
 }
 
-pub fn draw_line(frame: &mut RgbaFrame, points_px: &[[f32; 2]], size: f32, color: Color) {
-    polygon(frame, &freehand_outline(points_px, size), color);
+fn ink_size(w: f32, h: f32) -> f32 {
+    (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h)
+}
+
+pub fn draw_pen(frame: &mut RgbaFrame, points_px: &[([f32; 2], f32)], color: Color) {
+    let size = ink_size(frame.width as f32, frame.height as f32);
+    polygon(frame, &pen_outline(points_px, size), color);
 }
 
 pub fn annotate_keyframe_marks_in_place(
