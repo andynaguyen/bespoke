@@ -15,10 +15,7 @@ use crate::annotate::screens::Rect;
 pub(super) const CALL_LIMIT: Duration = Duration::from_secs(50);
 const DEFAULT_WAIT: u64 = 45;
 const MAX_WAIT: u64 = 45;
-/// How long `wait_for_user` listens when the agent already has words it hasn't answered. Agents
-/// queue it behind a `show` that waits, and a full wait there would hold back their answer. It
-/// isn't zero, because people pause in the middle of a request.
-const UNANSWERED_WAIT: Duration = Duration::from_secs(3);
+const PAUSE_WITHIN_A_REQUEST: Duration = Duration::from_secs(3);
 const PICTURE_LIMIT: Duration = Duration::from_secs(1);
 const STALE: Duration = Duration::from_secs(8);
 
@@ -82,7 +79,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "wait_for_user",
             "Wait for user",
-            "Wait for the user to say or draw something. Returns as soon as they finish a sentence, with a picture of each mark. Returns nothing when they stay quiet for the whole time. Then go on with the next caption, or wait again if you asked them something. When you haven't answered their last words with `show`, it listens for only 3 seconds.",
+            "Wait for the user to say or draw something. Returns as soon as they finish a sentence, with a picture of each mark. Returns nothing when they stay quiet for the whole time. Then go on with the next caption, or wait again if you asked them something. Stops after 3 quiet seconds when you haven't answered them with `show` yet.",
             json!({
                 "type": "object",
                 "properties": {
@@ -136,7 +133,8 @@ fn started() -> String {
                    one with `show`."
             .to_owned();
     out.push_str(&format!(
-        " Your cursor and marks are {}, and their ink is red.",
+        " Your cursor and marks are {}, and their ink is red. To draw, they hold ⇧ and move the \
+         pointer, with no click.",
         agent_color()
     ));
     if !crate::ui::platform::microphone_granted() {
@@ -260,32 +258,26 @@ async fn wait_for_user(arguments: &Value) -> Result<Vec<Value>> {
     let Some(session) = HUB.live_session() else {
         return over().await;
     };
-    let unanswered = HUB.release(session);
-    let wait = patience(arguments, unanswered);
-    let content = answer(session, wait).await;
+    let wait = seconds(arguments, "seconds").unwrap_or(Duration::from_secs(DEFAULT_WAIT));
+    let (soon, late) = deadlines(wait);
+    let listened = HUB
+        .wait_for_user(session, soon, late, PAUSE_WITHIN_A_REQUEST)
+        .await;
+    let content = heard(session, &listened.messages);
     if !content.is_empty() {
         return Ok(content);
     }
-    let mut quiet = format!("They stayed quiet for {} s.", wait.as_secs());
-    if unanswered {
-        quiet.push_str(
-            " You haven't answered what they said before that. Answer with `show` now, or call \
-             wait_for_user again if they asked you to wait.",
-        );
-    }
+    let mut quiet = if listened.cut_short {
+        "They said or drew something you haven't answered, so this stopped early. Answer with \
+         `show` now, or call wait_for_user again if they asked you to wait."
+            .to_owned()
+    } else {
+        format!("They stayed quiet for {} s.", wait.as_secs())
+    };
     if HUB.snapshot().muted {
         quiet.push_str(" They're muted, so you can't hear them until they unmute.");
     }
     Ok(vec![text(quiet)])
-}
-
-fn patience(arguments: &Value, unanswered: bool) -> Duration {
-    let asked = seconds(arguments, "seconds").unwrap_or(Duration::from_secs(DEFAULT_WAIT));
-    if unanswered {
-        asked.min(UNANSWERED_WAIT)
-    } else {
-        asked
-    }
 }
 
 async fn end() -> Result<Vec<Value>> {
@@ -307,13 +299,21 @@ async fn last_words() -> Vec<Message> {
 }
 
 async fn answer(session: u64, wait: Duration) -> Vec<Value> {
+    let (soon, late) = deadlines(wait);
+    heard(session, &HUB.next_messages(session, soon, late).await)
+}
+
+fn deadlines(wait: Duration) -> (Instant, Instant) {
     let now = Instant::now();
     let late = if wait.is_zero() {
         now
     } else {
         now + CALL_LIMIT
     };
-    let messages = HUB.next_messages(session, now + wait, late).await;
+    (now + wait, late)
+}
+
+fn heard(session: u64, messages: &[Message]) -> Vec<Value> {
     let mut content: Vec<Value> = messages.iter().flat_map(report).collect();
     let state = HUB.lock();
     if !state.is_live(session) {
@@ -531,19 +531,6 @@ mod tests {
             let error = outline(&json!({"mark": wrong})).unwrap_err().to_string();
             assert_eq!(error, "`mark` is one of ring, circle, underline.");
         }
-    }
-
-    #[test]
-    fn a_wait_is_short_while_their_words_have_no_answer() {
-        let default = Duration::from_secs(DEFAULT_WAIT);
-        assert_eq!(patience(&json!({}), false), default);
-        assert_eq!(patience(&json!({}), true), UNANSWERED_WAIT);
-        assert_eq!(patience(&json!({"seconds": 30}), true), UNANSWERED_WAIT);
-        assert_eq!(
-            patience(&json!({"seconds": 1}), true),
-            Duration::from_secs(1),
-            "never longer than asked"
-        );
     }
 
     #[test]

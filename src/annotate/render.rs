@@ -293,7 +293,7 @@ pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>,
         draw_pin(frame, first, number, scale, alpha);
         return;
     }
-    let size = ink_size(w, h);
+    let size = (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h);
     polygon(
         frame,
         &freehand_outline(points_px, size),
@@ -301,12 +301,7 @@ pub fn draw_ink(frame: &mut RgbaFrame, points_px: &[[f32; 2]], pin: Option<u32>,
     );
 }
 
-fn ink_size(w: f32, h: f32) -> f32 {
-    (w.min(h) * 0.0065).clamp(4.2, 6.0) * mark_scale(w, h)
-}
-
-pub fn draw_pen(frame: &mut RgbaFrame, points_px: &[([f32; 2], f32)], color: Color) {
-    let size = ink_size(frame.width as f32, frame.height as f32);
+pub fn draw_pen(frame: &mut RgbaFrame, points_px: &[([f32; 2], f32)], size: f32, color: Color) {
     polygon(frame, &pen_outline(points_px, size), color);
 }
 

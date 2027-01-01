@@ -799,15 +799,14 @@ pub fn smooth_laser_points(points: &[([f32; 2], f32)]) -> Vec<([f32; 2], f32)> {
     curve
 }
 
-/// The live ink's width at pressure 1, in points, as `laser_overlay.metal` draws it.
 pub const LIVE_INK_SIZE: f32 = 4.5;
 pub const FIRST_PRESSURE: f32 = 0.85;
-pub const MOST_PRESSURE: f32 = 1.12;
+pub const MOST_PRESSURE: f32 = 1.08;
 
 /// Ink thins as the pen speeds up. `moved` is how far it went since the last sample.
 pub fn next_pressure(pressure: f32, moved: f32) -> f32 {
     let speed = (moved / 14.0).clamp(0.0, 1.0);
-    let target = 1.08 - 0.36 * speed;
+    let target = MOST_PRESSURE - 0.36 * speed;
     pressure + (target - pressure) * 0.32
 }
 
@@ -864,7 +863,7 @@ pub fn smooth_ink_points(points: &[[f32; 2]]) -> Vec<([f32; 2], f32)> {
         let d = distance(prev, next_pt);
         if d >= 0.5 {
             pressure = next_pressure(pressure, d);
-            filtered.push((next_pt, pressure.clamp(0.65, MOST_PRESSURE)));
+            filtered.push((next_pt, pressure));
         }
     }
     if let Some(&last) = points.last() {

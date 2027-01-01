@@ -207,18 +207,82 @@ async fn a_word_stops_queued_actions_until_the_agent_answers() {
     assert!(matches!(act().await, Interruption::Said(said) if said.len() == 1));
     assert_eq!(act().await, Interruption::Unanswered);
     assert_eq!(act().await, Interruption::Unanswered);
-    assert!(hub.release(session), "they had no answer");
+    wait(&hub, session).await;
+    wait(&hub, session).await;
+    assert_eq!(act().await, Interruption::Unanswered, "listening isn't one");
+    hub.caption(session, "Okay.", None, Highlight::default(), None);
     assert_eq!(act().await, Interruption::None);
-    assert!(!hub.release(session), "a second wait is a full one");
+}
+
+const ASKED: Duration = Duration::from_millis(400);
+const SHORT: Duration = Duration::from_millis(40);
+
+async fn wait(hub: &Hub, session: u64) -> (Listened, Duration) {
+    let began = Instant::now();
+    let asked = began + ASKED;
+    let listened = hub.wait_for_user(session, asked, asked, SHORT).await;
+    (listened, began.elapsed())
 }
 
 #[tokio::test]
-async fn a_caption_answers_their_last_words() {
+async fn one_wait_is_short_while_the_agent_owes_a_reply() {
     let (hub, session) = live();
     say(&hub, session, "I want to see quantity.");
     hub.next_messages(session, soon(10), soon(10)).await;
-    hub.caption(session, "Adding it now.", None, Highlight::default(), None);
-    assert!(!hub.release(session));
+    let (listened, took) = wait(&hub, session).await;
+    assert!(listened.cut_short && listened.messages.is_empty());
+    assert!((SHORT..ASKED).contains(&took), "{took:?}");
+    let (listened, took) = wait(&hub, session).await;
+    assert!(
+        !listened.cut_short && took >= ASKED,
+        "a second one: {took:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_wait_already_running_is_cut_short_by_another_calls_delivery() {
+    let (hub, session) = live();
+    let ((listened, took), ()) = tokio::join!(wait(&hub, session), async {
+        say(&hub, session, "I want to see quantity.");
+        assert_eq!(hub.next_messages(session, soon(0), soon(10)).await.len(), 1);
+    });
+    assert!(listened.cut_short && listened.messages.is_empty());
+    assert!(took < ASKED, "{took:?}");
+}
+
+#[tokio::test]
+async fn a_caption_gives_a_short_wait_its_full_time_back() {
+    let (hub, session) = live();
+    say(&hub, session, "I want to see quantity.");
+    hub.next_messages(session, soon(10), soon(10)).await;
+    let ((listened, took), ()) = tokio::join!(wait(&hub, session), async {
+        hub.caption(session, "Adding it now.", None, Highlight::default(), None);
+    });
+    assert!(!listened.cut_short && took >= ASKED, "{took:?}");
+}
+
+#[tokio::test]
+async fn a_short_wait_hears_out_a_sentence() {
+    let (hub, session) = live();
+    say(&hub, session, "Can you make it say");
+    hub.next_messages(session, soon(10), soon(10)).await;
+    let (listened, ()) = tokio::join!(
+        hub.wait_for_user(session, soon(400), soon(5_000), SHORT),
+        async {
+            hub.hear(session, Heard::Began);
+            tokio::time::sleep(SHORT * 2).await;
+            let text = "update note?".into();
+            hub.hear(session, Heard::Ended);
+            hub.hear(
+                session,
+                Heard::Said(Utterance {
+                    text,
+                    ..Utterance::default()
+                }),
+            );
+        }
+    );
+    assert_eq!(listened.messages[0].said.text, "update note?");
 }
 
 #[tokio::test]

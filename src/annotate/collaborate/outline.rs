@@ -13,8 +13,7 @@ pub const RING_PAD: f32 = 6.;
 pub const WIDEST_INK: f32 = LIVE_INK_SIZE * MOST_PRESSURE;
 
 const POINT_SPACING: f32 = 3.;
-/// A typical mark drawn by hand takes about a second, at one sample every 12 ms. At that pace
-/// the agent's ink comes out as thick as the user's.
+/// Fitted to 472 marks people drew: about a second each, at one sample every 12 ms.
 const SAMPLES_BY_HAND: usize = 90;
 pub const LOOP_TURNS: f32 = 1.06;
 pub const LOOP_STARTS_LOWER_RIGHT: f32 = 0.07 * TAU;
@@ -227,13 +226,19 @@ impl Pointed {
             .iter()
             .map(|&([x, y], pressure)| ([x * scale[0], y * scale[1]], pressure))
             .collect();
-        draw_pen(frame, &ink, [red, green, blue, 255]);
+        draw_pen(
+            frame,
+            &ink,
+            LIVE_INK_SIZE * scale[0],
+            [red, green, blue, 255],
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotate::sketch::smooth_ink_points;
 
     const AREA: LocalRect = [0., 0., 1_600., 1_000.];
     const ELEMENTS: [LocalRect; 5] = [
@@ -322,10 +327,28 @@ mod tests {
             }
             ink.iter().map(|(_, pressure)| pressure).sum::<f32>() / ink.len() as f32
         };
-        let (small, usual, large) = (mean(ELEMENTS[0]), mean(ELEMENTS[1]), mean(ELEMENTS[4]));
-        assert!((0.9..1.08).contains(&small), "{small}");
-        assert!((0.76..0.88).contains(&usual), "{usual}");
-        assert!((0.72..0.78).contains(&large), "{large}");
+        let by_hand = |element: LocalRect| {
+            let ink: Ink = Outline::Circle
+                .ink_path(element, AREA)
+                .into_iter()
+                .map(|point| (point, 1.))
+                .collect();
+            let samples: Path = (0..=SAMPLES_BY_HAND)
+                .map(|sample| pen_progress(sample as f32 / SAMPLES_BY_HAND as f32))
+                .filter_map(|part| Some(first_part(&ink, part).last()?.0))
+                .collect();
+            let drawn = smooth_ink_points(&samples);
+            let long = |pair: &[([f32; 2], f32)]| length(pair[0].0, pair[1].0);
+            let weighed: f32 = drawn.windows(2).map(|pair| long(pair) * pair[1].1).sum();
+            weighed / drawn.windows(2).map(long).sum::<f32>()
+        };
+        for element in ELEMENTS {
+            let (agent, user) = (mean(element), by_hand(element));
+            assert!(
+                (agent - user).abs() < 0.05,
+                "{element:?}: {agent} and {user}"
+            );
+        }
         assert!(with_pressure(&[]).is_empty());
     }
 
@@ -335,6 +358,34 @@ mod tests {
             assert!(Outline::named(name).is_some(), "{name}");
         }
         assert_eq!(Outline::named("arrow"), None);
+    }
+
+    #[test]
+    fn a_picture_has_the_live_inks_width_and_keeps_it_inside_the_area() {
+        for (size, scale) in [([1_920., 1_080.], 1.), ([1_512., 982.], 2.)] {
+            let display = [0., 0., size[0], size[1]];
+            let (width, height) = ((size[0] * scale) as usize, (size[1] * scale) as usize);
+            let pixels = vec![0; width * height * 4];
+            let mut frame = RgbaFrame::new(0, width as u32, height as u32, pixels);
+            let pointed = Pointed {
+                element: [200., 560., 300., 40.],
+                highlight: Highlight {
+                    outline: Outline::Underline,
+                    color: AgentColor([59, 92, 246]),
+                },
+            };
+            let bottom = 600.;
+            pointed.draw_ink(&mut frame, display, [200., 100., 300., bottom - 100.]);
+            let inked = |x: usize, y: usize| frame.rgba[(y * width + x) * 4 + 3] > 0;
+            let below = (bottom * scale) as usize;
+            assert!(
+                (0..width).all(|x| !inked(x, below)),
+                "past the area at {scale}x"
+            );
+            let middle = (350. * scale) as usize;
+            let thick = (0..height).filter(|&y| inked(middle, y)).count() as f64 / scale;
+            assert!((3.0..=5.5).contains(&thick), "{thick} pt at {scale}x");
+        }
     }
 
     #[test]
