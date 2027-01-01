@@ -1,8 +1,8 @@
 //! Every call here is a round trip to the other app, so none of it runs on the main thread.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use core_foundation::array::{CFArray, CFArrayRef};
@@ -11,7 +11,7 @@ use core_foundation::boolean::CFBoolean;
 use core_foundation::string::{CFString, CFStringRef};
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 
-use super::find::{self, Budget, Element, Query, Search, Tree, WEB_AREA, moved};
+use super::find::{self, Budget, Element, Query, Search, TEXT_AREA, Tree, WEB_AREA, moved};
 use super::permissions::Wanted;
 use crate::annotate::capture::frontmost_external_pid;
 use crate::annotate::screens::Rect;
@@ -66,7 +66,55 @@ const NAMING_NODES: usize = 2_000;
 const NAMING_TIME: Duration = Duration::from_millis(400);
 const MANUAL_ACCESSIBILITY: &str = "AXManualAccessibility";
 
-static EXPOSED: Mutex<Option<HashSet<i32>>> = Mutex::new(None);
+static EXPOSED: LazyLock<Mutex<Exposed>> = LazyLock::new(Mutex::default);
+
+/// Who needs the trees of the apps it prepares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Holder {
+    Collaborate,
+    Capture(u64),
+}
+
+/// The apps with `AXManualAccessibility` turned on by Bespoke. A session can start before the
+/// last one has let go, so an app's flag goes off when nobody holds it any more.
+#[derive(Default)]
+struct Exposed {
+    apps: HashMap<i32, HashSet<Holder>>,
+    quitting: bool,
+}
+
+impl Exposed {
+    /// `turn_on` says whether it turned the flag on, and not whether the flag is on.
+    fn hold(&mut self, pid: i32, holder: Holder, turn_on: impl FnOnce() -> bool) {
+        if self.quitting {
+            return;
+        }
+        if let Some(holders) = self.apps.get_mut(&pid) {
+            holders.insert(holder);
+        } else if turn_on() {
+            self.apps.insert(pid, HashSet::from([holder]));
+        }
+    }
+
+    fn let_go(&mut self, holder: Holder, turn_off: impl Fn(i32)) {
+        self.apps.retain(|&pid, holders| {
+            holders.remove(&holder);
+            if holders.is_empty() {
+                turn_off(pid);
+            }
+            !holders.is_empty()
+        });
+    }
+
+    fn quit(&mut self, turn_off: impl Fn(i32)) {
+        self.quitting = true;
+        self.apps.drain().for_each(|(pid, _)| turn_off(pid));
+    }
+}
+
+fn exposed() -> MutexGuard<'static, Exposed> {
+    EXPOSED.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Clone)]
 pub struct Node(CFType);
@@ -322,6 +370,7 @@ impl Tree for App {
             frame: frame_of(&values[1], &values[2]),
             id: text(3).or_else(|| text(4)),
             texts: (5..=8).filter_map(text).collect(),
+            value: text(7),
         };
         let children = nodes(&values[9]);
         Some((element, children))
@@ -382,7 +431,7 @@ fn search(app: &Wanted, query: &Query, until: Instant) -> Result<Search<Node>, S
     }
     let name = &app.name;
     let root = Node::app(app.pid).ok_or_else(|| format!("{name} has no accessibility tree"))?;
-    prepare(app.pid);
+    prepare(app.pid, Holder::Collaborate);
     let window =
         front_window(&root).ok_or_else(|| format!("{name} has no window open on this screen"))?;
     let budget = Budget {
@@ -499,21 +548,14 @@ pub fn running_app(wanted: Option<&str>) -> Result<Wanted, String> {
 /// Turns on `AXManualAccessibility` when it's off, which Electron apps need before they build a
 /// tree. `AXEnhancedUserInterface` would also work but changes how the app's windows move, so it
 /// stays alone.
-fn expose(pid: i32, app: &Node) {
-    let mut exposed = EXPOSED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let exposed = exposed.get_or_insert_with(HashSet::new);
-    if exposed.contains(&pid) {
-        return;
-    }
-    let on = app
-        .attribute(MANUAL_ACCESSIBILITY)
-        .and_then(|value| value.downcast::<CFBoolean>())
-        .is_some_and(bool::from);
-    if !on && set_manual_accessibility(app, true) {
-        exposed.insert(pid);
-    }
+fn expose(pid: i32, app: &Node, holder: Holder) {
+    exposed().hold(pid, holder, || {
+        let on = app
+            .attribute(MANUAL_ACCESSIBILITY)
+            .and_then(|value| value.downcast::<CFBoolean>())
+            .is_some_and(bool::from);
+        !on && set_manual_accessibility(app, true)
+    });
 }
 
 fn set_manual_accessibility(app: &Node, on: bool) -> bool {
@@ -526,15 +568,20 @@ fn set_manual_accessibility(app: &Node, on: bool) -> bool {
     error == OK
 }
 
-pub fn restore_manual_accessibility() {
-    let exposed = EXPOSED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take()
-        .unwrap_or_default();
-    for app in exposed.into_iter().filter_map(Node::app) {
+fn hide(pid: i32) {
+    if let Some(app) = Node::app(pid) {
         set_manual_accessibility(&app, false);
     }
+}
+
+/// Turns `AXManualAccessibility` back off in the apps only `holder` prepared.
+pub fn let_go(holder: Holder) {
+    exposed().let_go(holder, hide);
+}
+
+/// Turns it back off everywhere, for good.
+pub fn quit() {
+    exposed().quit(hide);
 }
 
 fn node_at([x, y]: [f64; 2]) -> Option<Node> {
@@ -555,62 +602,82 @@ fn node_at([x, y]: [f64; 2]) -> Option<Node> {
 
 /// The element showing at `point`, with how far to move the positions around it. Some apps
 /// answer with the whole page, and one that reports positions in the wrong place also looks up
-/// points there. Both get their page searched.
-fn shown_at(tree: &App, point: [f64; 2]) -> Option<(Node, [f64; 2])> {
+/// points there. Both get their page searched. `may_read` gets the pid of the app that answered.
+fn shown_at(
+    tree: &App,
+    point: [f64; 2],
+    may_read: impl Fn(i32) -> bool,
+) -> Option<(Node, [f64; 2])> {
     let node = node_at(point)?;
+    if !node.pid().is_some_and(may_read) {
+        return None;
+    }
     let (Some(page), _) = Page::around(&node) else {
-        return Some((node, [0.0; 2]));
+        return Some((text_area_around(node), [0.0; 2]));
     };
     let shift = page.shift();
     if shift == [0.0; 2] && role(&node).as_deref() != Some(WEB_AREA) {
-        return Some((node, shift));
+        return Some((text_area_around(node), shift));
     }
     let budget = Budget {
         nodes: NAMING_NODES,
         until: Instant::now() + NAMING_TIME,
     };
     let reported = [point[0] - shift[0], point[1] - shift[1]];
-    Some((find::deepest(tree, page.area, reported, budget), shift))
+    let node = find::deepest(tree, page.area, reported, budget);
+    Some((text_area_around(node), shift))
 }
 
-/// The app whose element shows at `point`, unless it's Bespoke.
-pub fn pid_at(point: [f64; 2]) -> Option<i32> {
-    node_at(point)?.pid()
+/// The text area `node` is in, or `node`. A rich text editor lists its paragraphs as elements,
+/// whose text is as private as the text area's value.
+fn text_area_around(node: Node) -> Node {
+    let mut at = Some(node.clone());
+    for _ in 0..MAX_ANCESTORS {
+        let Some(around) = at else { break };
+        match role(&around).as_deref() {
+            Some(TEXT_AREA) => return around,
+            Some(WEB_AREA) => break,
+            _ => at = around.element_attribute("AXParent"),
+        }
+    }
+    node
 }
 
 /// Gets an app to build its tree, which Chrome and Electron apps do only once something asks.
-pub fn prepare(pid: i32) {
+/// `holder` has to let go of it.
+pub fn prepare(pid: i32, holder: Holder) {
     if let Some(app) = Node::app(pid) {
         // Chrome starts building its tree when an app reads this.
         let _ = role(&app);
-        expose(pid, &app);
+        expose(pid, &app, holder);
     }
 }
 
 /// Names the element at `point`, or a nearby parent when it has neither an id nor text.
-pub fn describe_at(point: [f64; 2]) -> Option<String> {
-    let named = named_around(point)?;
-    named.first().map(find::describe)
+pub fn describe_at(point: [f64; 2], may_read: impl Fn(i32) -> bool) -> Option<String> {
+    describe_around(point, may_read, |_| true)
 }
 
 /// As `describe_at`, but prefers a button, link or other control with text around the element,
 /// because a click on a link's words is a click on the link.
-pub fn describe_control_at(point: [f64; 2]) -> Option<String> {
-    let named = named_around(point)?;
-    let control = named
-        .iter()
-        .find(|element| find::is_control(element) && !element.texts.is_empty());
-    control.or(named.first()).map(find::describe)
+pub fn describe_control_at(point: [f64; 2], may_read: impl Fn(i32) -> bool) -> Option<String> {
+    describe_around(point, may_read, |element| {
+        find::is_control(element) && element.label().is_some()
+    })
 }
 
-/// The elements with an id or text at `point`: the innermost, then those around it.
-fn named_around(point: [f64; 2]) -> Option<Vec<Element>> {
+/// Names the innermost element at `point` that is `wanted`, or else the innermost with a name.
+fn describe_around(
+    point: [f64; 2],
+    may_read: impl Fn(i32) -> bool,
+    wanted: impl Fn(&Element) -> bool,
+) -> Option<String> {
     if !crate::ui::platform::accessibility_granted() {
         return None;
     }
     let tree = App::new();
-    let (mut node, _) = shown_at(&tree, point)?;
-    let mut named = Vec::new();
+    let (mut node, _) = shown_at(&tree, point, may_read)?;
+    let mut innermost = None;
     for _ in 0..4 {
         let Some(element) = tree
             .element(&node)
@@ -618,26 +685,28 @@ fn named_around(point: [f64; 2]) -> Option<Vec<Element>> {
         else {
             break;
         };
-        if element.id.is_some() || !element.texts.is_empty() {
-            named.push(element);
+        if element.is_named() {
+            if wanted(&element) {
+                return Some(find::describe(&element));
+            }
+            innermost.get_or_insert(element);
         }
         let Some(parent) = node.element_attribute("AXParent") else {
             break;
         };
         node = parent;
     }
-    Some(named)
+    innermost.as_ref().map(find::describe)
 }
 
 /// Names what a circle goes around: the largest element that fits in `region`, starting from
 /// the one at its center.
-pub fn describe_in(region: Rect) -> Option<String> {
+pub fn describe_in(region: Rect, may_read: impl Fn(i32) -> bool) -> Option<String> {
     if !crate::ui::platform::accessibility_granted() {
         return None;
     }
     let tree = App::new();
-    let center = [region[0] + region[2] / 2.0, region[1] + region[3] / 2.0];
-    let (mut node, shift) = shown_at(&tree, center)?;
+    let (mut node, shift) = shown_at(&tree, center(region), may_read)?;
     let mut best = None;
     for _ in 0..8 {
         let Some(element) = tree.element(&node) else {
@@ -649,7 +718,7 @@ pub fn describe_in(region: Rect) -> Option<String> {
         if element.role == WEB_AREA || (best.is_some() && !fits) {
             break;
         }
-        if element.id.is_some() || !element.texts.is_empty() {
+        if element.is_named() {
             best = Some(find::describe(&element));
         }
         let Some(parent) = node.element_attribute("AXParent") else {
@@ -658,6 +727,10 @@ pub fn describe_in(region: Rect) -> Option<String> {
         node = parent;
     }
     best
+}
+
+fn center([x, y, w, h]: Rect) -> [f64; 2] {
+    [x + w / 2.0, y + h / 2.0]
 }
 
 fn fits([x, y, w, h]: Rect, region: Rect) -> bool {
@@ -715,5 +788,27 @@ mod tests {
         let circle = [100.0, 100.0, 200.0, 100.0];
         assert!(fits([90.0, 105.0, 190.0, 80.0], circle));
         assert!(!fits([0.0, 105.0, 400.0, 80.0], circle));
+    }
+
+    #[test]
+    fn an_app_stays_exposed_until_its_last_holder_lets_go() {
+        let off = std::cell::RefCell::new(Vec::new());
+        let turn_off = |pid| off.borrow_mut().push(pid);
+        let (first, second) = (Holder::Capture(1), Holder::Capture(2));
+        let mut exposed = Exposed::default();
+        exposed.hold(7, first, || true);
+        exposed.hold(8, first, || true);
+        exposed.hold(9, first, || false);
+        exposed.hold(7, second, || panic!("it's on already"));
+
+        exposed.let_go(first, turn_off);
+        assert_eq!(off.take(), [8], "9 was on before, and 7 is still in use");
+        exposed.let_go(second, turn_off);
+        assert_eq!(off.take(), [7]);
+
+        exposed.hold(7, second, || true);
+        exposed.quit(turn_off);
+        assert_eq!(off.take(), [7]);
+        exposed.hold(7, second, || panic!("nothing would turn it off again"));
     }
 }

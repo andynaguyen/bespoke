@@ -133,7 +133,12 @@ pub fn look_at(
         number,
         t0: mark.t0,
         t1: mark.t1,
-        description: describe(mark, target.frame.rect(), ax::describe_in, ax::describe_at),
+        description: describe(
+            mark,
+            target.frame.rect(),
+            |region| ax::describe_in(region, |_| true),
+            |point| ax::describe_at(point, |_| true),
+        ),
         png: screen.and_then(|screen| picture(drawn, screen.clone(), pointed, target)),
     }
 }

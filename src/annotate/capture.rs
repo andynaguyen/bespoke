@@ -896,7 +896,7 @@ impl SharedCaptureTelemetry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.look_up(|| Spot::Ink {
-            strokes: newest_strokes(strokes).to_vec(),
+            strokes: newest_strokes(strokes),
             frame,
         });
     }

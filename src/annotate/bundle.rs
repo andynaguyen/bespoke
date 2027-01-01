@@ -711,6 +711,7 @@ mod tests {
             file: format!("frames/frame-{index:02}.png"),
             event: "tap".into(),
             said: None,
+            action: None,
             mark_id: None,
             cursor: None,
         };

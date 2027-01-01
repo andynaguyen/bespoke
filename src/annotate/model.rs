@@ -309,12 +309,25 @@ pub struct Keyframe {
     pub reason: KeyframeReason,
     pub file: String,
     pub event: String,
+    /// `event` without its coordinates, when it names an element.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<[f32; 2]>,
+}
+
+impl Keyframe {
+    /// What they did, without the coordinates after it.
+    pub fn short_action(&self) -> &str {
+        self.action.as_deref().unwrap_or_else(|| {
+            let end = self.event.find(" (").unwrap_or(self.event.len());
+            self.event[..end].trim()
+        })
+    }
 }
 
 #[derive(Clone, Debug)]

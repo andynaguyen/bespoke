@@ -80,6 +80,11 @@ pub fn data_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
         .map(|dir| dir.join("annotate"))
 }
 
+/// Cleans up after a capture that was still recording.
+pub fn quit() {
+    elements::quit();
+}
+
 pub fn start(app: &AppHandle, cx: &mut App) {
     if data_dir(app).is_none() || app.path().app_log_dir().is_err() {
         log::error!("Annotate is off: no data or log directory");

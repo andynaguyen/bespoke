@@ -305,32 +305,34 @@ fn arrow_tip(points: &[[f32; 2]], big: f32) -> Option<usize> {
     (head && left.min(right) > 0.3 * left.max(right)).then_some(tip)
 }
 
-fn follows(prev: &Stroke, stroke: &Stroke) -> bool {
-    prev.pin.is_none() && stroke.pin.is_none() && stroke.t0.saturating_sub(prev.t1) <= MARK_GAP_MS
-}
-
-/// The newest strokes, back to one that has to start a mark. `marks_of` ends with the same mark
-/// for these as for all of them, apart from its id and stroke numbers.
-pub fn newest_strokes(strokes: &[Stroke]) -> &[Stroke] {
-    let start = (1..strokes.len())
-        .rev()
-        .find(|&i| !follows(&strokes[i - 1], &strokes[i]))
-        .unwrap_or(0);
-    &strokes[start..]
-}
-
-pub fn marks_of(strokes: &[Stroke]) -> Vec<Mark> {
+/// The strokes of each mark.
+fn mark_groups(strokes: &[Stroke]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, stroke) in strokes.iter().enumerate().filter(|(_, s)| !s.laser) {
         if let Some(group) = groups.last_mut() {
             let prev = &strokes[*group.last().unwrap()];
-            if follows(prev, stroke) && group.len() < MAX_MARK_STROKES {
+            if prev.pin.is_none()
+                && stroke.pin.is_none()
+                && stroke.t0.saturating_sub(prev.t1) <= MARK_GAP_MS
+                && group.len() < MAX_MARK_STROKES
+            {
                 group.push(i);
                 continue;
             }
         }
         groups.push(vec![i]);
     }
+    groups
+}
+
+/// The strokes of the newest mark.
+pub fn newest_strokes(strokes: &[Stroke]) -> Vec<Stroke> {
+    let newest = mark_groups(strokes).pop().unwrap_or_default();
+    newest.into_iter().map(|i| strokes[i].clone()).collect()
+}
+
+pub fn marks_of(strokes: &[Stroke]) -> Vec<Mark> {
+    let groups = mark_groups(strokes);
     groups
         .into_iter()
         .enumerate()
@@ -449,44 +451,53 @@ fn at([x, y]: [f32; 2]) -> String {
 }
 
 pub fn describe_mark(mark: &Mark) -> String {
+    mark_text(mark, true)
+}
+
+/// `describe_mark` without the coordinates of what it names. `None` when it names nothing.
+pub fn name_mark(mark: &Mark) -> Option<String> {
+    (mark.element.is_some() || mark.from_element.is_some()).then(|| mark_text(mark, false))
+}
+
+fn mark_text(mark: &Mark, with_places: bool) -> String {
     let [x0, y0, x1, y1] = mark.box_norm;
-    let region = format!("x {x0:.2}–{x1:.2}, y {y0:.2}–{y1:.2}");
     let many = if mark.strokes.len() > 1 {
         format!(" ({} strokes)", mark.strokes.len())
     } else {
         String::new()
     };
-    let element = mark.element.as_deref();
-    let on_region = element.map_or_else(
-        || format!("region {region}"),
-        |element| format!("{element} ({region})"),
-    );
-    let end = |element: Option<&str>, point| match element {
-        Some(element) => format!("{element} ({})", at(point)),
-        None => at(point),
+    let named = |element: &Option<String>, place: &str| {
+        let element = element.as_ref()?;
+        Some(if with_places {
+            format!("{element} ({place})")
+        } else {
+            element.clone()
+        })
     };
-    let from = || end(mark.from_element.as_deref(), mark.from.unwrap_or([x0, y0]));
-    let to = || end(element, mark.to.unwrap_or([x1, y1]));
+    let on = |place: String| named(&mark.element, &place).unwrap_or(place);
+    let region = || {
+        let place = format!("x {x0:.2}–{x1:.2}, y {y0:.2}–{y1:.2}");
+        named(&mark.element, &place).unwrap_or_else(|| format!("region {place}"))
+    };
+    let from = || {
+        let place = at(mark.from.unwrap_or([x0, y0]));
+        named(&mark.from_element, &place).unwrap_or(place)
+    };
+    let to = || on(at(mark.to.unwrap_or([x1, y1])));
     match mark.shape {
-        Shape::Circle => format!("circled {on_region}{many}"),
+        Shape::Circle => format!("circled {}{many}", region()),
         Shape::Underline => {
-            let line = format!("x {x0:.2}–{x1:.2} at y {:.2}", (y0 + y1) / 2.0);
-            match element {
-                Some(element) => format!("underlined {element} ({line}){many}"),
-                None => format!("underlined {line}{many}"),
-            }
+            let place = format!("x {x0:.2}–{x1:.2} at y {:.2}", (y0 + y1) / 2.0);
+            format!("underlined {}{many}", on(place))
         }
         Shape::Line => format!("drew a line from {} to {}", from(), to()),
         Shape::Arrow => format!("drew an arrow from {} pointing to {}", from(), to()),
-        Shape::Pin => {
-            let on = element.map_or_else(String::new, |element| format!(" on {element}"));
-            format!("pin {}{on} at {}", mark.pin.unwrap_or(1), at([x0, y0]))
-        }
+        Shape::Pin => format!("pin {} at {}", mark.pin.unwrap_or(1), on(at([x0, y0]))),
         Shape::Tap => {
-            let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
-            format!("tapped {}{many}", end(element, center))
+            let center = at([(x0 + x1) / 2.0, (y0 + y1) / 2.0]);
+            format!("tapped {}{many}", on(center))
         }
-        Shape::Mark => format!("marked {on_region}{many}"),
+        Shape::Mark => format!("marked {}{many}", region()),
     }
 }
 
@@ -541,6 +552,15 @@ pub fn settled_events(events: &[InteractionEvent]) -> Vec<InteractionEvent> {
             {
                 *dx += px;
                 *dy += py;
+            }
+            // The first press is the one they aimed, and it can take the element away.
+            if let (
+                InteractionEvent::Click { element, .. },
+                InteractionEvent::Click { element: first, .. },
+            ) = (&mut event, &out[i])
+                && first.is_some()
+            {
+                element.clone_from(first);
             }
             out.remove(i);
         }
@@ -601,6 +621,14 @@ pub fn describe_event(event: &InteractionEvent) -> String {
     }
 }
 
+/// `describe_event` without the coordinates of what it names. `None` when it names nothing.
+pub fn name_event(event: &InteractionEvent) -> Option<String> {
+    match event {
+        InteractionEvent::Click { element, .. } => Some(format!("clicked {}", element.as_ref()?)),
+        _ => None,
+    }
+}
+
 pub fn target_label(target: &TargetInfo) -> String {
     let mut label = target.app.clone().unwrap_or_else(|| "Display".into());
     if let Some(title) = &target.window_title
@@ -640,20 +668,17 @@ pub fn summary_markdown(bundle: &CaptureBundle, bundle_dir: &std::path::Path) ->
                 .filter(|s| !s.is_empty())
             {
                 Some(said) => {
-                    let action_marker = if frame.reason == KeyframeReason::Click {
-                        let compact = frame
-                            .event
-                            .split(" (")
-                            .next()
-                            .unwrap_or(&frame.event)
-                            .trim();
-                        if compact.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" [{compact}]")
-                        }
+                    // A mark without a name adds nothing to the picture of it.
+                    let action = if frame.action.is_some() || frame.reason == KeyframeReason::Click
+                    {
+                        frame.short_action()
                     } else {
+                        ""
+                    };
+                    let action_marker = if action.is_empty() {
                         String::new()
+                    } else {
+                        format!(" [{action}]")
                     };
                     out.push_str(&format!(
                         "- #{} ({clock}){action_marker} “{said}”\n",
@@ -1633,6 +1658,16 @@ mod tests {
         assert_eq!(coalesced.len(), 2);
         assert_eq!(coalesced[0].timestamp_ms(), 1450);
         assert_eq!(describe_event(&coalesced[0]), "clicked (x 0.42, y 0.18)");
+
+        let mut first = click(1000, 0.42, 0.18);
+        if let InteractionEvent::Click { element, .. } = &mut first {
+            *element = Some("button \"Open\"".into());
+        }
+        let double = settled_events(&[first, click(1220, 0.42, 0.18)]);
+        assert_eq!(
+            double.iter().map(name_event).collect::<Vec<_>>(),
+            [Some("clicked button \"Open\"".into())]
+        );
     }
 
     #[test]
@@ -1708,6 +1743,7 @@ mod tests {
                 file: "frames/frame-01.png".into(),
                 event: "tapped x 0.50, y 0.50".into(),
                 said: Some("This row is too dense.".into()),
+                action: None,
                 mark_id: None,
                 cursor: None,
             }],
@@ -1731,5 +1767,65 @@ mod tests {
         let summary = summary_markdown(&silent, std::path::Path::new("/recordings/test"));
         assert!(summary.contains("No transcript: "));
         assert!(summary.contains("(en_US) was still downloading. The audio is saved"));
+    }
+
+    #[test]
+    fn a_narrated_keyframe_says_what_element_it_is_on() {
+        let mut click = fixtures::click(1_000, 0.5, 0.5);
+        if let InteractionEvent::Click { element, .. } = &mut click {
+            *element = Some("link \"Inbox (3)\" (#inbox)".into());
+        }
+        let mut arrow = marks_of(&[
+            stroke(&[[0.2, 0.8], [0.5, 0.5]], 0),
+            stroke(&[[0.42, 0.5], [0.5, 0.5], [0.5, 0.58]], 200),
+        ])
+        .remove(0);
+        arrow.element = Some("button \"Save\"".into());
+        assert_eq!(
+            name_mark(&arrow).as_deref(),
+            Some("drew an arrow from x 0.20, y 0.80 pointing to button \"Save\"")
+        );
+        let keyframe = |index, reason, event, action| Keyframe {
+            index,
+            t: 1_000,
+            reason,
+            file: String::new(),
+            event,
+            action,
+            said: Some("Look.".into()),
+            mark_id: None,
+            cursor: None,
+        };
+        let bundle = CaptureBundle {
+            keyframes: vec![
+                keyframe(
+                    1,
+                    KeyframeReason::Click,
+                    describe_event(&click),
+                    name_event(&click),
+                ),
+                keyframe(
+                    2,
+                    KeyframeReason::Mark,
+                    describe_mark(&arrow),
+                    name_mark(&arrow),
+                ),
+                keyframe(
+                    3,
+                    KeyframeReason::Click,
+                    "clicked (x 0.50, y 0.50)".into(),
+                    None,
+                ),
+            ],
+            ..fixtures::bundle()
+        };
+        let summary = summary_markdown(&bundle, std::path::Path::new("/recordings/test"));
+        for line in [
+            "- #1 (0:01) [clicked link \"Inbox (3)\" (#inbox)] “Look.”",
+            "- #2 (0:01) [drew an arrow from x 0.20, y 0.80 pointing to button \"Save\"] “Look.”",
+            "- #3 (0:01) [clicked] “Look.”",
+        ] {
+            assert!(summary.contains(line), "{summary}");
+        }
     }
 }

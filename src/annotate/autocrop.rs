@@ -1505,6 +1505,7 @@ mod tests {
             file: format!("frames/frame-{index:02}.png"),
             event: String::new(),
             said: None,
+            action: None,
             mark_id: None,
             cursor: Some([0.5, 0.5]),
         }

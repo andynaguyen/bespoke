@@ -2,15 +2,20 @@
 //! agent reads `clicked button "Save"` and not only where the click was. The screen has changed by
 //! the time a recording stops, so nothing can look them up then.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::annotate::capture::{SharedCaptureTelemetry, annotate_log, frontmost_external_pid};
-use crate::annotate::collaborate::{ax, control};
-use crate::annotate::model::{InteractionEvent, Mark, Shape, Stroke, TargetFrame};
+use crate::annotate::collaborate::ax::{self, Holder};
+use crate::annotate::collaborate::control;
+use crate::annotate::collaborate::permissions::Wanted;
+use crate::annotate::model::{InteractionEvent, Mark, Shape, Stroke, TargetFrame, TargetInfo};
 use crate::annotate::screens::Rect;
 use crate::annotate::sketch::{describe_mark, marks_of};
+use crate::annotate::windows::{RawWindow, raw_windows};
 
 /// How often to check whether another app came to the front.
 const CHECK_FRONT: Duration = Duration::from_millis(500);
@@ -19,6 +24,7 @@ const CHECK_FRONT: Duration = Duration::from_millis(500);
 const STALE: Duration = Duration::from_secs(1);
 /// How long a stopped recording waits for the last lookups.
 const STOP_LIMIT: Duration = Duration::from_millis(600);
+const QUIT_LIMIT: Duration = Duration::from_secs(1);
 
 type Point = [f64; 2];
 
@@ -27,7 +33,7 @@ pub enum Spot {
         t: u64,
         point: Point,
     },
-    /// The newest strokes, which may still get more strokes of the same mark.
+    /// The strokes of the newest mark, which can still get more.
     Ink {
         strokes: Vec<Stroke>,
         frame: TargetFrame,
@@ -122,8 +128,9 @@ pub struct ElementNamer {
 }
 
 impl ElementNamer {
-    /// Names what `telemetry`'s session clicks and marks, until that session finishes.
-    pub fn start(telemetry: &SharedCaptureTelemetry) -> Option<Self> {
+    /// Names what `telemetry`'s session clicks and marks in `target`, until that session finishes.
+    pub fn start(telemetry: &SharedCaptureTelemetry, target: &TargetInfo) -> Option<Self> {
+        static CAPTURES: AtomicU64 = AtomicU64::new(0);
         if !crate::ui::platform::accessibility_granted() {
             return None;
         }
@@ -131,12 +138,17 @@ impl ElementNamer {
         let (working, done) = mpsc::channel();
         let names = Arc::new(Mutex::new(ElementNames::default()));
         let found = Arc::clone(&names);
+        let reader = Reader {
+            target: target.clone(),
+            holder: Holder::Capture(CAPTURES.fetch_add(1, Ordering::Relaxed)),
+            prepared: RefCell::default(),
+        };
         std::thread::Builder::new()
             .name("annotate-elements".into())
             .spawn(move || {
-                run(&asked, &found);
+                run(&asked, &reader, &found);
                 drop(working);
-                ax::restore_manual_accessibility();
+                ax::let_go(reader.holder);
             })
             .inspect_err(|error| annotate_log(format!("No element names: {error}")))
             .ok()?;
@@ -153,49 +165,114 @@ impl ElementNamer {
     }
 }
 
-fn run(asked: &flume::Receiver<Look>, names: &Mutex<ElementNames>) {
-    let mut front = None;
+/// Turns off what captures turned on in other apps. Nothing else does when Bespoke quits while one
+/// records.
+pub fn quit() {
+    let (working, done) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        ax::quit();
+        drop(working);
+    });
+    let _ = done.recv_timeout(QUIT_LIMIT);
+}
+
+fn run(asked: &flume::Receiver<Look>, reader: &Reader, names: &Mutex<ElementNames>) {
+    objc2::rc::autoreleasepool(|_| reader.prepare_front());
     loop {
-        objc2::rc::autoreleasepool(|_| {
-            let now = frontmost_external_pid();
-            if now != front {
-                front = now;
-                if let Some(pid) = now.filter(|&pid| may_read(pid)) {
-                    ax::prepare(pid);
-                }
-            }
-        });
         match asked.recv_timeout(CHECK_FRONT) {
             Ok(look) => objc2::rc::autoreleasepool(|_| {
+                let asked_at = look.asked_at;
                 answer(
                     look,
                     names,
                     |region| {
-                        let center = [region[0] + region[2] / 2.0, region[1] + region[3] / 2.0];
-                        may_read_at(center).then(|| ax::describe_in(region))?
+                        let [x, y, w, h] = region;
+                        let center = [x + w / 2.0, y + h / 2.0];
+                        ax::describe_in(region, |pid| reader.opens(pid, center, asked_at))
                     },
-                    |point| may_read_at(point).then(|| ax::describe_at(point))?,
-                    |point| may_read_at(point).then(|| ax::describe_control_at(point))?,
+                    |point| ax::describe_at(point, |pid| reader.opens(pid, point, asked_at)),
+                    |point| {
+                        ax::describe_control_at(point, |pid| reader.opens(pid, point, asked_at))
+                    },
                 );
             }),
-            Err(flume::RecvTimeoutError::Timeout) => {}
+            Err(flume::RecvTimeoutError::Timeout) => {
+                objc2::rc::autoreleasepool(|_| reader.prepare_front());
+            }
             Err(flume::RecvTimeoutError::Disconnected) => return,
         }
     }
 }
 
-/// Whether the app isn't one they set to Never allow.
-fn may_read(pid: i32) -> bool {
-    !ax::app_with(pid).is_some_and(|app| control::is_blocked(&app))
+/// What one capture may read.
+struct Reader {
+    target: TargetInfo,
+    holder: Holder,
+    prepared: RefCell<HashSet<i32>>,
 }
 
-fn may_read_at(point: Point) -> bool {
-    let Some(pid) = ax::pid_at(point).filter(|&pid| may_read(pid)) else {
-        return false;
-    };
-    // The app under the pointer isn't always the one in front.
-    ax::prepare(pid);
-    true
+impl Reader {
+    /// Gets the app in front ready before the first click in it.
+    fn prepare_front(&self) {
+        if let Some(pid) = frontmost_external_pid()
+            && may_read([ax::app_with(pid)], control::is_blocked)
+        {
+            self.prepare(pid);
+        }
+    }
+
+    fn prepare(&self, pid: i32) {
+        if self.prepared.borrow_mut().insert(pid) {
+            ax::prepare(pid, self.holder);
+        }
+    }
+
+    /// Whether to name the element of `pid` that shows at `point`, and gets its app ready if so.
+    fn opens(&self, pid: i32, point: Point, asked_at: Instant) -> bool {
+        let owner = recorded_window_owner(&raw_windows(), pid, point, &self.target);
+        let opens = asked_at.elapsed() <= STALE
+            && owner
+                .is_some_and(|owner| may_read([pid, owner].map(ax::app_with), control::is_blocked));
+        if opens {
+            self.prepare(pid);
+        }
+        opens
+    }
+}
+
+/// The app whose window shows `pid`'s element at `point`, if the recording has that window in it.
+/// A page can belong to a helper process without windows. Then it's the front window at the normal
+/// level, because other apps' overlays let clicks through.
+fn recorded_window_owner(
+    windows: &[RawWindow],
+    pid: i32,
+    point: Point,
+    target: &TargetInfo,
+) -> Option<i32> {
+    let holds =
+        |[x, y, w, h]: Rect| (x..=x + w).contains(&point[0]) && (y..=y + h).contains(&point[1]);
+    if !holds(target.frame.rect()) {
+        return None;
+    }
+    let ours = std::process::id() as i32;
+    let mut here = windows
+        .iter()
+        .filter(|window| window.pid != ours && window.alpha > 0.01 && holds(window.bounds));
+    let window = here
+        .clone()
+        .find(|window| window.pid == pid)
+        .or_else(|| here.find(|window| window.layer == 0))?;
+    let recorded = target.window_id.is_none_or(|id| id == window.id);
+    recorded.then_some(window.pid)
+}
+
+/// Whether none of `apps` is set to Never allow. Unknown apps don't count, but one must be known.
+fn may_read<const N: usize>(
+    apps: [Option<Wanted>; N],
+    is_blocked: impl Fn(&Wanted) -> bool,
+) -> bool {
+    let mut known = apps.iter().flatten().peekable();
+    known.peek().is_some() && !known.any(is_blocked)
 }
 
 fn answer(
@@ -356,7 +433,7 @@ mod tests {
         let names = Mutex::new(ElementNames::default());
         let mut strokes = vec![circle(1_000)];
         for _ in 0..2 {
-            let newest = newest_strokes(&strokes).to_vec();
+            let newest = newest_strokes(&strokes);
             let spot = Spot::Ink {
                 strokes: newest,
                 frame: FRAME,
@@ -387,8 +464,14 @@ mod tests {
             pin: Some(1),
             ..line(20_000, [0.5, 0.5], [0.5, 0.5])
         };
+        let laser = Stroke {
+            laser: true,
+            ..line(9_900, [0.5, 0.5], [0.6, 0.5])
+        };
         let all: Vec<Stroke> = close(0, 2)
-            .chain(close(8_000, 8))
+            .chain(close(8_000, 3))
+            .chain([laser])
+            .chain(close(9_800, 5))
             .chain([pin])
             .chain(close(20_500, 1))
             .collect();
@@ -396,12 +479,77 @@ mod tests {
         for count in 1..=all.len() {
             let strokes = &all[..count];
             assert_eq!(
-                marks_of(newest_strokes(strokes)).pop().map(key),
+                marks_of(&newest_strokes(strokes)).pop().map(key),
                 marks_of(strokes).pop().map(key),
                 "after {count} strokes"
             );
         }
         assert_eq!(newest_strokes(&all).len(), 1);
         assert!(newest_strokes(&[]).is_empty());
+    }
+
+    fn window(id: u32, pid: i32, bounds: Rect) -> RawWindow {
+        RawWindow {
+            id,
+            pid,
+            owner: String::new(),
+            title: String::new(),
+            bounds,
+            layer: 0,
+            alpha: 1.0,
+        }
+    }
+
+    #[test]
+    fn only_windows_in_the_recording_are_read() {
+        let (app, other, helper, overlay) = (-10, -20, -30, -40);
+        let windows = [
+            RawWindow {
+                layer: 25,
+                ..window(3, overlay, [0.0, 0.0, 2_000.0, 1_000.0])
+            },
+            window(1, other, [500.0, 0.0, 200.0, 500.0]),
+            window(2, app, [100.0, 0.0, 1_000.0, 500.0]),
+        ];
+        let screen = TargetInfo {
+            frame: FRAME,
+            ..fixtures::bundle().target
+        };
+        let only_app = TargetInfo {
+            window_id: Some(2),
+            ..screen.clone()
+        };
+        let owner = |pid, point, target| recorded_window_owner(&windows, pid, point, target);
+        let (covered, open) = ([600.0, 100.0], [200.0, 100.0]);
+        assert_eq!(owner(other, covered, &screen), Some(other));
+        assert_eq!(owner(other, covered, &only_app), None, "it's not recorded");
+        assert_eq!(
+            owner(app, covered, &only_app),
+            Some(app),
+            "through an overlay"
+        );
+        assert_eq!(owner(helper, open, &only_app), Some(app));
+        assert_eq!(
+            owner(app, [200.0, -4.0], &screen),
+            None,
+            "off the recording"
+        );
+    }
+
+    #[test]
+    fn a_never_app_is_not_read_through_its_helper() {
+        let app = |name: &str| {
+            Some(Wanted {
+                pid: 1,
+                name: name.into(),
+                id: None,
+            })
+        };
+        let reads = |apps: [Option<Wanted>; 2]| may_read(apps, |app| app.name == "Never");
+        assert!(reads([app("Notes"), app("Notes")]));
+        assert!(reads([None, app("Notes")]));
+        assert!(!reads([None, app("Never")]));
+        assert!(!reads([app("Never"), app("Notes")]));
+        assert!(!reads([None, None]), "nobody knows whose it is");
     }
 }

@@ -1180,6 +1180,7 @@ impl Coordinator {
                 Arc::clone(&self.telemetry.window_log_request),
             )
         });
+        let namer = ElementNamer::start(&self.telemetry, &target);
         self.active_recording = Some(ActiveRecording {
             started: Instant::now(),
             target,
@@ -1188,7 +1189,7 @@ impl Coordinator {
                 session: screen_session,
                 audio: audio_recorder,
                 windows: window_log,
-                namer: ElementNamer::start(&self.telemetry),
+                namer,
             },
             _metal_overlay: metal_overlay,
         });
@@ -1240,6 +1241,8 @@ impl Coordinator {
                                     .map(crate::annotate::windows::WindowLogger::stop)
                                     .unwrap_or_default()
                             });
+                            let names_handle =
+                                s.spawn(|| namer.map(ElementNamer::stop).unwrap_or_default());
                             let audio = audio_recorder.and_then(|r| {
                                 r.stop(started_at)
                                     .inspect_err(|error| {
@@ -1247,12 +1250,11 @@ impl Coordinator {
                                     })
                                     .ok()
                             });
-                            let names = namer.map(ElementNamer::stop).unwrap_or_default();
                             (
                                 screen_handle.join().unwrap(),
                                 audio,
                                 win_handle.join().unwrap_or_default(),
-                                names,
+                                names_handle.join().unwrap_or_default(),
                             )
                         });
                     activity.names = names;
