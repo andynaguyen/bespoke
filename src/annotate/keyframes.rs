@@ -789,6 +789,8 @@ mod tests {
             from: None,
             to: None,
             pin: None,
+            element: None,
+            from_element: None,
             description: "tapped x 0.50, y 0.50".into(),
             frame: None,
         }
@@ -800,6 +802,7 @@ mod tests {
             x: 0.5,
             y: 0.5,
             button: None,
+            element: None,
         }
     }
 

@@ -364,7 +364,7 @@ pub fn build_bundle_from_parts(
     duration_ms: u64,
     frames: Vec<RgbaFrame>,
     strokes: Vec<Stroke>,
-    events: Vec<InteractionEvent>,
+    mut events: Vec<InteractionEvent>,
     transcript: TranscriptData,
     video_path: Option<PathBuf>,
     extras: SourceExtras,
@@ -374,6 +374,7 @@ pub fn build_bundle_from_parts(
         .started_at
         .unwrap_or_else(std::time::Instant::now);
     let mut marks = marks_of(&strokes);
+    extras.activity.names.put_on(&mut marks, &mut events);
     let started = std::time::Instant::now();
     let selected = select_keyframes(
         &frames,

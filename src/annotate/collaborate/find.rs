@@ -149,10 +149,13 @@ fn rank(element: &Element, want: &str) -> Option<u8> {
     }
     let texts: Vec<String> = element.texts.iter().map(|text| normalize(text)).collect();
     if texts.iter().any(|text| text == want) {
-        let control = CONTROLS.contains(&element.role.as_str());
-        return Some(u8::from(!control));
+        return Some(u8::from(!is_control(element)));
     }
     texts.iter().any(|text| text.contains(want)).then_some(2)
+}
+
+pub fn is_control(element: &Element) -> bool {
+    CONTROLS.contains(&element.role.as_str())
 }
 
 fn has_role(element: &Element, query: &Query) -> bool {
@@ -197,7 +200,12 @@ pub fn describe(element: &Element) -> String {
         "" | "AXGroup" | "AXUnknown" => "element".to_owned(),
         role => plain_role(role),
     };
-    if let Some(text) = element.texts.first() {
+    // What a text area holds can be a whole document, which starts out of view.
+    let out_of_view = |text: &&String| {
+        element.role == "AXTextArea"
+            && (text.trim().contains('\n') || text.chars().count() > MAX_LABEL)
+    };
+    if let Some(text) = element.texts.iter().find(|text| !out_of_view(text)) {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut label: String = text.chars().take(MAX_LABEL).collect();
         if label.len() < text.len() {
@@ -326,5 +334,11 @@ mod tests {
             "text field \"Discount code\" (#code)"
         );
         assert_eq!(describe(&element("AXGroup", "", "", 9.0)), "element");
+        let terminal = element("AXTextArea", "", "$ export TOKEN=abc\n$ ls\n", 9.0);
+        assert_eq!(describe(&terminal), "text area");
+        assert_eq!(
+            describe(&element("AXTextArea", "", "Ask anything", 9.0)),
+            "text area \"Ask anything\""
+        );
     }
 }

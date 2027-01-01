@@ -1213,6 +1213,8 @@ mod tests {
             from: None,
             to: None,
             pin: None,
+            element: None,
+            from_element: None,
             description: String::new(),
             frame: Some(frame.into()),
         };

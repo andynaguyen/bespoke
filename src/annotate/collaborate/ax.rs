@@ -382,9 +382,7 @@ fn search(app: &Wanted, query: &Query, until: Instant) -> Result<Search<Node>, S
     }
     let name = &app.name;
     let root = Node::app(app.pid).ok_or_else(|| format!("{name} has no accessibility tree"))?;
-    // Chrome starts building its tree when an app reads this.
-    let _ = role(&root);
-    expose(app.pid, &root);
+    prepare(app.pid);
     let window =
         front_window(&root).ok_or_else(|| format!("{name} has no window open on this screen"))?;
     let budget = Budget {
@@ -575,24 +573,60 @@ fn shown_at(tree: &App, point: [f64; 2]) -> Option<(Node, [f64; 2])> {
     Some((find::deepest(tree, page.area, reported, budget), shift))
 }
 
+/// The app whose element shows at `point`, unless it's Bespoke.
+pub fn pid_at(point: [f64; 2]) -> Option<i32> {
+    node_at(point)?.pid()
+}
+
+/// Gets an app to build its tree, which Chrome and Electron apps do only once something asks.
+pub fn prepare(pid: i32) {
+    if let Some(app) = Node::app(pid) {
+        // Chrome starts building its tree when an app reads this.
+        let _ = role(&app);
+        expose(pid, &app);
+    }
+}
+
 /// Names the element at `point`, or a nearby parent when it has neither an id nor text.
 pub fn describe_at(point: [f64; 2]) -> Option<String> {
+    let named = named_around(point)?;
+    named.first().map(find::describe)
+}
+
+/// As `describe_at`, but prefers a button, link or other control with text around the element,
+/// because a click on a link's words is a click on the link.
+pub fn describe_control_at(point: [f64; 2]) -> Option<String> {
+    let named = named_around(point)?;
+    let control = named
+        .iter()
+        .find(|element| find::is_control(element) && !element.texts.is_empty());
+    control.or(named.first()).map(find::describe)
+}
+
+/// The elements with an id or text at `point`: the innermost, then those around it.
+fn named_around(point: [f64; 2]) -> Option<Vec<Element>> {
     if !crate::ui::platform::accessibility_granted() {
         return None;
     }
     let tree = App::new();
     let (mut node, _) = shown_at(&tree, point)?;
+    let mut named = Vec::new();
     for _ in 0..4 {
-        let element = tree.element(&node)?;
-        if element.role == WEB_AREA {
-            return None;
-        }
+        let Some(element) = tree
+            .element(&node)
+            .filter(|element| element.role != WEB_AREA)
+        else {
+            break;
+        };
         if element.id.is_some() || !element.texts.is_empty() {
-            return Some(find::describe(&element));
+            named.push(element);
         }
-        node = node.element_attribute("AXParent")?;
+        let Some(parent) = node.element_attribute("AXParent") else {
+            break;
+        };
+        node = parent;
     }
-    None
+    Some(named)
 }
 
 /// Names what a circle goes around: the largest element that fits in `region`, starting from

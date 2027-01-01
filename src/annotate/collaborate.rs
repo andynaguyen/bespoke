@@ -1,4 +1,4 @@
-mod ax;
+pub(super) mod ax;
 mod compose;
 pub mod control;
 #[cfg(debug_assertions)]

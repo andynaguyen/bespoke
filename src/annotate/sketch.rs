@@ -305,16 +305,26 @@ fn arrow_tip(points: &[[f32; 2]], big: f32) -> Option<usize> {
     (head && left.min(right) > 0.3 * left.max(right)).then_some(tip)
 }
 
+fn follows(prev: &Stroke, stroke: &Stroke) -> bool {
+    prev.pin.is_none() && stroke.pin.is_none() && stroke.t0.saturating_sub(prev.t1) <= MARK_GAP_MS
+}
+
+/// The newest strokes, back to one that has to start a mark. `marks_of` ends with the same mark
+/// for these as for all of them, apart from its id and stroke numbers.
+pub fn newest_strokes(strokes: &[Stroke]) -> &[Stroke] {
+    let start = (1..strokes.len())
+        .rev()
+        .find(|&i| !follows(&strokes[i - 1], &strokes[i]))
+        .unwrap_or(0);
+    &strokes[start..]
+}
+
 pub fn marks_of(strokes: &[Stroke]) -> Vec<Mark> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, stroke) in strokes.iter().enumerate().filter(|(_, s)| !s.laser) {
         if let Some(group) = groups.last_mut() {
             let prev = &strokes[*group.last().unwrap()];
-            if prev.pin.is_none()
-                && stroke.pin.is_none()
-                && stroke.t0.saturating_sub(prev.t1) <= MARK_GAP_MS
-                && group.len() < MAX_MARK_STROKES
-            {
+            if follows(prev, stroke) && group.len() < MAX_MARK_STROKES {
                 group.push(i);
                 continue;
             }
@@ -344,6 +354,8 @@ pub fn marks_of(strokes: &[Stroke]) -> Vec<Mark> {
                 to: None,
                 pin: first.pin,
                 strokes: group.clone(),
+                element: None,
+                from_element: None,
                 description: String::new(),
                 frame: None,
             };
@@ -444,25 +456,37 @@ pub fn describe_mark(mark: &Mark) -> String {
     } else {
         String::new()
     };
+    let element = mark.element.as_deref();
+    let on_region = element.map_or_else(
+        || format!("region {region}"),
+        |element| format!("{element} ({region})"),
+    );
+    let end = |element: Option<&str>, point| match element {
+        Some(element) => format!("{element} ({})", at(point)),
+        None => at(point),
+    };
+    let from = || end(mark.from_element.as_deref(), mark.from.unwrap_or([x0, y0]));
+    let to = || end(element, mark.to.unwrap_or([x1, y1]));
     match mark.shape {
-        Shape::Circle => format!("circled region {region}{many}"),
-        Shape::Underline => format!(
-            "underlined x {x0:.2}–{x1:.2} at y {:.2}{many}",
-            (y0 + y1) / 2.0
-        ),
-        Shape::Line => format!(
-            "drew a line from {} to {}",
-            at(mark.from.unwrap_or([x0, y0])),
-            at(mark.to.unwrap_or([x1, y1]))
-        ),
-        Shape::Arrow => format!(
-            "drew an arrow from {} pointing to {}",
-            at(mark.from.unwrap_or([x0, y0])),
-            at(mark.to.unwrap_or([x1, y1]))
-        ),
-        Shape::Pin => format!("pin {} at {}", mark.pin.unwrap_or(1), at([x0, y0])),
-        Shape::Tap => format!("tapped {}{many}", at([(x0 + x1) / 2.0, (y0 + y1) / 2.0])),
-        Shape::Mark => format!("marked region {region}{many}"),
+        Shape::Circle => format!("circled {on_region}{many}"),
+        Shape::Underline => {
+            let line = format!("x {x0:.2}–{x1:.2} at y {:.2}", (y0 + y1) / 2.0);
+            match element {
+                Some(element) => format!("underlined {element} ({line}){many}"),
+                None => format!("underlined {line}{many}"),
+            }
+        }
+        Shape::Line => format!("drew a line from {} to {}", from(), to()),
+        Shape::Arrow => format!("drew an arrow from {} pointing to {}", from(), to()),
+        Shape::Pin => {
+            let on = element.map_or_else(String::new, |element| format!(" on {element}"));
+            format!("pin {}{on} at {}", mark.pin.unwrap_or(1), at([x0, y0]))
+        }
+        Shape::Tap => {
+            let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+            format!("tapped {}{many}", end(element, center))
+        }
+        Shape::Mark => format!("marked {on_region}{many}"),
     }
 }
 
@@ -557,7 +581,12 @@ pub(crate) fn direction(dx: f32, dy: f32, threshold: f32) -> String {
 
 pub fn describe_event(event: &InteractionEvent) -> String {
     match event {
-        InteractionEvent::Click { x, y, .. } => format!("clicked ({})", at([*x, *y])),
+        InteractionEvent::Click { x, y, element, .. } => {
+            let on = element
+                .as_ref()
+                .map_or_else(String::new, |element| format!("{element} "));
+            format!("clicked {on}({})", at([*x, *y]))
+        }
         InteractionEvent::Drag { x0, y0, x1, y1, .. } => format!(
             "dragged {} ({} → {})",
             direction(x1 - x0, y1 - y0, 0.04),
@@ -1593,6 +1622,7 @@ mod tests {
             x,
             y,
             button: Some("left".into()),
+            element: None,
         };
         let coalesced = settled_events(&[
             click(1000, 0.42, 0.18),

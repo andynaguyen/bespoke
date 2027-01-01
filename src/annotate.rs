@@ -7,6 +7,7 @@ pub mod capture;
 pub mod collaborate;
 pub mod coordinator;
 pub mod cua;
+mod elements;
 pub mod export;
 pub mod handoff;
 pub mod helper;

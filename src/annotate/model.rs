@@ -229,6 +229,12 @@ pub struct Mark {
     pub to: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u32>,
+    /// What the mark is on, like `button "Save"`, or what its arrow or line ends at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<String>,
+    /// What its arrow or line starts at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_element: Option<String>,
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
@@ -243,6 +249,8 @@ pub enum InteractionEvent {
         y: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         button: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<String>,
     },
     Drag {
         t: u64,
@@ -341,6 +349,7 @@ pub mod fixtures {
             x,
             y,
             button: None,
+            element: None,
         }
     }
 
