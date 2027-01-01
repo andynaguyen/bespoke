@@ -321,7 +321,12 @@ pub struct Keyframe {
 }
 
 impl Keyframe {
-    /// What they did, without the coordinates after it.
+    pub fn action_beside_quote(&self) -> Option<&str> {
+        (self.action.is_some() || self.reason == KeyframeReason::Click)
+            .then(|| self.short_action())
+            .filter(|action| !action.is_empty())
+    }
+
     pub fn short_action(&self) -> &str {
         self.action.as_deref().unwrap_or_else(|| {
             let end = self.event.find(" (").unwrap_or(self.event.len());

@@ -305,7 +305,6 @@ fn arrow_tip(points: &[[f32; 2]], big: f32) -> Option<usize> {
     (head && left.min(right) > 0.3 * left.max(right)).then_some(tip)
 }
 
-/// The strokes of each mark.
 fn mark_groups(strokes: &[Stroke]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, stroke) in strokes.iter().enumerate().filter(|(_, s)| !s.laser) {
@@ -325,8 +324,7 @@ fn mark_groups(strokes: &[Stroke]) -> Vec<Vec<usize>> {
     groups
 }
 
-/// The strokes of the newest mark.
-pub fn newest_strokes(strokes: &[Stroke]) -> Vec<Stroke> {
+pub fn newest_mark_strokes(strokes: &[Stroke]) -> Vec<Stroke> {
     let newest = mark_groups(strokes).pop().unwrap_or_default();
     newest.into_iter().map(|i| strokes[i].clone()).collect()
 }
@@ -451,15 +449,21 @@ fn at([x, y]: [f32; 2]) -> String {
 }
 
 pub fn describe_mark(mark: &Mark) -> String {
-    mark_text(mark, true)
+    mark_text(mark, Places::Shown)
 }
 
-/// `describe_mark` without the coordinates of what it names. `None` when it names nothing.
-pub fn name_mark(mark: &Mark) -> Option<String> {
-    (mark.element.is_some() || mark.from_element.is_some()).then(|| mark_text(mark, false))
+pub fn named_mark_action(mark: &Mark) -> Option<String> {
+    (mark.element.is_some() || mark.from_element.is_some())
+        .then(|| mark_text(mark, Places::HiddenWhenNamed))
 }
 
-fn mark_text(mark: &Mark, with_places: bool) -> String {
+#[derive(Clone, Copy, PartialEq)]
+enum Places {
+    Shown,
+    HiddenWhenNamed,
+}
+
+fn mark_text(mark: &Mark, places: Places) -> String {
     let [x0, y0, x1, y1] = mark.box_norm;
     let many = if mark.strokes.len() > 1 {
         format!(" ({} strokes)", mark.strokes.len())
@@ -468,7 +472,7 @@ fn mark_text(mark: &Mark, with_places: bool) -> String {
     };
     let named = |element: &Option<String>, place: &str| {
         let element = element.as_ref()?;
-        Some(if with_places {
+        Some(if places == Places::Shown {
             format!("{element} ({place})")
         } else {
             element.clone()
@@ -514,6 +518,19 @@ pub fn marks_on<'a>(keyframe: &Keyframe, marks: &'a [Mark]) -> Vec<&'a Mark> {
     shown
 }
 
+fn keep_element_of_first_click(click: &mut InteractionEvent, first: &InteractionEvent) {
+    if let (
+        InteractionEvent::Click { element, .. },
+        InteractionEvent::Click {
+            element: first @ Some(_),
+            ..
+        },
+    ) = (click, first)
+    {
+        element.clone_from(first);
+    }
+}
+
 pub fn settled_events(events: &[InteractionEvent]) -> Vec<InteractionEvent> {
     let mut sorted = events.to_vec();
     sorted.sort_by_key(InteractionEvent::timestamp_ms);
@@ -553,15 +570,7 @@ pub fn settled_events(events: &[InteractionEvent]) -> Vec<InteractionEvent> {
                 *dx += px;
                 *dy += py;
             }
-            // The first press is the one they aimed, and it can take the element away.
-            if let (
-                InteractionEvent::Click { element, .. },
-                InteractionEvent::Click { element: first, .. },
-            ) = (&mut event, &out[i])
-                && first.is_some()
-            {
-                element.clone_from(first);
-            }
+            keep_element_of_first_click(&mut event, &out[i]);
             out.remove(i);
         }
         out.push(event);
@@ -621,8 +630,7 @@ pub fn describe_event(event: &InteractionEvent) -> String {
     }
 }
 
-/// `describe_event` without the coordinates of what it names. `None` when it names nothing.
-pub fn name_event(event: &InteractionEvent) -> Option<String> {
+pub fn named_event_action(event: &InteractionEvent) -> Option<String> {
     match event {
         InteractionEvent::Click { element, .. } => Some(format!("clicked {}", element.as_ref()?)),
         _ => None,
@@ -668,18 +676,10 @@ pub fn summary_markdown(bundle: &CaptureBundle, bundle_dir: &std::path::Path) ->
                 .filter(|s| !s.is_empty())
             {
                 Some(said) => {
-                    // A mark without a name adds nothing to the picture of it.
-                    let action = if frame.action.is_some() || frame.reason == KeyframeReason::Click
-                    {
-                        frame.short_action()
-                    } else {
-                        ""
-                    };
-                    let action_marker = if action.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" [{action}]")
-                    };
+                    let action_marker = frame
+                        .action_beside_quote()
+                        .map(|action| format!(" [{action}]"))
+                        .unwrap_or_default();
                     out.push_str(&format!(
                         "- #{} ({clock}){action_marker} “{said}”\n",
                         frame.index
@@ -1665,7 +1665,7 @@ mod tests {
         }
         let double = settled_events(&[first, click(1220, 0.42, 0.18)]);
         assert_eq!(
-            double.iter().map(name_event).collect::<Vec<_>>(),
+            double.iter().map(named_event_action).collect::<Vec<_>>(),
             [Some("clicked button \"Open\"".into())]
         );
     }
@@ -1782,7 +1782,7 @@ mod tests {
         .remove(0);
         arrow.element = Some("button \"Save\"".into());
         assert_eq!(
-            name_mark(&arrow).as_deref(),
+            named_mark_action(&arrow).as_deref(),
             Some("drew an arrow from x 0.20, y 0.80 pointing to button \"Save\"")
         );
         let keyframe = |index, reason, event, action| Keyframe {
@@ -1802,13 +1802,13 @@ mod tests {
                     1,
                     KeyframeReason::Click,
                     describe_event(&click),
-                    name_event(&click),
+                    named_event_action(&click),
                 ),
                 keyframe(
                     2,
                     KeyframeReason::Mark,
                     describe_mark(&arrow),
-                    name_mark(&arrow),
+                    named_mark_action(&arrow),
                 ),
                 keyframe(
                     3,

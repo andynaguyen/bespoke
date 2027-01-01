@@ -12,7 +12,7 @@ use crate::annotate::live_video::{LatestFrame, LiveMarks, LiveVideo};
 use crate::annotate::model::{
     CaptureMode, InteractionEvent, RgbaFrame, SCALE, Stroke, TargetFrame, TargetInfo,
 };
-use crate::annotate::sketch::newest_strokes;
+use crate::annotate::sketch::newest_mark_strokes;
 
 mod macos;
 pub use macos::*;
@@ -861,7 +861,6 @@ impl SharedCaptureTelemetry {
         annotate_log(format!("session clicks from {clicks}, keys from {keys}"));
     }
 
-    /// Sends each click and mark of the session to `looks`, to name what it's on.
     pub fn name_elements_with(&self, looks: flume::Sender<Look>) {
         *self
             .looks
@@ -889,14 +888,14 @@ impl SharedCaptureTelemetry {
         }
     }
 
-    /// Call it after each new stroke.
-    fn look_up_ink(&self, strokes: &[Stroke]) {
+    fn add_stroke(&self, strokes: &mut Vec<Stroke>, stroke: Stroke) {
+        strokes.push(stroke);
         let frame = *self
             .target_frame
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.look_up(|| Spot::Ink {
-            strokes: newest_strokes(strokes),
+            mark_strokes: newest_mark_strokes(strokes),
             frame,
         });
     }
@@ -999,7 +998,6 @@ impl SharedCaptureTelemetry {
             .drag_start
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((t_ms, nx, ny, start_frame));
-        // Now and not when the button comes up, which may take the element away.
         self.look_up(|| Spot::Click {
             t: t_ms,
             point: [screen_x, screen_y],
@@ -1105,7 +1103,7 @@ impl SharedCaptureTelemetry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let number = strokes.iter().filter(|s| s.pin.is_some()).count() as u32 + 1;
-        strokes.push(Stroke {
+        let pin = Stroke {
             t0,
             t1: t_ms,
             fw,
@@ -1118,8 +1116,8 @@ impl SharedCaptureTelemetry {
                 (ny * SCALE as f32).round() as i32,
                 0,
             ],
-        });
-        self.look_up_ink(&strokes);
+        };
+        self.add_stroke(&mut strokes, pin);
         drop(strokes);
         self.window_log_request.store(true, Ordering::Release);
         let _ = self.ui_sender.try_send(LiveOverlayEvent::RequestSnapshot);
@@ -1218,8 +1216,7 @@ impl SharedCaptureTelemetry {
                 .strokes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            strokes.push(ink);
-            self.look_up_ink(&strokes);
+            self.add_stroke(&mut strokes, ink);
         }
         self.stop_naming_elements();
         let events = std::mem::take(
@@ -1381,8 +1378,7 @@ fn track_shift_ink(
                 .strokes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            strokes.push(stroke);
-            telemetry.look_up_ink(&strokes);
+            telemetry.add_stroke(&mut strokes, stroke);
             drop(strokes);
             let _ = telemetry
                 .ui_sender
@@ -2011,7 +2007,11 @@ mod tests {
         }
         assert!(asked.is_empty(), "the pen is still down");
         track_shift_ink(&telemetry, (200.0, 100.0), false, true);
-        let Ok(Spot::Ink { strokes, frame }) = asked.try_recv().map(|look| look.spot) else {
+        let Ok(Spot::Ink {
+            mark_strokes: strokes,
+            frame,
+        }) = asked.try_recv().map(|look| look.spot)
+        else {
             panic!("the ink wasn't looked up when it was let go");
         };
         assert_eq!((strokes.len(), frame.width), (1, 1_000.0));

@@ -8,7 +8,6 @@ pub struct Element {
     pub id: Option<String>,
     pub role: String,
     pub texts: Vec<String>,
-    /// The one of `texts` that is what the element holds.
     pub value: Option<String>,
     pub frame: Option<Rect>,
 }

@@ -1,11 +1,7 @@
-//! Names the interface element under each click and mark of a capture while it records, so the
-//! agent reads `clicked button "Save"` and not only where the click was. The screen has changed by
-//! the time a recording stops, so nothing can look them up then.
-
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::annotate::capture::{SharedCaptureTelemetry, annotate_log, frontmost_external_pid};
@@ -17,14 +13,11 @@ use crate::annotate::screens::Rect;
 use crate::annotate::sketch::{describe_mark, marks_of};
 use crate::annotate::windows::{RawWindow, raw_windows};
 
-/// How often to check whether another app came to the front.
 const CHECK_FRONT: Duration = Duration::from_millis(500);
-/// A lookup that waited longer than this behind a slow app would name what is there now, which
-/// may not be what they meant.
 const STALE: Duration = Duration::from_secs(1);
-/// How long a stopped recording waits for the last lookups.
 const STOP_LIMIT: Duration = Duration::from_millis(600);
-const QUIT_LIMIT: Duration = Duration::from_secs(1);
+const TEXT_ABOVE_UNDERLINE: f64 = 8.0;
+const NORMAL_LEVEL: i32 = 0;
 
 type Point = [f64; 2];
 
@@ -33,9 +26,8 @@ pub enum Spot {
         t: u64,
         point: Point,
     },
-    /// The strokes of the newest mark, which can still get more.
     Ink {
-        strokes: Vec<Stroke>,
+        mark_strokes: Vec<Stroke>,
         frame: TargetFrame,
     },
 }
@@ -45,7 +37,6 @@ pub struct Look {
     pub asked_at: Instant,
 }
 
-/// What a mark is on. `from` is where an arrow or line starts, and `element` is where it ends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MarkedElements {
     pub element: Option<String>,
@@ -53,21 +44,21 @@ pub struct MarkedElements {
 }
 
 impl MarkedElements {
-    /// `inside` names what a region goes around, and `at` what a point is on.
     pub fn of(
         mark: &Mark,
         screen: Rect,
-        inside: impl Fn(Rect) -> Option<String>,
-        at: impl Fn(Point) -> Option<String>,
+        name_inside: impl Fn(Rect) -> Option<String>,
+        name_at: impl Fn(Point) -> Option<String>,
     ) -> Self {
         let region = on_screen(mark.box_norm, screen);
         let [x, y, w, h] = region;
-        let end = |point: Option<[f32; 2]>| at(point_on_screen(point.unwrap_or_default(), screen));
+        let end =
+            |point: Option<[f32; 2]>| name_at(point_on_screen(point.unwrap_or_default(), screen));
         let element = match mark.shape {
-            Shape::Circle | Shape::Mark => inside(region),
-            Shape::Underline => at(above_underline(region)),
+            Shape::Circle | Shape::Mark => name_inside(region),
+            Shape::Underline => name_at(above_underline(region)),
             Shape::Arrow | Shape::Line => end(mark.to),
-            Shape::Tap | Shape::Pin => at([x + w / 2.0, y + h / 2.0]),
+            Shape::Tap | Shape::Pin => name_at([x + w / 2.0, y + h / 2.0]),
         };
         let from = match mark.shape {
             Shape::Arrow | Shape::Line => end(mark.from),
@@ -77,9 +68,8 @@ impl MarkedElements {
     }
 }
 
-/// Where the words over an underline are.
 pub fn above_underline([x, y, w, _]: Rect) -> Point {
-    [x + w / 2.0, y - 8.0]
+    [x + w / 2.0, y - TEXT_ABOVE_UNDERLINE]
 }
 
 pub fn point_on_screen([px, py]: [f32; 2], [x, y, w, h]: Rect) -> Point {
@@ -96,18 +86,31 @@ pub fn on_screen([x0, y0, x1, y1]: [f32; 4], screen: Rect) -> Rect {
     ]
 }
 
-/// The names found so far. A mark goes by its start and end: it gets another end, and another
-/// lookup, when more strokes join it, and its old ones back when those are undone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ElementNames {
     clicks: HashMap<u64, String>,
-    marks: HashMap<(u64, u64), MarkedElements>,
+    marks: HashMap<MarkSpan, MarkedElements>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct MarkSpan {
+    first_stroke_start: u64,
+    last_stroke_end: u64,
+}
+
+impl MarkSpan {
+    fn of(mark: &Mark) -> Self {
+        Self {
+            first_stroke_start: mark.t0,
+            last_stroke_end: mark.t1,
+        }
+    }
 }
 
 impl ElementNames {
     pub fn put_on(&self, marks: &mut [Mark], events: &mut [InteractionEvent]) {
         for mark in marks {
-            if let Some(on) = self.marks.get(&(mark.t0, mark.t1)) {
+            if let Some(on) = self.marks.get(&MarkSpan::of(mark)) {
                 mark.element.clone_from(&on.element);
                 mark.from_element.clone_from(&on.from);
                 mark.description = describe_mark(mark);
@@ -123,12 +126,10 @@ impl ElementNames {
 
 pub struct ElementNamer {
     names: Arc<Mutex<ElementNames>>,
-    /// Closes when the last lookup is done.
     done: mpsc::Receiver<()>,
 }
 
 impl ElementNamer {
-    /// Names what `telemetry`'s session clicks and marks in `target`, until that session finishes.
     pub fn start(telemetry: &SharedCaptureTelemetry, target: &TargetInfo) -> Option<Self> {
         static CAPTURES: AtomicU64 = AtomicU64::new(0);
         if !crate::ui::platform::accessibility_granted() {
@@ -148,7 +149,7 @@ impl ElementNamer {
             .spawn(move || {
                 run(&asked, &reader, &found);
                 drop(working);
-                ax::let_go(reader.holder);
+                ax::hide_apps_only_held_by(reader.holder);
             })
             .inspect_err(|error| annotate_log(format!("No element names: {error}")))
             .ok()?;
@@ -156,24 +157,12 @@ impl ElementNamer {
         Some(Self { names, done })
     }
 
-    /// The names, once the session finished. Leaves out what a slow app hasn't answered yet.
     pub fn stop(self) -> ElementNames {
         if self.done.recv_timeout(STOP_LIMIT) == Err(mpsc::RecvTimeoutError::Timeout) {
             annotate_log("Saved without the last element names: an app was slow to answer");
         }
-        std::mem::take(&mut *self.names.lock().unwrap_or_else(PoisonError::into_inner))
+        std::mem::take(&mut *locked(&self.names))
     }
-}
-
-/// Turns off what captures turned on in other apps. Nothing else does when Bespoke quits while one
-/// records.
-pub fn quit() {
-    let (working, done) = mpsc::channel::<()>();
-    std::thread::spawn(move || {
-        ax::quit();
-        drop(working);
-    });
-    let _ = done.recv_timeout(QUIT_LIMIT);
 }
 
 fn run(asked: &flume::Receiver<Look>, reader: &Reader, names: &Mutex<ElementNames>) {
@@ -188,11 +177,19 @@ fn run(asked: &flume::Receiver<Look>, reader: &Reader, names: &Mutex<ElementName
                     |region| {
                         let [x, y, w, h] = region;
                         let center = [x + w / 2.0, y + h / 2.0];
-                        ax::describe_in(region, |pid| reader.opens(pid, center, asked_at))
+                        ax::describe_in(region, |pid| {
+                            reader.prepare_if_readable(pid, center, asked_at)
+                        })
                     },
-                    |point| ax::describe_at(point, |pid| reader.opens(pid, point, asked_at)),
                     |point| {
-                        ax::describe_control_at(point, |pid| reader.opens(pid, point, asked_at))
+                        ax::describe_at(point, |pid| {
+                            reader.prepare_if_readable(pid, point, asked_at)
+                        })
+                    },
+                    |point| {
+                        ax::describe_control_or_element_at(point, |pid| {
+                            reader.prepare_if_readable(pid, point, asked_at)
+                        })
                     },
                 );
             }),
@@ -204,7 +201,6 @@ fn run(asked: &flume::Receiver<Look>, reader: &Reader, names: &Mutex<ElementName
     }
 }
 
-/// What one capture may read.
 struct Reader {
     target: TargetInfo,
     holder: Holder,
@@ -212,10 +208,9 @@ struct Reader {
 }
 
 impl Reader {
-    /// Gets the app in front ready before the first click in it.
     fn prepare_front(&self) {
         if let Some(pid) = frontmost_external_pid()
-            && may_read([ax::app_with(pid)], control::is_blocked)
+            && one_is_known_and_none_blocked([ax::app_with(pid)], control::is_blocked)
         {
             self.prepare(pid);
         }
@@ -227,22 +222,22 @@ impl Reader {
         }
     }
 
-    /// Whether to name the element of `pid` that shows at `point`, and gets its app ready if so.
-    fn opens(&self, pid: i32, point: Point, asked_at: Instant) -> bool {
-        let owner = recorded_window_owner(&raw_windows(), pid, point, &self.target);
-        let opens = asked_at.elapsed() <= STALE
-            && owner
-                .is_some_and(|owner| may_read([pid, owner].map(ax::app_with), control::is_blocked));
-        if opens {
+    fn prepare_if_readable(&self, pid: i32, point: Point, asked_at: Instant) -> bool {
+        let readable = asked_at.elapsed() <= STALE && self.is_readable(pid, point);
+        if readable {
             self.prepare(pid);
         }
-        opens
+        readable
+    }
+
+    fn is_readable(&self, pid: i32, point: Point) -> bool {
+        recorded_window_owner(&raw_windows(), pid, point, &self.target).is_some_and(|owner| {
+            one_is_known_and_none_blocked([pid, owner].map(ax::app_with), control::is_blocked)
+        })
     }
 }
 
-/// The app whose window shows `pid`'s element at `point`, if the recording has that window in it.
-/// A page can belong to a helper process without windows. Then it's the front window at the normal
-/// level, because other apps' overlays let clicks through.
+/// A page can belong to a helper process without windows.
 fn recorded_window_owner(
     windows: &[RawWindow],
     pid: i32,
@@ -261,18 +256,21 @@ fn recorded_window_owner(
     let window = here
         .clone()
         .find(|window| window.pid == pid)
-        .or_else(|| here.find(|window| window.layer == 0))?;
+        .or_else(|| here.find(|window| window.layer == NORMAL_LEVEL))?;
     let recorded = target.window_id.is_none_or(|id| id == window.id);
     recorded.then_some(window.pid)
 }
 
-/// Whether none of `apps` is set to Never allow. Unknown apps don't count, but one must be known.
-fn may_read<const N: usize>(
+fn one_is_known_and_none_blocked<const N: usize>(
     apps: [Option<Wanted>; N],
     is_blocked: impl Fn(&Wanted) -> bool,
 ) -> bool {
     let mut known = apps.iter().flatten().peekable();
     known.peek().is_some() && !known.any(is_blocked)
+}
+
+fn locked(names: &Mutex<ElementNames>) -> MutexGuard<'_, ElementNames> {
+    names.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn answer(
@@ -285,18 +283,19 @@ fn answer(
     if look.asked_at.elapsed() > STALE {
         return;
     }
-    // The lookups run without the lock, because `stop` takes it while a slow one is still going.
-    let names = || names.lock().unwrap_or_else(PoisonError::into_inner);
     match look.spot {
         Spot::Click { t, point } => {
             if let Some(name) = control_at(point) {
-                names().clicks.insert(t, name);
+                locked(names).clicks.insert(t, name);
             }
         }
-        Spot::Ink { strokes, frame } => {
-            if let Some(mark) = marks_of(&strokes).pop() {
+        Spot::Ink {
+            mark_strokes,
+            frame,
+        } => {
+            if let Some(mark) = marks_of(&mark_strokes).pop() {
                 let on = MarkedElements::of(&mark, frame.rect(), inside, at);
-                names().marks.insert((mark.t0, mark.t1), on);
+                locked(names).marks.insert(MarkSpan::of(&mark), on);
             }
         }
     }
@@ -306,7 +305,7 @@ fn answer(
 mod tests {
     use super::*;
     use crate::annotate::model::{SCALE, fixtures};
-    use crate::annotate::sketch::newest_strokes;
+    use crate::annotate::sketch::newest_mark_strokes;
 
     const FRAME: TargetFrame = TargetFrame {
         x: 100.0,
@@ -401,7 +400,7 @@ mod tests {
         let names = Mutex::new(ElementNames::default());
         let strokes = vec![circle(1_000)];
         let spot = Spot::Ink {
-            strokes: strokes.clone(),
+            mark_strokes: strokes.clone(),
             frame: FRAME,
         };
         see(&names, spot, Instant::now());
@@ -418,7 +417,7 @@ mod tests {
         let names = Mutex::new(ElementNames::default());
         let strokes = vec![line(1_000, [0.2, 0.8], [0.6, 0.2])];
         let spot = Spot::Ink {
-            strokes: strokes.clone(),
+            mark_strokes: strokes.clone(),
             frame: FRAME,
         };
         see(&names, spot, Instant::now());
@@ -433,9 +432,9 @@ mod tests {
         let names = Mutex::new(ElementNames::default());
         let mut strokes = vec![circle(1_000)];
         for _ in 0..2 {
-            let newest = newest_strokes(&strokes);
+            let newest = newest_mark_strokes(&strokes);
             let spot = Spot::Ink {
-                strokes: newest,
+                mark_strokes: newest,
                 frame: FRAME,
             };
             see(&names, spot, Instant::now());
@@ -479,13 +478,13 @@ mod tests {
         for count in 1..=all.len() {
             let strokes = &all[..count];
             assert_eq!(
-                marks_of(&newest_strokes(strokes)).pop().map(key),
+                marks_of(&newest_mark_strokes(strokes)).pop().map(key),
                 marks_of(strokes).pop().map(key),
                 "after {count} strokes"
             );
         }
-        assert_eq!(newest_strokes(&all).len(), 1);
-        assert!(newest_strokes(&[]).is_empty());
+        assert_eq!(newest_mark_strokes(&all).len(), 1);
+        assert!(newest_mark_strokes(&[]).is_empty());
     }
 
     fn window(id: u32, pid: i32, bounds: Rect) -> RawWindow {
@@ -545,7 +544,9 @@ mod tests {
                 id: None,
             })
         };
-        let reads = |apps: [Option<Wanted>; 2]| may_read(apps, |app| app.name == "Never");
+        let reads = |apps: [Option<Wanted>; 2]| {
+            one_is_known_and_none_blocked(apps, |app| app.name == "Never")
+        };
         assert!(reads([app("Notes"), app("Notes")]));
         assert!(reads([None, app("Notes")]));
         assert!(!reads([None, app("Never")]));

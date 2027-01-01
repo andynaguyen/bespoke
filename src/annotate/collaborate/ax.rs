@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use core_foundation::array::{CFArray, CFArrayRef};
@@ -64,19 +64,17 @@ const RETRY_AFTER: Duration = Duration::from_millis(150);
 const MAX_ANCESTORS: usize = 60;
 const NAMING_NODES: usize = 2_000;
 const NAMING_TIME: Duration = Duration::from_millis(400);
+const QUIT_LIMIT: Duration = Duration::from_secs(1);
 const MANUAL_ACCESSIBILITY: &str = "AXManualAccessibility";
 
 static EXPOSED: LazyLock<Mutex<Exposed>> = LazyLock::new(Mutex::default);
 
-/// Who needs the trees of the apps it prepares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Holder {
     Collaborate,
     Capture(u64),
 }
 
-/// The apps with `AXManualAccessibility` turned on by Bespoke. A session can start before the
-/// last one has let go, so an app's flag goes off when nobody holds it any more.
 #[derive(Default)]
 struct Exposed {
     apps: HashMap<i32, HashSet<Holder>>,
@@ -84,14 +82,13 @@ struct Exposed {
 }
 
 impl Exposed {
-    /// `turn_on` says whether it turned the flag on, and not whether the flag is on.
-    fn hold(&mut self, pid: i32, holder: Holder, turn_on: impl FnOnce() -> bool) {
+    fn hold(&mut self, pid: i32, holder: Holder, turned_it_on: impl FnOnce() -> bool) {
         if self.quitting {
             return;
         }
         if let Some(holders) = self.apps.get_mut(&pid) {
             holders.insert(holder);
-        } else if turn_on() {
+        } else if turned_it_on() {
             self.apps.insert(pid, HashSet::from([holder]));
         }
     }
@@ -106,7 +103,7 @@ impl Exposed {
         });
     }
 
-    fn quit(&mut self, turn_off: impl Fn(i32)) {
+    fn hide_all_and_refuse_more(&mut self, turn_off: impl Fn(i32)) {
         self.quitting = true;
         self.apps.drain().for_each(|(pid, _)| turn_off(pid));
     }
@@ -574,14 +571,17 @@ fn hide(pid: i32) {
     }
 }
 
-/// Turns `AXManualAccessibility` back off in the apps only `holder` prepared.
-pub fn let_go(holder: Holder) {
+pub fn hide_apps_only_held_by(holder: Holder) {
     exposed().let_go(holder, hide);
 }
 
-/// Turns it back off everywhere, for good.
-pub fn quit() {
-    exposed().quit(hide);
+pub fn hide_all_apps_before_quit() {
+    let (hiding, hidden) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        exposed().hide_all_and_refuse_more(hide);
+        drop(hiding);
+    });
+    let _ = hidden.recv_timeout(QUIT_LIMIT);
 }
 
 fn node_at([x, y]: [f64; 2]) -> Option<Node> {
@@ -602,7 +602,7 @@ fn node_at([x, y]: [f64; 2]) -> Option<Node> {
 
 /// The element showing at `point`, with how far to move the positions around it. Some apps
 /// answer with the whole page, and one that reports positions in the wrong place also looks up
-/// points there. Both get their page searched. `may_read` gets the pid of the app that answered.
+/// points there. Both get their page searched.
 fn shown_at(
     tree: &App,
     point: [f64; 2],
@@ -628,8 +628,8 @@ fn shown_at(
     Some((text_area_around(node), shift))
 }
 
-/// The text area `node` is in, or `node`. A rich text editor lists its paragraphs as elements,
-/// whose text is as private as the text area's value.
+/// A rich text editor lists its paragraphs as elements, whose text is as private as the text
+/// area's value.
 fn text_area_around(node: Node) -> Node {
     let mut at = Some(node.clone());
     for _ in 0..MAX_ANCESTORS {
@@ -643,8 +643,6 @@ fn text_area_around(node: Node) -> Node {
     node
 }
 
-/// Gets an app to build its tree, which Chrome and Electron apps do only once something asks.
-/// `holder` has to let go of it.
 pub fn prepare(pid: i32, holder: Holder) {
     if let Some(app) = Node::app(pid) {
         // Chrome starts building its tree when an app reads this.
@@ -658,15 +656,15 @@ pub fn describe_at(point: [f64; 2], may_read: impl Fn(i32) -> bool) -> Option<St
     describe_around(point, may_read, |_| true)
 }
 
-/// As `describe_at`, but prefers a button, link or other control with text around the element,
-/// because a click on a link's words is a click on the link.
-pub fn describe_control_at(point: [f64; 2], may_read: impl Fn(i32) -> bool) -> Option<String> {
+pub fn describe_control_or_element_at(
+    point: [f64; 2],
+    may_read: impl Fn(i32) -> bool,
+) -> Option<String> {
     describe_around(point, may_read, |element| {
         find::is_control(element) && element.label().is_some()
     })
 }
 
-/// Names the innermost element at `point` that is `wanted`, or else the innermost with a name.
 fn describe_around(
     point: [f64; 2],
     may_read: impl Fn(i32) -> bool,
@@ -807,7 +805,7 @@ mod tests {
         assert_eq!(off.take(), [7]);
 
         exposed.hold(7, second, || true);
-        exposed.quit(turn_off);
+        exposed.hide_all_and_refuse_more(turn_off);
         assert_eq!(off.take(), [7]);
         exposed.hold(7, second, || panic!("nothing would turn it off again"));
     }

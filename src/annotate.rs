@@ -80,9 +80,8 @@ pub fn data_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
         .map(|dir| dir.join("annotate"))
 }
 
-/// Cleans up after a capture that was still recording.
 pub fn quit() {
-    elements::quit();
+    collaborate::ax::hide_all_apps_before_quit();
 }
 
 pub fn start(app: &AppHandle, cx: &mut App) {

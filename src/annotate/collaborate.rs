@@ -276,7 +276,7 @@ fn wrap_up(ended: Option<Phase>, ending: Ending) {
         let (_, strokes) = telemetry.finish_session();
         HUB.send_ink_at_end(strokes);
     }
-    std::thread::spawn(|| ax::let_go(ax::Holder::Collaborate));
+    std::thread::spawn(|| ax::hide_apps_only_held_by(ax::Holder::Collaborate));
     crate::runtime::spawn(control::stop());
 }
 
