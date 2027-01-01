@@ -207,8 +207,18 @@ async fn a_word_stops_queued_actions_until_the_agent_answers() {
     assert!(matches!(act().await, Interruption::Said(said) if said.len() == 1));
     assert_eq!(act().await, Interruption::Unanswered);
     assert_eq!(act().await, Interruption::Unanswered);
-    hub.release(session);
+    assert!(hub.release(session), "they had no answer");
     assert_eq!(act().await, Interruption::None);
+    assert!(!hub.release(session), "a second wait is a full one");
+}
+
+#[tokio::test]
+async fn a_caption_answers_their_last_words() {
+    let (hub, session) = live();
+    say(&hub, session, "I want to see quantity.");
+    hub.next_messages(session, soon(10), soon(10)).await;
+    hub.caption(session, "Adding it now.", None, Highlight::default(), None);
+    assert!(!hub.release(session));
 }
 
 #[tokio::test]

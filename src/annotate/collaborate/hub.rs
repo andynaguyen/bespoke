@@ -737,8 +737,13 @@ impl Hub {
         (how == Use::Act && unanswered).then_some(Objection::UserFirst)
     }
 
-    pub fn release(&self, session: u64) {
-        self.update(session, |state| state.unanswered_words = false);
+    /// Lets actions through again. `true` when the user's last words had no answer yet.
+    pub fn release(&self, session: u64) -> bool {
+        let mut unanswered = false;
+        self.update(session, |state| {
+            unanswered = std::mem::take(&mut state.unanswered_words);
+        });
+        unanswered
     }
 
     pub fn decide(&self, pid: i32, decision: Decision) -> Option<AppRule> {
